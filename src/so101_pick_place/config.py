@@ -16,6 +16,17 @@ class TaskConfig:
     success_hold_seconds: float = 0.5
     settled_speed_m_s: float = 0.01
     released_gripper_opening: float = 60.0
+    lift_height_m: float = 0.045
+
+
+@dataclass(frozen=True, slots=True)
+class CurriculumConfig:
+    """Reset mixture ordered as place, grasp, and full-task episodes."""
+
+    stage_weights: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    grasped_gripper_opening: float = 16.0
+    approach_gripper_opening: float = 70.0
+    place_goal_distance_m: tuple[float, float] = (0.025, 0.06)
 
 
 @dataclass(frozen=True, slots=True)

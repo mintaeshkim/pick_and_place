@@ -40,13 +40,18 @@ On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 - M2: joint speed/acceleration/range limits and FK table/workspace path checks
 - M3: calibrated RGB-only red-cube pose estimation
 - M4: camera calibration/validation and FK-checked servo response measurement tools
+- M5: lift-gated curriculum resets, normalized policy I/O, fast rollout mode, and fixed evaluation
 
-The conservative motion limits are placeholders. They must be replaced with measured SO-101
-limits before policy training or hardware deployment.
+The conservative motion limits are placeholders. They are sufficient for functional simulator
+learning, but must be replaced with measured SO-101 limits before hardware deployment or speed
+claims.
 
 See [`docs/m4_hardware_measurement.md`](docs/m4_hardware_measurement.md) for the physical calibration
 workflow. Servo motion tools are dry-run by default and require both `--execute` and an interactive
 `MOVE` confirmation.
+
+See [`docs/m5_training_environment.md`](docs/m5_training_environment.md) for the training environment,
+curriculum stages, normalization contract, and 20-task evaluation suite.
 
 ## Training server workflow
 
