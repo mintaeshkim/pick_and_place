@@ -24,6 +24,7 @@ class TrainingConfig:
     replay_capacity: int = 1_000_000
     batch_size: int = 256
     random_steps: int = 5_000
+    random_action_hold_steps: int = 30
     update_after: int = 1_000
     updates_per_step: int = 1
     checkpoint_interval: int = 50_000
@@ -107,8 +108,13 @@ def train(
     curriculum: CurriculumManager | None = None,
 ) -> Path:
     config = config or TrainingConfig()
-    if config.total_steps < 1 or config.batch_size < 1 or config.updates_per_step < 1:
-        raise ValueError("training steps, batch size, and updates per step must be positive")
+    if (
+        config.total_steps < 1
+        or config.batch_size < 1
+        or config.updates_per_step < 1
+        or config.random_action_hold_steps < 1
+    ):
+        raise ValueError("training, batch, update, and random-action hold counts must be positive")
     if config.replay_capacity < config.batch_size:
         raise ValueError("replay capacity must be at least one batch")
     if (
@@ -230,15 +236,22 @@ def train(
         episode_return = 0.0
         episode_steps = safety_interventions = 0
         metrics: list[dict[str, float]] = []
+        random_action: np.ndarray | None = None
+        random_action_steps = 0
         started = time.perf_counter()
         terminated = truncated = False
 
         while not (terminated or truncated) and step < config.total_steps:
-            action = (
-                action_rng.uniform(-1.0, 1.0, agent.action_dim).astype(np.float32)
-                if step < config.random_steps
-                else agent.act(state)
-            )
+            if step < config.random_steps:
+                if random_action_steps == 0:
+                    random_action = action_rng.uniform(-1.0, 1.0, agent.action_dim).astype(
+                        np.float32
+                    )
+                    random_action_steps = config.random_action_hold_steps
+                action = random_action
+                random_action_steps -= 1
+            else:
+                action = agent.act(state)
             next_observation, reward, terminated, truncated, info = env.step(action)
             next_state = next_observation["state"]
             replay.add(state, action, reward, next_state, terminated)

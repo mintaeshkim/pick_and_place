@@ -22,6 +22,11 @@ Each gate uses the latest 100 target-stage episodes by default and needs at leas
 Previous skills remain in the reset mixture after their first phase to reduce forgetting. The final
 phase trains only on the real task reset distribution.
 
+During the first 5,000 environment steps, one random action is held for 30 control steps. This
+temporally correlated exploration lets the absolute gripper target remain open long enough to
+satisfy the unchanged 0.5-second settled-placement criterion and produce initial sparse rewards.
+After that warm-up, SAC samples its policy normally.
+
 Evaluation never follows the curriculum. Every periodic evaluation starts from HOME with the fixed
 unseen cube/goal suite, so an easier training reset cannot inflate the deployment metric.
 
