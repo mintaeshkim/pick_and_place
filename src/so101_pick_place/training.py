@@ -86,7 +86,7 @@ def load_checkpoint(
     action_rng.bit_generator.state = payload["action_rng"]
     torch.set_rng_state(payload["torch_rng"].cpu())
     if torch.cuda.is_available() and payload.get("cuda_rng") is not None:
-        torch.cuda.set_rng_state_all(payload["cuda_rng"])
+        torch.cuda.set_rng_state_all([state.cpu() for state in payload["cuda_rng"]])
     saved_curriculum = payload.get("curriculum")
     if saved_curriculum is not None and curriculum is None:
         raise ValueError("adaptive curriculum checkpoint requires an adaptive curriculum run")
