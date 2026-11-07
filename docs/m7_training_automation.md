@@ -56,10 +56,9 @@ MUJOCO_GL=glfw python scripts/train_gc_sac.py \
 From the server clone:
 
 ```bash
-source venv/bin/activate
 git pull --ff-only
 
-CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl python scripts/train_gc_sac.py \
+CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl venv/bin/python scripts/train_gc_sac.py \
   --run-dir runs/m7-vision-seed0 \
   --steps 1000000 \
   --source vision \
@@ -71,7 +70,7 @@ Use a terminal multiplexer for a long run. Resume with the same model, history, 
 curriculum arguments:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl python scripts/train_gc_sac.py \
+CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl venv/bin/python scripts/train_gc_sac.py \
   --run-dir runs/m7-vision-seed0 \
   --resume runs/m7-vision-seed0/checkpoint_000050000.pt \
   --steps 1000000 \
