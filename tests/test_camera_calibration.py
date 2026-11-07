@@ -84,5 +84,5 @@ def test_camera_calibration_round_trip(tmp_path: Path) -> None:
 def test_table_from_board_keeps_a_right_handed_frame() -> None:
     for normal_sign in (-1, 1):
         transform = table_from_board((0.2, -0.1), 30, normal_sign)
-        np.testing.assert_allclose(transform[:3, :3].T @ transform[:3, :3], np.eye(3))
+        np.testing.assert_allclose(transform[:3, :3].T @ transform[:3, :3], np.eye(3), atol=1e-12)
         assert np.linalg.det(transform[:3, :3]) == pytest.approx(1.0)
