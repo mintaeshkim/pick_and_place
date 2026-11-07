@@ -192,12 +192,9 @@ class PickAndPlaceEnv(gym.Env):
             raise ValueError("task and control fps must match")
         if observation_source not in ("vision", "oracle"):
             raise ValueError(f"unknown observation source: {observation_source}")
-        weights = np.asarray(curriculum.stage_weights, dtype=np.float64)
-        if weights.shape != (3,) or np.any(weights < 0) or weights.sum() <= 0:
-            raise ValueError("curriculum stage weights must be three non-negative values")
         self.task, self.control_config, self.curriculum = task, control, curriculum
         self.observation_source, self.include_pixels = observation_source, include_pixels
-        self.stage_probabilities = weights / weights.sum()
+        self.set_curriculum(curriculum)
         self.world = _World(
             control,
             *image_size,
@@ -225,6 +222,24 @@ class PickAndPlaceEnv(gym.Env):
             observation_spaces["pixels"] = spaces.Box(0, 255, (*image_size, 3), dtype=np.uint8)
         self.observation_space = spaces.Dict(observation_spaces)
 
+    def set_curriculum(self, curriculum: CurriculumConfig) -> None:
+        """Apply a reset distribution without rebuilding MuJoCo or policy wrappers."""
+        weights = np.asarray(curriculum.stage_weights, dtype=np.float64)
+        if weights.shape != (3,) or np.any(weights < 0) or weights.sum() <= 0:
+            raise ValueError("curriculum stage weights must be three non-negative values")
+        for distance in (
+            curriculum.place_height_m,
+            curriculum.place_goal_distance_m,
+            curriculum.grasp_goal_distance_m,
+            curriculum.full_goal_distance_m,
+        ):
+            if distance is not None and (distance[0] < 0 or distance[1] < distance[0]):
+                raise ValueError("curriculum goal distances must be non-negative and ordered")
+        if not 0.0 <= curriculum.full_start_blend <= 1.0:
+            raise ValueError("full-start blend must be between zero and one")
+        self.curriculum = curriculum
+        self.stage_probabilities = weights / weights.sum()
+
     def _sample_task(self) -> tuple[NDArray, NDArray]:
         cube = self.np_random.uniform(self.task.cube_xy_low_m, self.task.cube_xy_high_m)
         return cube, self._sample_goal(cube)
@@ -240,7 +255,7 @@ class PickAndPlaceEnv(gym.Env):
         pan_limit = 8.0 if stage == "place" else 25.0
         shoulder_pan = self.np_random.uniform(-pan_limit, pan_limit)
         shoulder_lift = self.np_random.uniform(-10.0, -3.0)
-        elbow_flex = self.np_random.uniform(10.0, 16.0)
+        elbow_flex = self.np_random.uniform(10.0, 30.0 if stage == "place" else 16.0)
         wrist_flex = 90.0 - shoulder_lift - elbow_flex
         gripper = (
             self.curriculum.grasped_gripper_opening
@@ -252,40 +267,60 @@ class PickAndPlaceEnv(gym.Env):
             dtype=np.float64,
         )
 
-    def _sample_nearby_goal(self, cube_xy: NDArray) -> NDArray:
-        low, high = self.curriculum.place_goal_distance_m
+    def _sample_goal_at_distance(
+        self, cube_xy: NDArray, distance_range: tuple[float, float] | None
+    ) -> NDArray:
+        if distance_range is None:
+            return self._sample_goal(cube_xy)
+        low, high = distance_range
         for _ in range(100):
             angle = self.np_random.uniform(-np.pi, np.pi)
             distance = self.np_random.uniform(low, high)
             goal = cube_xy + distance * np.array([np.cos(angle), np.sin(angle)])
             if np.all(goal >= self.task.goal_xy_low_m) and np.all(goal <= self.task.goal_xy_high_m):
                 return goal
-        raise RuntimeError("could not sample a nearby curriculum goal")
+        raise RuntimeError("could not sample a curriculum goal")
 
     def _sample_curriculum_reset(
         self, stage: CurriculumStage
     ) -> tuple[NDArray, NDArray, NDArray, int]:
-        if stage == "full":
+        if stage == "full" and self.curriculum.full_random_task:
             cube_xy, goal_xy = self._sample_task()
             return np.append(cube_xy, 0.015), goal_xy, HOME.copy(), 0
 
         for _ in range(100):
-            joints = self._sample_arm_pose(stage)
+            joints = self._sample_arm_pose("place" if stage == "place" else "grasp")
             closed = joints.copy()
             closed[5] = self.curriculum.grasped_gripper_opening
             grasp_center = self.world.grasp_center(closed)
+            height_range = (
+                self.curriculum.place_height_m
+                if stage == "place"
+                else (self.task.lift_height_m + 0.01, float("inf"))
+            )
             if (
                 np.all(grasp_center[:2] >= self.task.cube_xy_low_m)
                 and np.all(grasp_center[:2] <= self.task.cube_xy_high_m)
-                and grasp_center[2] >= self.task.lift_height_m + 0.01
+                and height_range[0] <= grasp_center[2] <= height_range[1]
             ):
                 break
         else:
             raise RuntimeError("could not sample a valid curriculum arm pose")
 
         if stage == "place":
-            return grasp_center, self._sample_nearby_goal(grasp_center[:2]), joints, 5
-        goal_xy = self._sample_goal(grasp_center[:2])
+            goal_xy = self._sample_goal_at_distance(
+                grasp_center[:2], self.curriculum.place_goal_distance_m
+            )
+            return grasp_center, goal_xy, joints, 5
+        distance_range = (
+            self.curriculum.grasp_goal_distance_m
+            if stage == "grasp"
+            else self.curriculum.full_goal_distance_m
+        )
+        goal_xy = self._sample_goal_at_distance(grasp_center[:2], distance_range)
+        if stage == "full":
+            blend = self.curriculum.full_start_blend
+            joints = (1.0 - blend) * joints + blend * HOME
         return np.append(grasp_center[:2], 0.015), goal_xy, joints, 0
 
     def _reset_spec(

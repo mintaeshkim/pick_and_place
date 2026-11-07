@@ -11,6 +11,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 
+from so101_pick_place.curriculum import CurriculumManager
 from so101_pick_place.evaluation import EvaluationTask, evaluate_policy
 from so101_pick_place.normalization import PolicyCodec
 from so101_pick_place.replay import ReplayBuffer
@@ -53,9 +54,10 @@ def save_checkpoint(
     step: int,
     episode: int,
     action_rng: np.random.Generator,
+    curriculum: CurriculumManager | None = None,
 ) -> None:
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "step": step,
         "episode": episode,
         "agent": agent.state_dict(),
@@ -63,6 +65,7 @@ def save_checkpoint(
         "action_rng": action_rng.bit_generator.state,
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        "curriculum": curriculum.state_dict() if curriculum is not None else None,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -75,14 +78,20 @@ def load_checkpoint(
     agent: SACAgent,
     replay: ReplayBuffer,
     action_rng: np.random.Generator,
+    curriculum: CurriculumManager | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     action_rng.bit_generator.state = payload["action_rng"]
     torch.set_rng_state(payload["torch_rng"].cpu())
-    if torch.cuda.is_available() and payload["cuda_rng"] is not None:
+    if torch.cuda.is_available() and payload.get("cuda_rng") is not None:
         torch.cuda.set_rng_state_all(payload["cuda_rng"])
+    saved_curriculum = payload.get("curriculum")
+    if saved_curriculum is not None and curriculum is None:
+        raise ValueError("adaptive curriculum checkpoint requires an adaptive curriculum run")
+    if saved_curriculum is not None:
+        curriculum.load_state_dict(saved_curriculum)
     return int(payload["step"]), int(payload["episode"])
 
 
@@ -95,6 +104,7 @@ def train(
     run_dir: str | Path,
     config: TrainingConfig | None = None,
     resume: str | Path | None = None,
+    curriculum: CurriculumManager | None = None,
 ) -> Path:
     config = config or TrainingConfig()
     if config.total_steps < 1 or config.batch_size < 1 or config.updates_per_step < 1:
@@ -132,9 +142,11 @@ def train(
         torch.cuda.manual_seed_all(config.seed)
     step = episode = 0
     if resume is not None:
-        step, episode = load_checkpoint(resume, agent, replay, action_rng)
+        step, episode = load_checkpoint(resume, agent, replay, action_rng, curriculum)
         if step >= config.total_steps:
             raise ValueError("resumed checkpoint has already reached total steps")
+    if curriculum is not None:
+        curriculum.apply(env)
 
     episode_logger = CSVLogger(
         run_dir / "progress.csv",
@@ -142,6 +154,10 @@ def train(
             "step",
             "episode",
             "stage",
+            "curriculum_phase",
+            "phase_episode",
+            "target_episodes",
+            "target_success_rate",
             "return",
             "length",
             "success",
@@ -154,6 +170,33 @@ def train(
             "mean_q",
         ],
     )
+    curriculum_logger = CSVLogger(
+        run_dir / "curriculum.csv",
+        [
+            "step",
+            "episode",
+            "previous_phase",
+            "current_phase",
+            "target_stage",
+            "target_episodes",
+            "target_success_rate",
+        ],
+    )
+    if curriculum is not None:
+        schedule_path = run_dir / "curriculum_config.json"
+        if not schedule_path.exists():
+            schedule_path.write_text(
+                json.dumps([asdict(phase) for phase in curriculum.phases], indent=2) + "\n"
+            )
+        if not curriculum_logger.path.exists():
+            curriculum_logger.write(
+                {
+                    "step": step,
+                    "episode": episode,
+                    "current_phase": curriculum.phase.name,
+                    "target_stage": curriculum.phase.target_stage or "",
+                }
+            )
     evaluation_logger = CSVLogger(
         run_dir / "evaluation.csv",
         [
@@ -180,6 +223,8 @@ def train(
     last_checkpoint: Path | None = None
 
     while step < config.total_steps:
+        phase_name = curriculum.phase.name if curriculum is not None else "fixed"
+        phase_episode = curriculum.phase_episodes + 1 if curriculum is not None else episode + 1
         observation, reset_info = env.reset(seed=config.seed + episode)
         state = observation["state"]
         episode_return = 0.0
@@ -213,11 +258,47 @@ def train(
             if metrics
             else {}
         )
+        transition = (
+            curriculum.record(reset_info["curriculum_stage"], bool(info["is_success"]))
+            if curriculum is not None
+            else None
+        )
+        if transition is not None:
+            curriculum.apply(env)
+            curriculum_logger.write(
+                {
+                    "step": step,
+                    "episode": episode,
+                    "previous_phase": transition.previous,
+                    "current_phase": transition.current,
+                    "target_stage": transition.target_stage,
+                    "target_episodes": transition.episodes,
+                    "target_success_rate": transition.success_rate,
+                }
+            )
+        target_episodes = (
+            transition.episodes
+            if transition is not None
+            else len(curriculum.target_history)
+            if curriculum is not None
+            else ""
+        )
+        target_success_rate = (
+            transition.success_rate
+            if transition is not None
+            else curriculum.success_rate
+            if curriculum is not None
+            else ""
+        )
         episode_logger.write(
             {
                 "step": step,
                 "episode": episode,
                 "stage": reset_info["curriculum_stage"],
+                "curriculum_phase": phase_name,
+                "phase_episode": phase_episode,
+                "target_episodes": target_episodes,
+                "target_success_rate": target_success_rate,
                 "return": episode_return,
                 "length": episode_steps,
                 "success": int(info["is_success"]),
@@ -243,7 +324,7 @@ def train(
 
         if step >= next_checkpoint or step >= config.total_steps:
             last_checkpoint = run_dir / f"checkpoint_{step:09d}.pt"
-            save_checkpoint(last_checkpoint, agent, replay, step, episode, action_rng)
+            save_checkpoint(last_checkpoint, agent, replay, step, episode, action_rng, curriculum)
             agent.export_policy(run_dir / f"policy_{step:09d}.pt", codec, history_length)
             next_checkpoint += config.checkpoint_interval
 

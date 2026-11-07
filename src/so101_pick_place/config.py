@@ -26,7 +26,12 @@ class CurriculumConfig:
     stage_weights: tuple[float, float, float] = (0.0, 0.0, 1.0)
     grasped_gripper_opening: float = 16.0
     approach_gripper_opening: float = 70.0
+    place_height_m: tuple[float, float] = (0.055, 0.09)
     place_goal_distance_m: tuple[float, float] = (0.025, 0.06)
+    grasp_goal_distance_m: tuple[float, float] | None = None
+    full_goal_distance_m: tuple[float, float] | None = None
+    full_start_blend: float = 1.0
+    full_random_task: bool = True
 
 
 @dataclass(frozen=True, slots=True)

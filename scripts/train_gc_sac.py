@@ -1,4 +1,4 @@
-"""Train online goal-conditioned SAC in the M5 environment."""
+"""Train online goal-conditioned SAC with a success-gated curriculum."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import torch
 
 from so101_pick_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
 from so101_pick_place.config import CurriculumConfig, TaskConfig
+from so101_pick_place.curriculum import CurriculumManager, default_curriculum
 from so101_pick_place.evaluation import load_evaluation_tasks
 from so101_pick_place.sac import SACAgent, SACConfig
 from so101_pick_place.training import TrainingConfig, train
@@ -32,6 +33,9 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=160)
     parser.add_argument("--height", type=int, default=120)
     parser.add_argument("--episode-seconds", type=float, default=30.0)
+    parser.add_argument("--curriculum", choices=("adaptive", "fixed"), default="adaptive")
+    parser.add_argument("--curriculum-min-episodes", type=int, default=100)
+    parser.add_argument("--curriculum-window", type=int, default=100)
     parser.add_argument("--stage-weights", nargs=3, type=float, default=(0.5, 0.3, 0.2))
     parser.add_argument("--hidden-dims", nargs="+", type=int, default=(256, 256))
     parser.add_argument("--history", type=int, default=3)
@@ -68,7 +72,16 @@ def main() -> None:
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     task = TaskConfig(episode_seconds=args.episode_seconds)
-    curriculum = CurriculumConfig(stage_weights=tuple(args.stage_weights))
+    curriculum_manager = (
+        CurriculumManager(default_curriculum(args.curriculum_min_episodes, args.curriculum_window))
+        if args.curriculum == "adaptive"
+        else None
+    )
+    curriculum = (
+        curriculum_manager.phase.reset
+        if curriculum_manager is not None
+        else CurriculumConfig(stage_weights=tuple(args.stage_weights))
+    )
     training_env = HistoryEnv(
         NormalizedEnv(
             PickAndPlaceEnv(
@@ -119,8 +132,9 @@ def main() -> None:
             codec,
             load_evaluation_tasks(args.evaluation_suite),
             args.run_dir,
-            config,
-            args.resume,
+            config=config,
+            resume=args.resume,
+            curriculum=curriculum_manager,
         )
         print(f"Saved {checkpoint}")
     finally:

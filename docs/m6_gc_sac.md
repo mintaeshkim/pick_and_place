@@ -61,8 +61,8 @@ CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl python scripts/train_gc_sac.py \
   --seed 0
 ```
 
-The default curriculum mixture is 50% `place`, 30% `grasp`, and 20% `full`. M7 can replace this
-fixed mixture with success-based stage promotion.
+M7 makes success-gated promotion the default. To reproduce the original fixed mixture, add
+`--curriculum fixed --stage-weights 0.5 0.3 0.2`.
 
 ## Outputs and resume
 

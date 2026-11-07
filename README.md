@@ -42,6 +42,7 @@ On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 - M4: camera calibration/validation and FK-checked servo response measurement tools
 - M5: lift-gated curriculum resets, normalized policy I/O, fast rollout mode, and fixed evaluation
 - M6: online GC-SAC with history, replay, automatic entropy, resume, and policy export
+- M7: success-gated reset curriculum, automatic promotion, and resumable curriculum state
 
 The conservative motion limits are placeholders. They are sufficient for functional simulator
 learning, but must be replaced with measured SO-101 limits before hardware deployment or speed
@@ -56,6 +57,9 @@ curriculum stages, normalization contract, and 20-task evaluation suite.
 
 See [`docs/m6_gc_sac.md`](docs/m6_gc_sac.md) for local smoke tests, GPU-server training, checkpoint
 resume, and exported-policy evaluation.
+
+See [`docs/m7_training_automation.md`](docs/m7_training_automation.md) for the adaptive curriculum,
+GPU run command, promotion logs, and fixed full-task evaluation contract.
 
 ## Training server workflow
 
