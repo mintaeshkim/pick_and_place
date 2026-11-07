@@ -23,7 +23,7 @@ class TrainingConfig:
     total_steps: int = 1_000_000
     replay_capacity: int = 1_000_000
     batch_size: int = 256
-    random_steps: int = 5_000
+    random_steps: int = 50_000
     random_action_hold_steps: int = 30
     update_after: int = 1_000
     updates_per_step: int = 1

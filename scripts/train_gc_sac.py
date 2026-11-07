@@ -41,7 +41,7 @@ def main() -> None:
     parser.add_argument("--history", type=int, default=3)
     parser.add_argument("--replay-capacity", type=int, default=1_000_000)
     parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--random-steps", type=int, default=5_000)
+    parser.add_argument("--random-steps", type=int, default=50_000)
     parser.add_argument("--random-action-hold", type=int, default=30)
     parser.add_argument("--update-after", type=int, default=1_000)
     parser.add_argument("--updates-per-step", type=int, default=1)
