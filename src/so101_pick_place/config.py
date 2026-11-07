@@ -19,6 +19,17 @@ class TaskConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ResetConfig:
+    """Training reset mixture ordered as grasped, pregrasp, and full."""
+
+    stage_weights: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    grasped_gripper_opening: float = 16.0
+    pregrasp_gripper_opening: float = 30.0
+    grasped_height_m: tuple[float, float] = (0.045, 0.10)
+    pregrasp_height_m: tuple[float, float] = (0.055, 0.09)
+
+
+@dataclass(frozen=True, slots=True)
 class ControlConfig:
     fps: int = 30
     joint_min_deg: tuple[float, ...] = (-110.0, -100.0, -96.8, -95.0, -157.0)

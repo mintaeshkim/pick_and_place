@@ -5,7 +5,8 @@ M8 isolates the learning problem before returning to precise table placement. Th
 
 ## Task
 
-- The 3 cm cube starts at a random table position and the arm starts at `HOME`.
+- Full-task episodes and every evaluation start with the cube at a random table position and the
+  arm at `HOME`.
 - The goal is a table-frame `(x, y, z)` point. Eighty percent are airborne from 6--20 cm; the rest
   are on the table so the training distribution contains simpler object motion as well.
 - Success is `||cube_xyz - goal_xyz|| <= 3 cm` at any timestep.
@@ -14,8 +15,28 @@ M8 isolates the learning problem before returning to precise table placement. Th
 - The policy still receives the RGB-estimated cube position. MuJoCo truth is used only for reward,
   HER relabeling, evaluation, and diagnostics.
 
-This definition deliberately has no release, settle, staged reset, shaped reward, demonstration,
-success oversampling, or curriculum.
+There is no shaped reward, demonstration, success replay, auxiliary loss, or regularization.
+
+## Exploration diagnosis and reset curriculum
+
+The first oracle baseline used only full-task resets. At 100k environment steps it had zero training
+and evaluation successes. In its 50.1k checkpoint, only 6 of 167 real episodes moved the cube more
+than 1 cm and none lifted it above 3 cm. A scripted diagnostic using the same delta-q limiter and FK
+checker lifted the cube from 14.9 mm to 48.1 mm, ruling out the gripper, contact model, and safety
+path as blockers.
+
+The remaining problem is coverage: before the cube moves, every future-HER goal is the unchanged
+table position, so the replay contains no action associated with an airborne achieved goal. Training
+therefore uses the smallest start-state curriculum that creates those transitions:
+
+1. `grasped`: the cube begins held by a randomized top-down grasp.
+2. `pregrasp`: the open gripper begins aligned just above the table cube.
+3. `full`: the real task starts at `HOME`.
+
+Promotion is based only on sparse success for the next reset stage. The default phases are `carry`,
+`pick`, `home`, then full-task-only training. Evaluation never uses these easier resets. During the
+50k random warm-up, a sampled action is held for 30 control cycles; this matches the acceleration
+limited delta-q action and the absolute gripper target instead of cancelling them at 30 Hz.
 
 ## Hindsight replay
 
@@ -40,7 +61,8 @@ MUJOCO_GL=glfw python scripts/train_gc_sac.py \
   --hidden-dims 64 64 \
   --replay-capacity 10000 \
   --batch-size 64 \
-  --random-steps 300 \
+  --random-steps 600 \
+  --random-action-hold-steps 10 \
   --checkpoint-interval 600 \
   --evaluation-interval 600
 ```

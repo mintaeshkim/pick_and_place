@@ -9,6 +9,7 @@ import torch
 
 from so101_pick_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
 from so101_pick_place.config import TaskConfig
+from so101_pick_place.curriculum import CurriculumManager
 from so101_pick_place.evaluation import load_evaluation_tasks
 from so101_pick_place.sac import SACAgent, SACConfig
 from so101_pick_place.training import TrainingConfig, train
@@ -37,13 +38,15 @@ def main() -> None:
     parser.add_argument("--replay-capacity", type=int, default=1_000_000)
     parser.add_argument("--future-k", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--random-steps", type=int, default=10_000)
+    parser.add_argument("--random-steps", type=int, default=50_000)
+    parser.add_argument("--random-action-hold-steps", type=int, default=30)
     parser.add_argument("--update-after", type=int, default=1_000)
     parser.add_argument("--updates-per-step", type=int, default=1)
     parser.add_argument("--checkpoint-interval", type=int, default=50_000)
     parser.add_argument("--evaluation-interval", type=int, default=50_000)
     parser.add_argument("--evaluation-tasks", type=int, default=5)
     parser.add_argument("--evaluation-trials", type=int, default=1)
+    parser.add_argument("--no-curriculum", action="store_true")
     parser.add_argument(
         "--evaluation-suite",
         type=Path,
@@ -102,6 +105,7 @@ def main() -> None:
         future_k=args.future_k,
         batch_size=args.batch_size,
         random_steps=args.random_steps,
+        random_action_hold_steps=args.random_action_hold_steps,
         update_after=args.update_after,
         updates_per_step=args.updates_per_step,
         checkpoint_interval=args.checkpoint_interval,
@@ -120,6 +124,7 @@ def main() -> None:
             args.run_dir,
             config=config,
             resume=args.resume,
+            curriculum=None if args.no_curriculum else CurriculumManager(),
         )
         print(f"Saved {checkpoint}")
     finally:

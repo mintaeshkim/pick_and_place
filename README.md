@@ -43,7 +43,7 @@ On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 - M5: lift-gated curriculum resets, normalized policy I/O, fast rollout mode, and fixed evaluation
 - M6: online GC-SAC with history, replay, automatic entropy, resume, and policy export
 - M7: success-gated reset curriculum, automatic promotion, and resumable curriculum state
-- M8: random 3-D transport goals, sparse distance reward, and true future-goal HER
+- M8: random 3-D transport goals, sparse future-goal HER, and coverage-gated reset curriculum
 
 The conservative motion limits are placeholders. They are sufficient for functional simulator
 learning, but must be replaced with measured SO-101 limits before hardware deployment or speed

@@ -11,6 +11,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 
+from so101_pick_place.curriculum import CurriculumManager
 from so101_pick_place.evaluation import EvaluationTask, evaluate_policy
 from so101_pick_place.normalization import PolicyCodec
 from so101_pick_place.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
@@ -23,7 +24,8 @@ class TrainingConfig:
     replay_capacity: int = 1_000_000
     future_k: int = 4
     batch_size: int = 256
-    random_steps: int = 10_000
+    random_steps: int = 50_000
+    random_action_hold_steps: int = 30
     update_after: int = 1_000
     updates_per_step: int = 1
     checkpoint_interval: int = 50_000
@@ -54,9 +56,10 @@ def save_checkpoint(
     step: int,
     episode: int,
     rng: np.random.Generator,
+    curriculum: CurriculumManager | None = None,
 ) -> None:
     payload = {
-        "schema_version": 4,
+        "schema_version": 5,
         "step": step,
         "episode": episode,
         "agent": agent.state_dict(),
@@ -64,6 +67,7 @@ def save_checkpoint(
         "rng": rng.bit_generator.state,
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        "curriculum": curriculum.state_dict() if curriculum is not None else None,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -76,9 +80,10 @@ def load_checkpoint(
     agent: SACAgent,
     replay: ReplayBuffer,
     rng: np.random.Generator,
+    curriculum: CurriculumManager | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
-    if payload.get("schema_version") != 4:
+    if payload.get("schema_version") != 5:
         raise ValueError("checkpoint predates the 3-D goal + HER training contract")
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
@@ -86,6 +91,11 @@ def load_checkpoint(
     torch.set_rng_state(payload["torch_rng"].cpu())
     if torch.cuda.is_available() and payload.get("cuda_rng") is not None:
         torch.cuda.set_rng_state_all([state.cpu() for state in payload["cuda_rng"]])
+    saved_curriculum = payload.get("curriculum")
+    if saved_curriculum is not None and curriculum is None:
+        raise ValueError("curriculum checkpoint requires a curriculum run")
+    if saved_curriculum is not None:
+        curriculum.load_state_dict(saved_curriculum)
     return int(payload["step"]), int(payload["episode"])
 
 
@@ -98,12 +108,14 @@ def train(
     run_dir: str | Path,
     config: TrainingConfig | None = None,
     resume: str | Path | None = None,
+    curriculum: CurriculumManager | None = None,
 ) -> Path:
     config = config or TrainingConfig()
     counts = (
         config.total_steps,
         config.batch_size,
         config.updates_per_step,
+        config.random_action_hold_steps,
         config.evaluation_task_count,
         config.evaluation_trials,
     )
@@ -128,15 +140,20 @@ def train(
         torch.cuda.manual_seed_all(config.seed)
     step = episode = 0
     if resume is not None:
-        step, episode = load_checkpoint(resume, agent, replay, rng)
+        step, episode = load_checkpoint(resume, agent, replay, rng, curriculum)
         if step >= config.total_steps:
             raise ValueError("resumed checkpoint has already reached total steps")
+    if curriculum is not None:
+        curriculum.apply(env)
 
     episode_logger = CSVLogger(
         run_dir / "progress.csv",
         [
             "step",
             "episode",
+            "reset_stage",
+            "curriculum_phase",
+            "target_success_rate",
             "replay_size",
             "hindsight_transitions",
             "return",
@@ -178,7 +195,15 @@ def train(
     )
     last_checkpoint: Path | None = None
 
+    if curriculum is not None:
+        path = run_dir / "curriculum_config.json"
+        if not path.exists():
+            path.write_text(
+                json.dumps([asdict(phase) for phase in curriculum.phases], indent=2) + "\n"
+            )
+
     while step < config.total_steps:
+        phase_name = curriculum.phase.name if curriculum is not None else "none"
         observation, reset_info = env.reset(seed=config.seed + episode)
         state = observation["state"]
         transitions: list[EpisodeTransition] = []
@@ -188,13 +213,18 @@ def train(
         minimum_distance = float(reset_info["goal_distance_m"])
         started = time.perf_counter()
         terminated = truncated = False
+        random_action: np.ndarray | None = None
+        random_action_steps = 0
 
         while not (terminated or truncated) and step < config.total_steps:
-            action = (
-                rng.uniform(-1.0, 1.0, agent.action_dim).astype(np.float32)
-                if step < config.random_steps
-                else agent.act(state)
-            )
+            if step < config.random_steps:
+                if random_action_steps == 0:
+                    random_action = rng.uniform(-1.0, 1.0, agent.action_dim).astype(np.float32)
+                    random_action_steps = config.random_action_hold_steps
+                action = random_action
+                random_action_steps -= 1
+            else:
+                action = agent.act(state)
             next_observation, reward, terminated, truncated, info = env.step(action)
             next_state = next_observation["state"]
             transitions.append(
@@ -233,10 +263,17 @@ def train(
             else {}
         )
         elapsed = time.perf_counter() - started
+        if curriculum is not None:
+            changed = curriculum.record(reset_info["reset_stage"], episode_success)
+            if changed:
+                curriculum.apply(env)
         episode_logger.write(
             {
                 "step": step,
                 "episode": episode,
+                "reset_stage": reset_info["reset_stage"],
+                "curriculum_phase": phase_name,
+                "target_success_rate": (curriculum.success_rate if curriculum is not None else ""),
                 "replay_size": replay.size,
                 "hindsight_transitions": hindsight_count,
                 "return": episode_return,
@@ -264,7 +301,7 @@ def train(
 
         if step >= next_checkpoint or step >= config.total_steps:
             last_checkpoint = run_dir / f"checkpoint_{step:09d}.pt"
-            save_checkpoint(last_checkpoint, agent, replay, step, episode, rng)
+            save_checkpoint(last_checkpoint, agent, replay, step, episode, rng, curriculum)
             agent.export_policy(run_dir / f"policy_{step:09d}.pt", codec, history_length)
             next_checkpoint += config.checkpoint_interval
 

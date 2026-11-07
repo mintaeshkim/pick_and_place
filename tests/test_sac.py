@@ -6,6 +6,7 @@ import torch
 
 from so101_pick_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
 from so101_pick_place.config import TaskConfig
+from so101_pick_place.curriculum import CurriculumManager
 from so101_pick_place.evaluation import load_evaluation_tasks
 from so101_pick_place.history import HistoryEncoder
 from so101_pick_place.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
@@ -141,7 +142,10 @@ def test_short_online_training_and_resume(tmp_path: Path) -> None:
         evaluation_interval=6,
         evaluation_task_count=1,
     )
-    checkpoint = train(env, evaluation_env, agent, codec, tasks, tmp_path, config)
+    curriculum = CurriculumManager()
+    checkpoint = train(
+        env, evaluation_env, agent, codec, tasks, tmp_path, config, curriculum=curriculum
+    )
     assert checkpoint.is_file()
     assert (tmp_path / "progress.csv").is_file()
     assert (tmp_path / "policy_000000012.pt").is_file()
@@ -150,6 +154,7 @@ def test_short_online_training_and_resume(tmp_path: Path) -> None:
         state_dim=env.observation_space["state"].shape[0],
         config=SACConfig(hidden_dims=(16, 16)),
     )
+    resumed_curriculum = CurriculumManager()
     resumed = train(
         env,
         evaluation_env,
@@ -159,7 +164,9 @@ def test_short_online_training_and_resume(tmp_path: Path) -> None:
         tmp_path,
         replace(config, total_steps=16),
         checkpoint,
+        curriculum=resumed_curriculum,
     )
     assert resumed.name == "checkpoint_000000016.pt"
+    assert resumed_curriculum.phase_episodes == curriculum.phase_episodes + 2
     env.close()
     evaluation_env.close()
