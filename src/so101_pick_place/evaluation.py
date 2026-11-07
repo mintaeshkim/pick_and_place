@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 class EvaluationTask:
     label: str
     cube_xy_m: tuple[float, float]
-    goal_xy_m: tuple[float, float]
+    goal_xyz_m: tuple[float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +24,7 @@ class EpisodeResult:
     success: bool
     steps: int
     duration_s: float
-    placement_error_m: float
+    goal_distance_m: float
     safety_interventions: int
 
 
@@ -35,14 +35,14 @@ class EvaluationReport:
     @property
     def summary(self) -> dict[str, float | int | None]:
         successes = [episode for episode in self.episodes if episode.success]
-        errors = np.array([episode.placement_error_m for episode in self.episodes])
+        errors = np.array([episode.goal_distance_m for episode in self.episodes])
         total_time = sum(episode.duration_s for episode in self.episodes)
         return {
             "episodes": len(self.episodes),
             "successes": len(successes),
             "success_rate": len(successes) / len(self.episodes),
-            "median_placement_error_m": float(np.median(errors)),
-            "p95_placement_error_m": float(np.percentile(errors, 95)),
+            "median_goal_distance_m": float(np.median(errors)),
+            "p95_goal_distance_m": float(np.percentile(errors, 95)),
             "mean_success_time_s": (
                 float(np.mean([episode.duration_s for episode in successes])) if successes else None
             ),
@@ -67,7 +67,7 @@ def load_evaluation_tasks(path: str | Path) -> list[EvaluationTask]:
         EvaluationTask(
             task["label"],
             tuple(task["cube_xy_m"]),
-            tuple(task["goal_xy_m"]),
+            tuple(task["goal_xyz_m"]),
         )
         for task in payload["tasks"]
     ]
@@ -95,25 +95,28 @@ def evaluate_policy(
                 reset_policy()
             observation, info = env.reset(
                 options={
-                    "stage": "full",
                     "cube_xy_m": task.cube_xy_m,
-                    "goal_xy_m": task.goal_xy_m,
+                    "goal_xyz_m": task.goal_xyz_m,
                 }
             )
             steps = safety_interventions = 0
+            success = False
             terminated = truncated = False
             while not (terminated or truncated):
                 observation, _, terminated, truncated, info = env.step(policy(observation))
                 steps += 1
                 safety_interventions += int(info.get("safety_intervened", False))
+                success = bool(info["is_success"])
+                if success:
+                    break
             episodes.append(
                 EpisodeResult(
                     task.label,
                     trial,
-                    bool(info["is_success"]),
+                    success,
                     steps,
                     steps / fps,
-                    float(info["placement_error_m"]),
+                    float(info["goal_distance_m"]),
                     safety_interventions,
                 )
             )

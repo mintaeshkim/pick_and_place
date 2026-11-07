@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--width", type=int, default=160)
     parser.add_argument("--height", type=int, default=120)
-    parser.add_argument("--episode-seconds", type=float, default=30.0)
+    parser.add_argument("--episode-seconds", type=float, default=10.0)
     parser.add_argument("--tasks", type=int, default=20)
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--suite", type=Path, default=Path("configs/evaluation_tasks.json"))

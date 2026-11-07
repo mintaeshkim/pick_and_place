@@ -19,7 +19,7 @@ from so101_pick_place.normalization import PolicyCodec
 @dataclass(frozen=True, slots=True)
 class SACConfig:
     hidden_dims: tuple[int, ...] = (256, 256)
-    gamma: float = 0.995
+    gamma: float = 0.98
     tau: float = 0.005
     actor_lr: float = 3e-4
     critic_lr: float = 3e-4

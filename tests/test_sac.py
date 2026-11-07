@@ -8,7 +8,7 @@ from so101_pick_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyC
 from so101_pick_place.config import TaskConfig
 from so101_pick_place.evaluation import load_evaluation_tasks
 from so101_pick_place.history import HistoryEncoder
-from so101_pick_place.replay import ReplayBuffer, sample_mixed
+from so101_pick_place.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
 from so101_pick_place.sac import SACAgent, SACConfig, SACPolicy
 from so101_pick_place.training import TrainingConfig, train
 
@@ -17,16 +17,18 @@ ROOT = Path(__file__).parents[1]
 
 def test_history_encoder_orders_observations_then_actions() -> None:
     encoder = HistoryEncoder(3)
-    first = np.arange(13, dtype=np.float32)
+    first = np.arange(14, dtype=np.float32)
     action = np.arange(6, dtype=np.float32)
 
     initial = encoder.reset(first)
     updated = encoder.append(first + 1, action)
 
-    assert initial.shape == (51,)
-    np.testing.assert_allclose(initial[:13], first)
-    np.testing.assert_allclose(updated[26:39], first + 1)
-    np.testing.assert_allclose(updated[-6:], action)
+    assert initial.shape == (48,)
+    np.testing.assert_allclose(initial[:11], first[:11])
+    np.testing.assert_allclose(updated[22:33], (first + 1)[:11])
+    np.testing.assert_allclose(updated[33:39], 0)
+    np.testing.assert_allclose(updated[39:45], action)
+    np.testing.assert_allclose(updated[-3:], (first + 1)[-3:])
 
 
 def test_replay_round_trip_and_sample() -> None:
@@ -48,32 +50,49 @@ def test_replay_round_trip_and_sample() -> None:
     assert batch["terminated"].shape == (4, 1)
 
 
-def test_mixed_replay_oversamples_success_transitions() -> None:
-    replay = ReplayBuffer(3, 2, 16, seed=0)
-    success_replay = ReplayBuffer(3, 2, 8, seed=1)
-    for index in range(8):
-        replay.add(np.full(3, index), np.zeros(2), 0, np.full(3, index + 1), False)
-    for index in range(3):
-        success_replay.add(np.full(3, index), np.ones(2), 1, np.full(3, index + 1), True)
+def test_future_her_relabels_goal_and_reward() -> None:
+    replay = ReplayBuffer(6, 2, 8, seed=0)
+    achieved = np.array([0.2, 0.1, 0.08], dtype=np.float32)
+    transition = EpisodeTransition(
+        np.zeros(6),
+        np.ones(2),
+        -1.0,
+        np.zeros(6),
+        False,
+        achieved,
+    )
 
-    batch = sample_mixed(replay, success_replay, 10, 0.3, torch.device("cpu"))
+    count = add_episode_with_hindsight(
+        replay,
+        [transition],
+        future_k=1,
+        rng=np.random.default_rng(0),
+        normalize_goal=lambda goal: goal,
+        compute_reward=lambda achieved_goal, goal: float(
+            -1.0 if np.linalg.norm(achieved_goal - goal) > 0.03 else 0.0
+        ),
+    )
+    stored = replay.state_dict()
 
-    assert batch["state"].shape == (10, 3)
-    assert batch["reward"].sum().item() == 3
+    assert count == 1
+    assert replay.size == 2
+    assert stored["rewards"][:, 0].tolist() == [-1.0, 0.0]
+    np.testing.assert_allclose(stored["states"][1, -3:], achieved)
+    np.testing.assert_allclose(stored["next_states"][1, -3:], achieved)
 
 
 def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:
     torch.manual_seed(0)
     config = SACConfig(hidden_dims=(32, 32))
-    agent = SACAgent(state_dim=51, config=config)
-    replay = ReplayBuffer(51, 6, 64, seed=0)
+    agent = SACAgent(state_dim=48, config=config)
+    replay = ReplayBuffer(48, 6, 64, seed=0)
     rng = np.random.default_rng(0)
     for _ in range(32):
         replay.add(
-            rng.uniform(-1, 1, 51),
+            rng.uniform(-1, 1, 48),
             rng.uniform(-1, 1, 6),
             float(rng.integers(2)),
-            rng.uniform(-1, 1, 51),
+            rng.uniform(-1, 1, 48),
             bool(rng.integers(2)),
         )
     before = [parameter.detach().clone() for parameter in agent.actor.parameters()]
@@ -85,7 +104,7 @@ def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:
     artifact = tmp_path / "policy.pt"
     agent.export_policy(artifact, PolicyCodec(), history_length=3)
     policy = SACPolicy.load(artifact)
-    action = policy.action(np.zeros(13, dtype=np.float32))
+    action = policy.action(np.zeros(14, dtype=np.float32))
     assert action.as_vector().shape == (6,)
     assert np.all(np.isfinite(action.as_vector()))
 

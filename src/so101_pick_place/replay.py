@@ -1,10 +1,24 @@
-"""Compact replay buffer for online off-policy training."""
+"""Compact replay and future-goal hindsight relabeling."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
+
+from so101_pick_place.history import HistoryEncoder
+
+
+@dataclass(frozen=True, slots=True)
+class EpisodeTransition:
+    state: NDArray
+    action: NDArray
+    reward: float
+    next_state: NDArray
+    terminated: bool
+    next_achieved_goal: NDArray
 
 
 class ReplayBuffer:
@@ -88,19 +102,38 @@ class ReplayBuffer:
         self.rng.bit_generator.state = payload["rng"]
 
 
-def sample_mixed(
+def add_episode_with_hindsight(
     replay: ReplayBuffer,
-    success_replay: ReplayBuffer,
-    batch_size: int,
-    success_fraction: float,
-    device: torch.device,
-) -> dict[str, torch.Tensor]:
-    """Sample a fixed share from successful episodes once one is available."""
-    if not 0 <= success_fraction <= 1:
-        raise ValueError("success replay fraction must be between zero and one")
-    success_count = round(batch_size * success_fraction) if success_replay.size else 0
-    regular = replay.sample(batch_size - success_count, device)
-    if success_count == 0:
-        return regular
-    success = success_replay.sample(success_count, device)
-    return {name: torch.cat((regular[name], success[name])) for name in regular}
+    episode: list[EpisodeTransition],
+    future_k: int,
+    rng: np.random.Generator,
+    normalize_goal: Callable[[NDArray], NDArray],
+    compute_reward: Callable[[NDArray, NDArray], float],
+) -> int:
+    """Store real transitions plus ``future_k`` future-goal copies per transition."""
+    if future_k < 0:
+        raise ValueError("future_k must be non-negative")
+    if not episode:
+        return 0
+
+    hindsight_count = 0
+    for index, transition in enumerate(episode):
+        replay.add(
+            transition.state,
+            transition.action,
+            transition.reward,
+            transition.next_state,
+            transition.terminated,
+        )
+        for future_index in rng.integers(index, len(episode), size=future_k):
+            goal = episode[int(future_index)].next_achieved_goal
+            normalized_goal = normalize_goal(goal)
+            replay.add(
+                HistoryEncoder.replace_goal(transition.state, normalized_goal),
+                transition.action,
+                compute_reward(transition.next_achieved_goal, goal),
+                HistoryEncoder.replace_goal(transition.next_state, normalized_goal),
+                False,
+            )
+            hindsight_count += 1
+    return hindsight_count

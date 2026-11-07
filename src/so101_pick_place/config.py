@@ -6,32 +6,16 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class TaskConfig:
     fps: int = 30
-    episode_seconds: float = 30.0
+    episode_seconds: float = 10.0
     cube_xy_low_m: tuple[float, float] = (0.16, -0.12)
     cube_xy_high_m: tuple[float, float] = (0.30, 0.12)
-    goal_xy_low_m: tuple[float, float] = (0.16, -0.12)
-    goal_xy_high_m: tuple[float, float] = (0.30, 0.12)
-    min_start_goal_distance_m: float = 0.07
-    success_radius_m: float = 0.01
-    success_hold_seconds: float = 0.5
-    settled_speed_m_s: float = 0.01
-    released_gripper_opening: float = 60.0
-    lift_height_m: float = 0.045
-
-
-@dataclass(frozen=True, slots=True)
-class CurriculumConfig:
-    """Reset mixture ordered as place, grasp, and full-task episodes."""
-
-    stage_weights: tuple[float, float, float] = (0.0, 0.0, 1.0)
-    grasped_gripper_opening: float = 16.0
-    approach_gripper_opening: float = 70.0
-    place_height_m: tuple[float, float] = (0.055, 0.09)
-    place_goal_distance_m: tuple[float, float] = (0.025, 0.06)
-    grasp_goal_distance_m: tuple[float, float] | None = None
-    full_goal_distance_m: tuple[float, float] | None = None
-    full_start_blend: float = 1.0
-    full_random_task: bool = True
+    goal_xyz_low_m: tuple[float, float, float] = (0.16, -0.12, 0.015)
+    goal_xyz_high_m: tuple[float, float, float] = (0.30, 0.12, 0.20)
+    air_goal_probability: float = 0.8
+    air_goal_height_m: tuple[float, float] = (0.06, 0.20)
+    table_goal_height_m: float = 0.015
+    min_start_goal_distance_m: float = 0.05
+    success_radius_m: float = 0.03
 
 
 @dataclass(frozen=True, slots=True)

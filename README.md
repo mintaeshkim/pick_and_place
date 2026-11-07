@@ -7,7 +7,7 @@ estimator.
 ## Runtime path
 
 ```text
-RGB -> cube pose -> policy (later) -> delta-q limits -> FK path check -> SO-101
+RGB -> cube pose -> GC-SAC -> delta-q limits -> FK path check -> SO-101
 ```
 
 Simulation and the real robot will share every component except the image source and the final
@@ -43,6 +43,7 @@ On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 - M5: lift-gated curriculum resets, normalized policy I/O, fast rollout mode, and fixed evaluation
 - M6: online GC-SAC with history, replay, automatic entropy, resume, and policy export
 - M7: success-gated reset curriculum, automatic promotion, and resumable curriculum state
+- M8: random 3-D transport goals, sparse distance reward, and true future-goal HER
 
 The conservative motion limits are placeholders. They are sufficient for functional simulator
 learning, but must be replaced with measured SO-101 limits before hardware deployment or speed
@@ -58,8 +59,8 @@ curriculum stages, normalization contract, and 20-task evaluation suite.
 See [`docs/m6_gc_sac.md`](docs/m6_gc_sac.md) for local smoke tests, GPU-server training, checkpoint
 resume, and exported-policy evaluation.
 
-See [`docs/m7_training_automation.md`](docs/m7_training_automation.md) for the adaptive curriculum,
-GPU run command, promotion logs, and fixed full-task evaluation contract.
+M8 replaces the active training task; M5--M7 remain as historical implementation notes. See
+[`docs/m8_3d_her.md`](docs/m8_3d_her.md) for the current task, HER contract, and training commands.
 
 ## Training server workflow
 

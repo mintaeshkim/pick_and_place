@@ -21,7 +21,11 @@ class HistoryEncoder:
 
     @property
     def size(self) -> int:
-        return self.length * Observation.SIZE + (self.length - 1) * JointAction.SIZE
+        return (
+            self.length * Observation.CORE_SIZE
+            + (self.length - 1) * JointAction.SIZE
+            + Observation.GOAL_SIZE
+        )
 
     @property
     def initialized(self) -> bool:
@@ -52,10 +56,21 @@ class HistoryEncoder:
     def vector(self) -> NDArray:
         if not self.initialized:
             raise RuntimeError("history is not initialized")
-        values = [*self.observations]
+        values = [value[: Observation.CORE_SIZE] for value in self.observations]
         if self.length > 1:
             values.extend(self.actions)
+        values.append(self.observations[-1][-Observation.GOAL_SIZE :])
         return np.concatenate(values, dtype=np.float32)
+
+    @staticmethod
+    def replace_goal(state: NDArray, goal: NDArray) -> NDArray:
+        """Return a policy state conditioned on a different normalized goal."""
+        state = np.asarray(state, dtype=np.float32).copy()
+        goal = np.asarray(goal, dtype=np.float32)
+        if goal.shape != (Observation.GOAL_SIZE,):
+            raise ValueError(f"goal must have shape ({Observation.GOAL_SIZE},)")
+        state[-Observation.GOAL_SIZE :] = goal
+        return state
 
     @staticmethod
     def _observation(value: NDArray) -> NDArray:

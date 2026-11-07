@@ -40,10 +40,12 @@ class Observation:
     cube: CubeEstimate
     joint_position_deg: NDArray
     gripper_opening: float
-    goal_xy_m: NDArray
+    goal_xyz_m: NDArray
     timestamp_s: float
 
-    SIZE = 13
+    CORE_SIZE = 11
+    GOAL_SIZE = 3
+    SIZE = CORE_SIZE + GOAL_SIZE
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -51,7 +53,7 @@ class Observation:
             "joint_position_deg",
             _vector(self.joint_position_deg, len(ARM_JOINTS), "joint_position_deg"),
         )
-        object.__setattr__(self, "goal_xy_m", _vector(self.goal_xy_m, 2, "goal_xy_m"))
+        object.__setattr__(self, "goal_xyz_m", _vector(self.goal_xyz_m, 3, "goal_xyz_m"))
 
     def as_vector(self) -> NDArray:
         return np.concatenate(
@@ -60,7 +62,7 @@ class Observation:
                 [float(self.cube.detected), self.cube.confidence],
                 self.joint_position_deg,
                 [self.gripper_opening],
-                self.goal_xy_m,
+                self.goal_xyz_m,
             ),
             dtype=np.float32,
         )

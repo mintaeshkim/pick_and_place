@@ -9,7 +9,7 @@ def test_environment_reset_and_step_are_vision_based() -> None:
     env = PickAndPlaceEnv(image_size=(180, 240))
     observation, info = env.reset(seed=7)
 
-    assert observation["state"].shape == (13,)
+    assert observation["state"].shape == (14,)
     assert observation["pixels"].shape == (180, 240, 3)
     assert info["cube_detected"]
     assert np.linalg.norm(info["cube_position_estimated_m"] - info["cube_position_true_m"]) < 0.05
@@ -17,8 +17,8 @@ def test_environment_reset_and_step_are_vision_based() -> None:
     observation, reward, terminated, truncated, info = env.step(
         np.array([0, 0, 0, 0, 0, 60], dtype=np.float32)
     )
-    assert observation["state"].shape == (13,)
-    assert reward == 0
+    assert observation["state"].shape == (14,)
+    assert reward == -1
     assert not terminated
     assert not truncated
     assert "safety_scale" in info
@@ -32,7 +32,7 @@ def test_seed_reproduces_cube_and_goal() -> None:
     _, second = env.reset(seed=11)
 
     np.testing.assert_allclose(first["cube_position_true_m"], second["cube_position_true_m"])
-    np.testing.assert_allclose(first["goal_xy_m"], second["goal_xy_m"])
+    np.testing.assert_allclose(first["goal_xyz_m"], second["goal_xyz_m"])
     env.close()
 
 

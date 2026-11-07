@@ -26,7 +26,7 @@ class PolicyCodec:
                 0.0,
                 *self.control.joint_min_deg,
                 self.control.gripper_min,
-                *self.task.goal_xy_low_m,
+                *self.task.goal_xyz_low_m,
             ],
             dtype=np.float32,
         )
@@ -40,7 +40,7 @@ class PolicyCodec:
                 1.0,
                 *self.control.joint_max_deg,
                 self.control.gripper_max,
-                *self.task.goal_xy_high_m,
+                *self.task.goal_xyz_high_m,
             ],
             dtype=np.float32,
         )
@@ -68,6 +68,14 @@ class PolicyCodec:
         if state.shape != (Observation.SIZE,):
             raise ValueError(f"state must have shape ({Observation.SIZE},)")
         return self._denormalize(state, self.state_low, self.state_high)
+
+    def normalize_goal(self, goal_xyz_m: NDArray) -> NDArray:
+        goal = np.asarray(goal_xyz_m, dtype=np.float32)
+        if goal.shape != (Observation.GOAL_SIZE,):
+            raise ValueError(f"goal must have shape ({Observation.GOAL_SIZE},)")
+        low = np.asarray(self.task.goal_xyz_low_m, dtype=np.float32)
+        high = np.asarray(self.task.goal_xyz_high_m, dtype=np.float32)
+        return self._normalize(goal, low, high)
 
     def decode_action(self, action: NDArray) -> JointAction:
         action = np.asarray(action, dtype=np.float32)

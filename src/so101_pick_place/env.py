@@ -1,4 +1,4 @@
-"""Single-cube vision-based SO-101 pick-and-place environment."""
+"""Single-cube vision-based SO-101 3-D transport environment."""
 
 from collections import deque
 from pathlib import Path
@@ -10,7 +10,7 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101_pick_place.config import ControlConfig, CurriculumConfig, TaskConfig, VisionConfig
+from so101_pick_place.config import ControlConfig, TaskConfig, VisionConfig
 from so101_pick_place.contracts import ARM_JOINTS, CubeEstimate, JointAction, Observation
 from so101_pick_place.control import JointCommand, SafeJointController
 from so101_pick_place.kinematics import MujocoPathChecker
@@ -19,8 +19,6 @@ from so101_pick_place.vision import CameraCalibration, ColorCubeEstimator
 ASSETS = Path(__file__).parent / "assets"
 HOME = np.array([0.0, -60.0, 60.0, 35.0, 0.0, 30.0], dtype=np.float64)
 ALL_JOINTS = (*ARM_JOINTS, "gripper")
-CURRICULUM_STAGES = ("place", "grasp", "full")
-CurriculumStage = Literal["place", "grasp", "full"]
 ObservationSource = Literal["vision", "oracle"]
 
 
@@ -53,8 +51,6 @@ class _World:
         self.cube_dadr = self.model.joint("cube_free").dofadr[0]
         self.goal_site = self.model.site("goal").id
         self.camera = self.model.camera("scene_camera").id
-        self.fixed_jaw = self.model.geom("fixed_jaw_box4").id
-        self.moving_jaw = self.model.geom("moving_jaw_box2").id
         gripper_body = self.model.body("gripper").id
 
         def belongs_to_gripper(body: int) -> bool:
@@ -76,28 +72,20 @@ class _World:
     def reset(
         self,
         cube_position: NDArray,
-        goal_xy: NDArray,
+        goal_xyz: NDArray,
         joint_state: NDArray = HOME,
-        settle_steps: int = 0,
     ) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
         self.data.ctrl[self.actuators] = self.data.qpos[self.qadr]
         self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [*cube_position, 1, 0, 0, 0]
-        self.model.site_pos[self.goal_site, :2] = goal_xy
+        self.model.site_pos[self.goal_site] = goal_xyz
         mujoco.mj_forward(self.model, self.data)
-        if settle_steps:
-            mujoco.mj_step(self.model, self.data, nstep=self.substeps * settle_steps)
         initial_control = self.data.ctrl[self.actuators].copy()
         self.command_queues = [
             deque([float(value)] * delay)
             for value, delay in zip(initial_control, self.command_delay_steps, strict=True)
         ]
-
-    def grasp_center(self, joint_state: NDArray) -> NDArray:
-        self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
-        mujoco.mj_forward(self.model, self.data)
-        return 0.5 * (self.data.geom_xpos[self.fixed_jaw] + self.data.geom_xpos[self.moving_jaw])
 
     def to_mujoco(self, joint_state: NDArray) -> NDArray:
         values = np.deg2rad(np.asarray(joint_state, dtype=np.float64))
@@ -169,7 +157,7 @@ class _World:
 
 
 class PickAndPlaceEnv(gym.Env):
-    """The policy sees RGB-derived cube position; simulator truth stays in reward and info."""
+    """Move one cube to a random 3-D goal with sparse, HER-compatible reward."""
 
     metadata: ClassVar = {"render_modes": ["rgb_array"], "render_fps": 30}
 
@@ -178,7 +166,6 @@ class PickAndPlaceEnv(gym.Env):
         task: TaskConfig | None = None,
         control: ControlConfig | None = None,
         vision: VisionConfig | None = None,
-        curriculum: CurriculumConfig | None = None,
         image_size: tuple[int, int] = (480, 640),
         observation_source: ObservationSource = "vision",
         include_pixels: bool = True,
@@ -187,14 +174,16 @@ class PickAndPlaceEnv(gym.Env):
         task = task or TaskConfig()
         control = control or ControlConfig()
         vision = vision or VisionConfig()
-        curriculum = curriculum or CurriculumConfig()
         if task.fps != control.fps:
             raise ValueError("task and control fps must match")
         if observation_source not in ("vision", "oracle"):
             raise ValueError(f"unknown observation source: {observation_source}")
-        self.task, self.control_config, self.curriculum = task, control, curriculum
+        if not 0.0 <= task.air_goal_probability <= 1.0:
+            raise ValueError("air goal probability must be between zero and one")
+        if task.air_goal_height_m[0] > task.air_goal_height_m[1]:
+            raise ValueError("air goal heights must be ordered")
+        self.task, self.control_config = task, control
         self.observation_source, self.include_pixels = observation_source, include_pixels
-        self.set_curriculum(curriculum)
         self.world = _World(
             control,
             *image_size,
@@ -202,11 +191,8 @@ class PickAndPlaceEnv(gym.Env):
         )
         self.estimator = ColorCubeEstimator(vision)
         self.controller = SafeJointController(control, MujocoPathChecker(self.world.model, control))
-        self.goal_xy = np.zeros(2)
-        self.curriculum_stage: CurriculumStage = "full"
+        self.goal_xyz = np.zeros(3)
         self.steps = 0
-        self.success_steps = 0
-        self.has_lifted = False
         self.max_cube_height_m = 0.0
         self.last_command: JointCommand | None = None
 
@@ -222,138 +208,42 @@ class PickAndPlaceEnv(gym.Env):
             observation_spaces["pixels"] = spaces.Box(0, 255, (*image_size, 3), dtype=np.uint8)
         self.observation_space = spaces.Dict(observation_spaces)
 
-    def set_curriculum(self, curriculum: CurriculumConfig) -> None:
-        """Apply a reset distribution without rebuilding MuJoCo or policy wrappers."""
-        weights = np.asarray(curriculum.stage_weights, dtype=np.float64)
-        if weights.shape != (3,) or np.any(weights < 0) or weights.sum() <= 0:
-            raise ValueError("curriculum stage weights must be three non-negative values")
-        for distance in (
-            curriculum.place_height_m,
-            curriculum.place_goal_distance_m,
-            curriculum.grasp_goal_distance_m,
-            curriculum.full_goal_distance_m,
-        ):
-            if distance is not None and (distance[0] < 0 or distance[1] < distance[0]):
-                raise ValueError("curriculum goal distances must be non-negative and ordered")
-        if not 0.0 <= curriculum.full_start_blend <= 1.0:
-            raise ValueError("full-start blend must be between zero and one")
-        self.curriculum = curriculum
-        self.stage_probabilities = weights / weights.sum()
-
     def _sample_task(self) -> tuple[NDArray, NDArray]:
-        cube = self.np_random.uniform(self.task.cube_xy_low_m, self.task.cube_xy_high_m)
-        return cube, self._sample_goal(cube)
-
-    def _sample_goal(self, cube_xy: NDArray) -> NDArray:
+        cube = np.append(
+            self.np_random.uniform(self.task.cube_xy_low_m, self.task.cube_xy_high_m),
+            self.task.table_goal_height_m,
+        )
         for _ in range(100):
-            goal = self.np_random.uniform(self.task.goal_xy_low_m, self.task.goal_xy_high_m)
-            if np.linalg.norm(goal - cube_xy) >= self.task.min_start_goal_distance_m:
-                return goal
+            goal = self.np_random.uniform(self.task.goal_xyz_low_m, self.task.goal_xyz_high_m)
+            goal[2] = (
+                self.np_random.uniform(*self.task.air_goal_height_m)
+                if self.np_random.random() < self.task.air_goal_probability
+                else self.task.table_goal_height_m
+            )
+            if np.linalg.norm(goal - cube) >= self.task.min_start_goal_distance_m:
+                return cube, goal
         raise RuntimeError("could not sample separated cube and goal positions")
 
-    def _sample_arm_pose(self, stage: CurriculumStage) -> NDArray:
-        pan_limit = 8.0 if stage == "place" else 25.0
-        shoulder_pan = self.np_random.uniform(-pan_limit, pan_limit)
-        shoulder_lift = self.np_random.uniform(-10.0, -3.0)
-        elbow_flex = self.np_random.uniform(10.0, 30.0 if stage == "place" else 16.0)
-        wrist_flex = 90.0 - shoulder_lift - elbow_flex
-        gripper = (
-            self.curriculum.grasped_gripper_opening
-            if stage == "place"
-            else self.curriculum.approach_gripper_opening
-        )
-        return np.array(
-            [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, 0.0, gripper],
-            dtype=np.float64,
-        )
-
-    def _sample_goal_at_distance(
-        self, cube_xy: NDArray, distance_range: tuple[float, float] | None
-    ) -> NDArray:
-        if distance_range is None:
-            return self._sample_goal(cube_xy)
-        low, high = distance_range
-        for _ in range(100):
-            angle = self.np_random.uniform(-np.pi, np.pi)
-            distance = self.np_random.uniform(low, high)
-            goal = cube_xy + distance * np.array([np.cos(angle), np.sin(angle)])
-            if np.all(goal >= self.task.goal_xy_low_m) and np.all(goal <= self.task.goal_xy_high_m):
-                return goal
-        raise RuntimeError("could not sample a curriculum goal")
-
-    def _sample_curriculum_reset(
-        self, stage: CurriculumStage
-    ) -> tuple[NDArray, NDArray, NDArray, int]:
-        if stage == "full" and self.curriculum.full_random_task:
-            cube_xy, goal_xy = self._sample_task()
-            return np.append(cube_xy, 0.015), goal_xy, HOME.copy(), 0
-
-        for _ in range(100):
-            joints = self._sample_arm_pose("place" if stage == "place" else "grasp")
-            closed = joints.copy()
-            closed[5] = self.curriculum.grasped_gripper_opening
-            grasp_center = self.world.grasp_center(closed)
-            height_range = (
-                self.curriculum.place_height_m
-                if stage == "place"
-                else (self.task.lift_height_m + 0.01, float("inf"))
-            )
-            if (
-                np.all(grasp_center[:2] >= self.task.cube_xy_low_m)
-                and np.all(grasp_center[:2] <= self.task.cube_xy_high_m)
-                and height_range[0] <= grasp_center[2] <= height_range[1]
-            ):
-                break
-        else:
-            raise RuntimeError("could not sample a valid curriculum arm pose")
-
-        if stage == "place":
-            goal_xy = self._sample_goal_at_distance(
-                grasp_center[:2], self.curriculum.place_goal_distance_m
-            )
-            return grasp_center, goal_xy, joints, 5
-        distance_range = (
-            self.curriculum.grasp_goal_distance_m
-            if stage == "grasp"
-            else self.curriculum.full_goal_distance_m
-        )
-        goal_xy = self._sample_goal_at_distance(grasp_center[:2], distance_range)
-        if stage == "full":
-            blend = self.curriculum.full_start_blend
-            joints = (1.0 - blend) * joints + blend * HOME
-        return np.append(grasp_center[:2], 0.015), goal_xy, joints, 0
-
-    def _reset_spec(
-        self, options: dict[str, Any]
-    ) -> tuple[NDArray, NDArray, NDArray, int, CurriculumStage]:
-        requested = options.get("stage")
-        stage = (
-            str(requested)
-            if requested is not None
-            else str(self.np_random.choice(CURRICULUM_STAGES, p=self.stage_probabilities))
-        )
-        if stage not in CURRICULUM_STAGES:
-            raise ValueError(f"unknown curriculum stage: {stage}")
-        if "cube_xy_m" in options or "goal_xy_m" in options:
-            if stage != "full" or "cube_xy_m" not in options or "goal_xy_m" not in options:
-                raise ValueError("fixed cube and goal coordinates require a full-stage reset")
-            cube = np.asarray(options["cube_xy_m"], dtype=np.float64)
-            goal = np.asarray(options["goal_xy_m"], dtype=np.float64)
-            if cube.shape != (2,) or goal.shape != (2,):
-                raise ValueError("fixed cube and goal coordinates must have shape (2,)")
-            if not (
-                np.all(cube >= self.task.cube_xy_low_m)
-                and np.all(cube <= self.task.cube_xy_high_m)
-                and np.all(goal >= self.task.goal_xy_low_m)
-                and np.all(goal <= self.task.goal_xy_high_m)
-            ):
-                raise ValueError("fixed cube or goal is outside the task workspace")
-            if np.linalg.norm(goal - cube) < self.task.min_start_goal_distance_m:
-                raise ValueError("fixed cube and goal are too close")
-            return np.append(cube, 0.015), goal, HOME.copy(), 0, "full"
-
-        cube, goal, joints, settle_steps = self._sample_curriculum_reset(stage)
-        return cube, goal, joints, settle_steps, stage
+    def _reset_spec(self, options: dict[str, Any]) -> tuple[NDArray, NDArray]:
+        if not options:
+            return self._sample_task()
+        if set(options) != {"cube_xy_m", "goal_xyz_m"}:
+            raise ValueError("fixed reset requires cube_xy_m and goal_xyz_m")
+        cube_xy = np.asarray(options["cube_xy_m"], dtype=np.float64)
+        goal = np.asarray(options["goal_xyz_m"], dtype=np.float64)
+        cube = np.append(cube_xy, self.task.table_goal_height_m)
+        if cube_xy.shape != (2,) or goal.shape != (3,):
+            raise ValueError("cube_xy_m and goal_xyz_m must have shapes (2,) and (3,)")
+        if not (
+            np.all(cube_xy >= self.task.cube_xy_low_m)
+            and np.all(cube_xy <= self.task.cube_xy_high_m)
+            and np.all(goal >= self.task.goal_xyz_low_m)
+            and np.all(goal <= self.task.goal_xyz_high_m)
+        ):
+            raise ValueError("fixed cube or goal is outside the task workspace")
+        if np.linalg.norm(goal - cube) < self.task.min_start_goal_distance_m:
+            raise ValueError("fixed cube and goal are too close")
+        return cube, goal
 
     def _observation(self) -> tuple[dict[str, NDArray], Observation]:
         image = self.world.render() if self.observation_source == "vision" else None
@@ -367,7 +257,7 @@ class PickAndPlaceEnv(gym.Env):
             estimate,
             joints[:5],
             float(joints[5]),
-            self.goal_xy,
+            self.goal_xyz,
             self.steps / self.task.fps,
         )
         result = {"state": observation.as_vector()}
@@ -375,32 +265,24 @@ class PickAndPlaceEnv(gym.Env):
             result["pixels"] = image if image is not None else self.world.render()
         return result, observation
 
-    def _is_placed(self) -> bool:
-        cube = self.world.cube_position
-        return bool(
-            self.has_lifted
-            and np.linalg.norm(cube[:2] - self.goal_xy) <= self.task.success_radius_m
-            and cube[2] <= 0.022
-            and self.world.cube_speed <= self.task.settled_speed_m_s
-            and self.world.joint_state()[5] >= self.task.released_gripper_opening
-        )
+    def compute_reward(self, achieved_goal: NDArray, desired_goal: NDArray) -> float | NDArray:
+        """Sparse reward shared by online experience and hindsight relabeling."""
+        distance = np.linalg.norm(np.asarray(achieved_goal) - np.asarray(desired_goal), axis=-1)
+        reward = np.where(distance <= self.task.success_radius_m, 0.0, -1.0)
+        return float(reward) if reward.ndim == 0 else reward.astype(np.float32)
 
     def _info(self, observation: Observation) -> dict[str, Any]:
         cube = self.world.cube_position
-        error = float(np.linalg.norm(cube[:2] - self.goal_xy))
+        error = float(np.linalg.norm(cube - self.goal_xyz))
         info: dict[str, Any] = {
-            "is_success": self.success_steps
-            >= round(self.task.success_hold_seconds * self.task.fps),
-            "placement_error_m": error,
+            "is_success": error <= self.task.success_radius_m,
+            "goal_distance_m": error,
             "cube_position_true_m": cube,
             "cube_position_estimated_m": observation.cube.position_m,
             "cube_detected": observation.cube.detected,
-            "goal_xy_m": self.goal_xy.copy(),
-            "curriculum_stage": self.curriculum_stage,
-            "has_lifted": self.has_lifted,
+            "goal_xyz_m": self.goal_xyz.copy(),
             "max_cube_height_m": self.max_cube_height_m,
             "cube_gripper_contact": self.world.cube_gripper_contact,
-            "is_placed": self._is_placed(),
             "elapsed_s": self.steps / self.task.fps,
         }
         if self.last_command is not None:
@@ -419,16 +301,11 @@ class PickAndPlaceEnv(gym.Env):
         self, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[dict[str, NDArray], dict[str, Any]]:
         super().reset(seed=seed)
-        cube, self.goal_xy, joints, settle_steps, self.curriculum_stage = self._reset_spec(
-            options or {}
-        )
-        self.world.reset(cube, self.goal_xy, joints, settle_steps)
+        cube, self.goal_xyz = self._reset_spec(options or {})
+        self.world.reset(cube, self.goal_xyz, HOME)
         self.controller.reset()
-        self.steps = self.success_steps = 0
+        self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
-        self.has_lifted = (
-            self.max_cube_height_m >= self.task.lift_height_m and self.world.cube_gripper_contact
-        )
         self.last_command = None
         observation_dict, observation = self._observation()
         return observation_dict, self._info(observation)
@@ -441,18 +318,11 @@ class PickAndPlaceEnv(gym.Env):
         self.steps += 1
 
         self.max_cube_height_m = max(self.max_cube_height_m, float(self.world.cube_position[2]))
-        self.has_lifted = self.has_lifted or (
-            self.world.cube_position[2] >= self.task.lift_height_m
-            and self.world.cube_gripper_contact
-        )
-        placed = self._is_placed()
-        self.success_steps = self.success_steps + 1 if placed else 0
-        terminated = self.success_steps >= round(self.task.success_hold_seconds * self.task.fps)
-        truncated = not terminated and self.steps >= round(
-            self.task.episode_seconds * self.task.fps
-        )
+        terminated = False
+        truncated = self.steps >= round(self.task.episode_seconds * self.task.fps)
         observation_dict, observation = self._observation()
-        return observation_dict, float(terminated), terminated, truncated, self._info(observation)
+        reward = self.compute_reward(self.world.cube_position, self.goal_xyz)
+        return observation_dict, reward, terminated, truncated, self._info(observation)
 
     def render(self) -> NDArray:
         return self.world.render()

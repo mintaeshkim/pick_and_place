@@ -4,48 +4,41 @@ import mujoco
 import numpy as np
 
 from so101_pick_place import NormalizedEnv, PickAndPlaceEnv, PolicyCodec
-from so101_pick_place.config import CurriculumConfig, TaskConfig
+from so101_pick_place.config import TaskConfig
 from so101_pick_place.contracts import JointAction
 from so101_pick_place.evaluation import evaluate_policy, load_evaluation_tasks
 
 ROOT = Path(__file__).parents[1]
 
 
-def test_curriculum_resets_are_physical_and_seeded() -> None:
-    curriculum = CurriculumConfig(stage_weights=(1, 1, 1))
-    env = PickAndPlaceEnv(curriculum=curriculum, observation_source="oracle", include_pixels=False)
+def test_3d_goal_resets_are_seeded_and_mostly_airborne() -> None:
+    env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
+    first, first_info = env.reset(seed=4)
+    second, second_info = env.reset(seed=4)
 
-    for stage in ("place", "grasp", "full"):
-        first, first_info = env.reset(seed=4, options={"stage": stage})
-        second, second_info = env.reset(seed=4, options={"stage": stage})
-        np.testing.assert_allclose(first["state"], second["state"], atol=1e-5)
-        assert first_info["curriculum_stage"] == stage
-        assert second_info["curriculum_stage"] == stage
-        assert first_info["has_lifted"] == (stage == "place")
-
+    np.testing.assert_allclose(first["state"], second["state"])
+    np.testing.assert_allclose(first_info["goal_xyz_m"], second_info["goal_xyz_m"])
+    heights = [env.reset(seed=seed)[1]["goal_xyz_m"][2] for seed in range(100)]
+    assert sum(height > env.task.table_goal_height_m for height in heights) > 70
     env.close()
 
 
-def test_success_requires_prior_lift() -> None:
+def test_sparse_reward_is_distance_only_and_her_compatible() -> None:
     env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
-    env.reset(seed=2)
-    env.world.data.qpos[env.world.cube_qadr : env.world.cube_qadr + 3] = [*env.goal_xy, 0.015]
+    env.reset(
+        seed=2,
+        options={"cube_xy_m": [0.2, 0.0], "goal_xyz_m": [0.25, 0.0, 0.1]},
+    )
+    assert env.compute_reward([0.2, 0.0, 0.015], env.goal_xyz) == -1
+
+    env.world.data.qpos[env.world.cube_qadr : env.world.cube_qadr + 3] = env.goal_xyz
     env.world.data.qvel[env.world.cube_dadr : env.world.cube_dadr + 6] = 0
     mujoco.mj_forward(env.world.model, env.world.data)
-    open_gripper = np.array([0, 0, 0, 0, 0, 100], dtype=np.float32)
+    _, reward, terminated, _, info = env.step(np.array([0, 0, 0, 0, 0, 50], dtype=np.float32))
 
-    for _ in range(20):
-        _, reward, terminated, _, info = env.step(open_gripper)
-    assert not terminated
     assert reward == 0
-    assert not info["has_lifted"]
-
-    env.has_lifted = True
-    for _ in range(round(env.task.success_hold_seconds * env.task.fps)):
-        _, reward, terminated, _, info = env.step(open_gripper)
-    assert terminated
-    assert reward == 1
     assert info["is_success"]
+    assert not terminated
     env.close()
 
 
