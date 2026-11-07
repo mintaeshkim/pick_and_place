@@ -1,0 +1,62 @@
+# SO-101 Pick and Place
+
+Deployment-first vision-based pick and place for one 3 cm cube. The first milestone provides the
+shared policy contract, a single-cube MuJoCo task, joint-delta safety control, and an RGB cube pose
+estimator.
+
+## Runtime path
+
+```text
+RGB -> cube pose -> policy (later) -> delta-q limits -> FK path check -> SO-101
+```
+
+Simulation and the real robot will share every component except the image source and the final
+robot driver. MuJoCo ground truth is used only for reward, evaluation, and diagnostics.
+
+## Coordinate and command contract
+
+- Table frame: origin at the robot mount on the table surface; `+x` forward, `+y` left, `+z` up.
+- Arm state and commands: degrees, matching LeRobot's SO-101 follower interface.
+- Gripper: `0` closed and `100` open.
+- Policy action: five arm-joint deltas plus one absolute gripper target.
+- Control rate: 30 Hz.
+
+## Local setup
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -e '.[dev]'
+pytest
+python scripts/smoke_sim.py
+```
+
+On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
+
+## Current milestone
+
+- M0: shared observation and action contracts
+- M1: one randomized cube, one randomized planar goal, sparse settled-placement success
+- M2: joint speed/acceleration/range limits and FK table/workspace path checks
+- M3: calibrated RGB-only red-cube pose estimation
+
+The conservative motion limits are placeholders. They must be replaced with measured SO-101
+limits before policy training or hardware deployment.
+
+## Training server workflow
+
+Development happens locally. Training code and checkpoints will be synchronized through Git:
+
+```bash
+ssh -i ~/.ssh/id_ed25519_hrg mkim@128.32.247.209
+git clone <repository-url>
+```
+
+The M1 Mac remains responsible for the camera, policy inference, safety checks, and robot control;
+the GPU server is not part of the real-time deployment loop.
+
+## Attribution
+
+The bundled SO-101 model and meshes come from the Apache-2.0 licensed
+[`lerobot/so101-tabletop-mujoco`](https://huggingface.co/lerobot/so101-tabletop-mujoco), itself based
+on MuJoCo Menagerie's RobotStudio SO-101 model.

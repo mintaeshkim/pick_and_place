@@ -1,0 +1,22 @@
+import numpy as np
+import pytest
+
+from so101_pick_place.contracts import CubeEstimate, JointAction, Observation
+
+
+def test_observation_vector_has_stable_order_and_size() -> None:
+    observation = Observation(
+        CubeEstimate([0.2, 0.1, 0.015], True, 0.8),
+        [1, 2, 3, 4, 5],
+        25,
+        [0.25, -0.05],
+        1.0,
+    )
+
+    assert observation.as_vector().shape == (Observation.SIZE,)
+    np.testing.assert_allclose(observation.as_vector()[:5], [0.2, 0.1, 0.015, 1, 0.8])
+
+
+def test_joint_action_rejects_wrong_shape() -> None:
+    with pytest.raises(ValueError):
+        JointAction.from_array([0, 0, 0, 0, 50])

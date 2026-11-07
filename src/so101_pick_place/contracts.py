@@ -1,0 +1,89 @@
+"""Data shared by simulation, training, and robot deployment."""
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+ARM_JOINTS = (
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+)
+
+
+def _vector(value: NDArray | list[float] | tuple[float, ...], size: int, name: str) -> NDArray:
+    array = np.asarray(value, dtype=np.float32)
+    if array.shape != (size,):
+        raise ValueError(f"{name} must have shape ({size},), got {array.shape}")
+    return array
+
+
+@dataclass(frozen=True, slots=True)
+class CubeEstimate:
+    """Cube center in the table frame, estimated from RGB only."""
+
+    position_m: NDArray
+    detected: bool
+    confidence: float
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "position_m", _vector(self.position_m, 3, "position_m"))
+
+
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """One deployable policy observation; history is stacked outside this contract."""
+
+    cube: CubeEstimate
+    joint_position_deg: NDArray
+    gripper_opening: float
+    goal_xy_m: NDArray
+    timestamp_s: float
+
+    SIZE = 13
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "joint_position_deg",
+            _vector(self.joint_position_deg, len(ARM_JOINTS), "joint_position_deg"),
+        )
+        object.__setattr__(self, "goal_xy_m", _vector(self.goal_xy_m, 2, "goal_xy_m"))
+
+    def as_vector(self) -> NDArray:
+        return np.concatenate(
+            (
+                self.cube.position_m,
+                [float(self.cube.detected), self.cube.confidence],
+                self.joint_position_deg,
+                [self.gripper_opening],
+                self.goal_xy_m,
+            ),
+            dtype=np.float32,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class JointAction:
+    """Five arm-joint deltas in degrees plus an absolute gripper target in [0, 100]."""
+
+    delta_q_deg: NDArray
+    gripper_target: float
+
+    SIZE = 6
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "delta_q_deg", _vector(self.delta_q_deg, len(ARM_JOINTS), "delta_q_deg")
+        )
+
+    @classmethod
+    def from_array(cls, value: NDArray | list[float]) -> "JointAction":
+        array = _vector(value, cls.SIZE, "action")
+        return cls(array[:5], float(array[5]))
+
+    def as_vector(self) -> NDArray:
+        return np.append(self.delta_q_deg, self.gripper_target).astype(np.float32)
