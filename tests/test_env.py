@@ -2,6 +2,7 @@ import mujoco
 import numpy as np
 
 from so101_pick_place import PickAndPlaceEnv
+from so101_pick_place.config import ControlConfig
 
 
 def test_environment_reset_and_step_are_vision_based() -> None:
@@ -44,4 +45,21 @@ def test_rgb_estimator_tracks_a_lifted_cube_in_3d() -> None:
     _, observation = env._observation()
 
     np.testing.assert_allclose(observation.cube.position_m, [0.25, 0.08, 0.10], atol=0.005)
+    env.close()
+
+
+def test_simulator_applies_measured_command_latency() -> None:
+    delay = 2 / 30
+    control = ControlConfig(joint_command_latency_s=(delay,) * 5)
+    env = PickAndPlaceEnv(control=control, image_size=(120, 160))
+    env.reset(seed=1)
+    initial_control = env.world.data.ctrl[env.world.actuators].copy()
+    action = np.array([1, 0, 0, 0, 0, 30], dtype=np.float32)
+
+    env.step(action)
+    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_control)
+    env.step(action)
+    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_control)
+    env.step(action)
+    assert env.world.data.ctrl[env.world.actuators[0]] != initial_control[0]
     env.close()

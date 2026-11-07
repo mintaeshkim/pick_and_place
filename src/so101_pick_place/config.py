@@ -25,6 +25,8 @@ class ControlConfig:
     joint_max_deg: tuple[float, ...] = (110.0, 100.0, 96.8, 95.0, 163.0)
     max_velocity_deg_s: tuple[float, ...] = (60.0, 60.0, 60.0, 60.0, 90.0)
     max_acceleration_deg_s2: tuple[float, ...] = (180.0, 180.0, 180.0, 180.0, 270.0)
+    joint_command_latency_s: tuple[float, ...] = (0.0, 0.0, 0.0, 0.0, 0.0)
+    gripper_command_latency_s: float = 0.0
     gripper_min: float = 0.0
     gripper_max: float = 100.0
     table_clearance_m: float = 0.003

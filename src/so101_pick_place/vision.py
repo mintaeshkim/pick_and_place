@@ -1,6 +1,8 @@
 """RGB-only cube pose estimation shared by simulation and the real camera."""
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -14,12 +16,40 @@ from so101_pick_place.contracts import CubeEstimate
 class CameraCalibration:
     intrinsic: NDArray
     camera_to_world: NDArray
+    distortion: NDArray = field(default_factory=lambda: np.zeros(5))
+    image_size: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if np.asarray(self.intrinsic).shape != (3, 3):
             raise ValueError("intrinsic must have shape (3, 3)")
         if np.asarray(self.camera_to_world).shape != (4, 4):
             raise ValueError("camera_to_world must have shape (4, 4)")
+        object.__setattr__(self, "intrinsic", np.asarray(self.intrinsic, dtype=np.float64))
+        object.__setattr__(
+            self, "camera_to_world", np.asarray(self.camera_to_world, dtype=np.float64)
+        )
+        object.__setattr__(self, "distortion", np.asarray(self.distortion, dtype=np.float64))
+
+    def save(self, path: str | Path) -> None:
+        payload = {
+            "schema_version": 1,
+            "intrinsic": self.intrinsic.tolist(),
+            "camera_to_table": self.camera_to_world.tolist(),
+            "distortion": self.distortion.tolist(),
+            "image_size": self.image_size,
+        }
+        Path(path).write_text(json.dumps(payload, indent=2) + "\n")
+
+    @classmethod
+    def load(cls, path: str | Path) -> "CameraCalibration":
+        payload = json.loads(Path(path).read_text())
+        image_size = tuple(payload["image_size"]) if payload.get("image_size") else None
+        return cls(
+            payload["intrinsic"],
+            payload["camera_to_table"],
+            payload["distortion"],
+            image_size,
+        )
 
 
 class ColorCubeEstimator:
@@ -94,6 +124,13 @@ class ColorCubeEstimator:
         return center
 
     def estimate(self, rgb: NDArray, calibration: CameraCalibration) -> CubeEstimate:
+        if calibration.image_size and (rgb.shape[1], rgb.shape[0]) != calibration.image_size:
+            raise ValueError(
+                f"image size {(rgb.shape[1], rgb.shape[0])} does not match calibration "
+                f"{calibration.image_size}"
+            )
+        if np.any(calibration.distortion):
+            rgb = cv2.undistort(rgb, calibration.intrinsic, calibration.distortion)
         hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
         cfg = self.config
         lower_red = cv2.inRange(

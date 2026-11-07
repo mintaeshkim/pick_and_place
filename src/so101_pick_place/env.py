@@ -1,5 +1,6 @@
 """Single-cube vision-based SO-101 pick-and-place environment."""
 
+from collections import deque
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -28,10 +29,10 @@ def build_model() -> mujoco.MjModel:
 
 
 class _World:
-    def __init__(self, fps: int, height: int, width: int):
+    def __init__(self, control: ControlConfig, height: int, width: int):
         self.model = build_model()
-        self.substeps = max(1, round(1 / (fps * self.model.opt.timestep)))
-        self.model.opt.timestep = 1 / (fps * self.substeps)
+        self.substeps = max(1, round(1 / (control.fps * self.model.opt.timestep)))
+        self.model.opt.timestep = 1 / (control.fps * self.substeps)
         self.data = mujoco.MjData(self.model)
         self.renderer = mujoco.Renderer(self.model, height=height, width=width)
         self.height, self.width = height, width
@@ -44,11 +45,19 @@ class _World:
         self.cube_dadr = self.model.joint("cube_free").dofadr[0]
         self.goal_site = self.model.site("goal").id
         self.camera = self.model.camera("scene_camera").id
+        latencies = (*control.joint_command_latency_s, control.gripper_command_latency_s)
+        self.command_delay_steps = [int(np.ceil(delay * control.fps)) for delay in latencies]
+        self.command_queues: list[deque[float]] = []
 
     def reset(self, cube_xy: NDArray, goal_xy: NDArray) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qadr] = self.to_mujoco(HOME)
         self.data.ctrl[self.actuators] = self.data.qpos[self.qadr]
+        initial_control = self.data.ctrl[self.actuators].copy()
+        self.command_queues = [
+            deque([float(value)] * delay)
+            for value, delay in zip(initial_control, self.command_delay_steps, strict=True)
+        ]
         self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [*cube_xy, 0.015, 1, 0, 0, 0]
         self.model.site_pos[self.goal_site, :2] = goal_xy
         mujoco.mj_forward(self.model, self.data)
@@ -71,7 +80,12 @@ class _World:
 
     def apply(self, command: JointCommand) -> None:
         target = np.append(command.joint_target_deg, command.gripper_target)
-        self.data.ctrl[self.actuators] = self.to_mujoco(target)
+        desired = self.to_mujoco(target)
+        delayed = np.empty(6)
+        for index, (queue, value) in enumerate(zip(self.command_queues, desired, strict=True)):
+            queue.append(float(value))
+            delayed[index] = queue.popleft()
+        self.data.ctrl[self.actuators] = delayed
         mujoco.mj_step(self.model, self.data, nstep=self.substeps)
 
     def render(self) -> NDArray:
@@ -124,7 +138,7 @@ class PickAndPlaceEnv(gym.Env):
         if task.fps != control.fps:
             raise ValueError("task and control fps must match")
         self.task, self.control_config = task, control
-        self.world = _World(task.fps, *image_size)
+        self.world = _World(control, *image_size)
         self.estimator = ColorCubeEstimator(vision)
         self.controller = SafeJointController(control, MujocoPathChecker(self.world.model, control))
         self.goal_xy = np.zeros(2)

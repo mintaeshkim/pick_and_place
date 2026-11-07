@@ -33,15 +33,20 @@ python scripts/smoke_sim.py
 
 On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 
-## Current milestone
+## Implemented milestones
 
 - M0: shared observation and action contracts
 - M1: one randomized cube, one randomized planar goal, sparse settled-placement success
 - M2: joint speed/acceleration/range limits and FK table/workspace path checks
 - M3: calibrated RGB-only red-cube pose estimation
+- M4: camera calibration/validation and FK-checked servo response measurement tools
 
 The conservative motion limits are placeholders. They must be replaced with measured SO-101
 limits before policy training or hardware deployment.
+
+See [`docs/m4_hardware_measurement.md`](docs/m4_hardware_measurement.md) for the physical calibration
+workflow. Servo motion tools are dry-run by default and require both `--execute` and an interactive
+`MOVE` confirmation.
 
 ## Training server workflow
 
