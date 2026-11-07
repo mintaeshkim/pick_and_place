@@ -49,7 +49,8 @@ Development happens locally. Training code and checkpoints will be synchronized 
 
 ```bash
 ssh -i ~/.ssh/id_ed25519_hrg mkim@128.32.247.209
-git clone <repository-url>
+GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519_so101_pick_place -o IdentitiesOnly=yes' \
+  git clone git@github.com:mintaeshkim/pick_and_place.git
 ```
 
 The M1 Mac remains responsible for the camera, policy inference, safety checks, and robot control;
