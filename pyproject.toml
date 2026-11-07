@@ -19,6 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.3", "ruff>=0.8"]
 hardware = ["lerobot[feetech]>=0.7,<0.8"]
+train = ["torch>=2.4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

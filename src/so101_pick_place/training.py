@@ -1,0 +1,253 @@
+"""Online GC-SAC rollout, logging, evaluation, and checkpointing."""
+
+import csv
+import json
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+import torch
+
+from so101_pick_place.evaluation import EvaluationTask, evaluate_policy
+from so101_pick_place.normalization import PolicyCodec
+from so101_pick_place.replay import ReplayBuffer
+from so101_pick_place.sac import SACAgent
+
+
+@dataclass(frozen=True, slots=True)
+class TrainingConfig:
+    total_steps: int = 1_000_000
+    replay_capacity: int = 1_000_000
+    batch_size: int = 256
+    random_steps: int = 5_000
+    update_after: int = 1_000
+    updates_per_step: int = 1
+    checkpoint_interval: int = 50_000
+    evaluation_interval: int = 50_000
+    evaluation_task_count: int = 5
+    evaluation_trials: int = 1
+    seed: int = 0
+
+
+class CSVLogger:
+    def __init__(self, path: Path, fields: list[str]):
+        self.path, self.fields = path, fields
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(self, row: dict[str, Any]) -> None:
+        new_file = not self.path.exists() or self.path.stat().st_size == 0
+        with self.path.open("a", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=self.fields)
+            if new_file:
+                writer.writeheader()
+            writer.writerow({field: row.get(field, "") for field in self.fields})
+
+
+def save_checkpoint(
+    path: Path,
+    agent: SACAgent,
+    replay: ReplayBuffer,
+    step: int,
+    episode: int,
+    action_rng: np.random.Generator,
+) -> None:
+    payload = {
+        "schema_version": 1,
+        "step": step,
+        "episode": episode,
+        "agent": agent.state_dict(),
+        "replay": replay.state_dict(),
+        "action_rng": action_rng.bit_generator.state,
+        "torch_rng": torch.get_rng_state(),
+        "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    torch.save(payload, temporary)
+    temporary.replace(path)
+
+
+def load_checkpoint(
+    path: str | Path,
+    agent: SACAgent,
+    replay: ReplayBuffer,
+    action_rng: np.random.Generator,
+) -> tuple[int, int]:
+    payload = torch.load(path, map_location=agent.device, weights_only=False)
+    agent.load_state_dict(payload["agent"])
+    replay.load_state_dict(payload["replay"])
+    action_rng.bit_generator.state = payload["action_rng"]
+    torch.set_rng_state(payload["torch_rng"].cpu())
+    if torch.cuda.is_available() and payload["cuda_rng"] is not None:
+        torch.cuda.set_rng_state_all(payload["cuda_rng"])
+    return int(payload["step"]), int(payload["episode"])
+
+
+def train(
+    env: gym.Env,
+    evaluation_env: gym.Env,
+    agent: SACAgent,
+    codec: PolicyCodec,
+    tasks: list[EvaluationTask],
+    run_dir: str | Path,
+    config: TrainingConfig | None = None,
+    resume: str | Path | None = None,
+) -> Path:
+    config = config or TrainingConfig()
+    if config.total_steps < 1 or config.batch_size < 1 or config.updates_per_step < 1:
+        raise ValueError("training steps, batch size, and updates per step must be positive")
+    if config.replay_capacity < config.batch_size:
+        raise ValueError("replay capacity must be at least one batch")
+    if (
+        min(
+            config.random_steps,
+            config.update_after,
+            config.checkpoint_interval,
+            config.evaluation_interval,
+        )
+        < 0
+    ):
+        raise ValueError("training intervals cannot be negative")
+    if config.evaluation_task_count < 1 or config.evaluation_trials < 1:
+        raise ValueError("evaluation task count and trials must be positive")
+    history_length = getattr(getattr(env, "encoder", None), "length", None)
+    if history_length is None or env.observation_space["state"].shape != (agent.state_dim,):
+        raise ValueError("training environment history does not match the agent")
+    if evaluation_env.observation_space["state"].shape != (agent.state_dim,):
+        raise ValueError("evaluation environment does not match the agent")
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    replay = ReplayBuffer(
+        agent.state_dim,
+        agent.action_dim,
+        config.replay_capacity,
+        config.seed,
+    )
+    action_rng = np.random.default_rng(config.seed)
+    torch.manual_seed(config.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(config.seed)
+    step = episode = 0
+    if resume is not None:
+        step, episode = load_checkpoint(resume, agent, replay, action_rng)
+        if step >= config.total_steps:
+            raise ValueError("resumed checkpoint has already reached total steps")
+
+    episode_logger = CSVLogger(
+        run_dir / "progress.csv",
+        [
+            "step",
+            "episode",
+            "stage",
+            "return",
+            "length",
+            "success",
+            "placement_error_m",
+            "safety_interventions",
+            "steps_per_second",
+            "critic_loss",
+            "actor_loss",
+            "alpha",
+            "mean_q",
+        ],
+    )
+    evaluation_logger = CSVLogger(
+        run_dir / "evaluation.csv",
+        [
+            "step",
+            "episodes",
+            "success_rate",
+            "median_placement_error_m",
+            "p95_placement_error_m",
+            "mean_success_time_s",
+            "successes_per_minute",
+            "safety_interventions",
+        ],
+    )
+    next_checkpoint = (
+        ((step // config.checkpoint_interval) + 1) * config.checkpoint_interval
+        if config.checkpoint_interval
+        else config.total_steps
+    )
+    next_evaluation = (
+        ((step // config.evaluation_interval) + 1) * config.evaluation_interval
+        if config.evaluation_interval
+        else config.total_steps + 1
+    )
+    last_checkpoint: Path | None = None
+
+    while step < config.total_steps:
+        observation, reset_info = env.reset(seed=config.seed + episode)
+        state = observation["state"]
+        episode_return = 0.0
+        episode_steps = safety_interventions = 0
+        metrics: list[dict[str, float]] = []
+        started = time.perf_counter()
+        terminated = truncated = False
+
+        while not (terminated or truncated) and step < config.total_steps:
+            action = (
+                action_rng.uniform(-1.0, 1.0, agent.action_dim).astype(np.float32)
+                if step < config.random_steps
+                else agent.act(state)
+            )
+            next_observation, reward, terminated, truncated, info = env.step(action)
+            next_state = next_observation["state"]
+            replay.add(state, action, reward, next_state, terminated)
+            state = next_state
+            step += 1
+            episode_steps += 1
+            episode_return += reward
+            safety_interventions += int(info.get("safety_intervened", False))
+
+            if replay.size >= max(config.update_after, config.batch_size):
+                for _ in range(config.updates_per_step):
+                    metrics.append(agent.update(replay.sample(config.batch_size, agent.device)))
+
+        elapsed = time.perf_counter() - started
+        averaged = (
+            {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
+            if metrics
+            else {}
+        )
+        episode_logger.write(
+            {
+                "step": step,
+                "episode": episode,
+                "stage": reset_info["curriculum_stage"],
+                "return": episode_return,
+                "length": episode_steps,
+                "success": int(info["is_success"]),
+                "placement_error_m": info["placement_error_m"],
+                "safety_interventions": safety_interventions,
+                "steps_per_second": episode_steps / elapsed,
+                **averaged,
+            }
+        )
+        episode += 1
+
+        if step >= next_evaluation or step >= config.total_steps:
+            selected_tasks = tasks[: config.evaluation_task_count]
+            report = evaluate_policy(
+                evaluation_env,
+                lambda value: agent.act(value["state"], deterministic=True),
+                selected_tasks,
+                config.evaluation_trials,
+            )
+            report.save(run_dir / f"evaluation_{step:09d}.json")
+            evaluation_logger.write({"step": step, **report.summary})
+            next_evaluation += config.evaluation_interval
+
+        if step >= next_checkpoint or step >= config.total_steps:
+            last_checkpoint = run_dir / f"checkpoint_{step:09d}.pt"
+            save_checkpoint(last_checkpoint, agent, replay, step, episode, action_rng)
+            agent.export_policy(run_dir / f"policy_{step:09d}.pt", codec, history_length)
+            next_checkpoint += config.checkpoint_interval
+
+    if last_checkpoint is None:
+        raise RuntimeError("training ended without a checkpoint")
+    (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
+    return last_checkpoint
