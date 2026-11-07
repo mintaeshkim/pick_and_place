@@ -44,8 +44,8 @@ class ReplayBuffer:
         self.size = min(self.size + 1, self.capacity)
 
     def sample(self, batch_size: int, device: torch.device) -> dict[str, torch.Tensor]:
-        if self.size < batch_size:
-            raise ValueError(f"replay contains {self.size} transitions, need {batch_size}")
+        if self.size == 0:
+            raise ValueError("cannot sample an empty replay buffer")
         indices = self.rng.integers(self.size, size=batch_size)
         arrays = {
             "state": self.states[indices],
@@ -86,3 +86,21 @@ class ReplayBuffer:
         self.size = size
         self.position = int(payload["position"]) % self.capacity
         self.rng.bit_generator.state = payload["rng"]
+
+
+def sample_mixed(
+    replay: ReplayBuffer,
+    success_replay: ReplayBuffer,
+    batch_size: int,
+    success_fraction: float,
+    device: torch.device,
+) -> dict[str, torch.Tensor]:
+    """Sample a fixed share from successful episodes once one is available."""
+    if not 0 <= success_fraction <= 1:
+        raise ValueError("success replay fraction must be between zero and one")
+    success_count = round(batch_size * success_fraction) if success_replay.size else 0
+    regular = replay.sample(batch_size - success_count, device)
+    if success_count == 0:
+        return regular
+    success = success_replay.sample(success_count, device)
+    return {name: torch.cat((regular[name], success[name])) for name in regular}

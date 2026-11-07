@@ -8,7 +8,7 @@ from so101_pick_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyC
 from so101_pick_place.config import TaskConfig
 from so101_pick_place.evaluation import load_evaluation_tasks
 from so101_pick_place.history import HistoryEncoder
-from so101_pick_place.replay import ReplayBuffer
+from so101_pick_place.replay import ReplayBuffer, sample_mixed
 from so101_pick_place.sac import SACAgent, SACConfig, SACPolicy
 from so101_pick_place.training import TrainingConfig, train
 
@@ -46,6 +46,20 @@ def test_replay_round_trip_and_sample() -> None:
     assert restored.size == 6
     assert batch["state"].shape == (4, 3)
     assert batch["terminated"].shape == (4, 1)
+
+
+def test_mixed_replay_oversamples_success_transitions() -> None:
+    replay = ReplayBuffer(3, 2, 16, seed=0)
+    success_replay = ReplayBuffer(3, 2, 8, seed=1)
+    for index in range(8):
+        replay.add(np.full(3, index), np.zeros(2), 0, np.full(3, index + 1), False)
+    for index in range(3):
+        success_replay.add(np.full(3, index), np.ones(2), 1, np.full(3, index + 1), True)
+
+    batch = sample_mixed(replay, success_replay, 10, 0.3, torch.device("cpu"))
+
+    assert batch["state"].shape == (10, 3)
+    assert batch["reward"].sum().item() == 3
 
 
 def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:

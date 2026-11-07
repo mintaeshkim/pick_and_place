@@ -40,6 +40,8 @@ def main() -> None:
     parser.add_argument("--hidden-dims", nargs="+", type=int, default=(256, 256))
     parser.add_argument("--history", type=int, default=3)
     parser.add_argument("--replay-capacity", type=int, default=1_000_000)
+    parser.add_argument("--success-replay-capacity", type=int, default=100_000)
+    parser.add_argument("--success-batch-fraction", type=float, default=0.25)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-steps", type=int, default=50_000)
     parser.add_argument("--random-action-hold", type=int, default=30)
@@ -115,6 +117,8 @@ def main() -> None:
     config = TrainingConfig(
         total_steps=args.steps,
         replay_capacity=args.replay_capacity,
+        success_replay_capacity=args.success_replay_capacity,
+        success_batch_fraction=args.success_batch_fraction,
         batch_size=args.batch_size,
         random_steps=args.random_steps,
         random_action_hold_steps=args.random_action_hold,

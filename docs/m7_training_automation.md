@@ -27,6 +27,11 @@ temporally correlated exploration lets the absolute gripper target remain open l
 satisfy the unchanged 0.5-second settled-placement criterion and produce initial sparse rewards.
 After that warm-up, SAC samples its policy normally.
 
+Every successful rollout is also copied into a 100,000-transition success replay. Once non-empty,
+25% of each SAC batch comes from complete successful episodes and 75% from ordinary online replay.
+This keeps the sparse terminal reward and its preceding states visible without changing rewards,
+policy inputs, actions, evaluation, or the deployment runtime.
+
 Evaluation never follows the curriculum. Every periodic evaluation starts from HOME with the fixed
 unseen cube/goal suite, so an easier training reset cannot inflate the deployment metric.
 
@@ -79,13 +84,13 @@ CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl venv/bin/python scripts/train_gc_sac.py \
   --seed 0
 ```
 
-The checkpoint stores the curriculum phase, rolling success histories, replay buffer, optimizers,
-and random-number states. Resume rejects a different curriculum schedule instead of silently
-changing task difficulty.
+The checkpoint stores the curriculum phase, rolling success histories, both replay buffers,
+optimizers, and random-number states. Resume rejects a different curriculum schedule instead of
+silently changing task difficulty.
 
 ## Run evidence
 
-- `progress.csv`: episode stage, curriculum phase, rolling gate metric, losses, and safety count;
+- `progress.csv`: episode stage, curriculum phase, success replay size, losses, and safety count;
 - `curriculum.csv`: initial phase and every successful promotion;
 - `curriculum_config.json`: exact reset schedule and thresholds;
 - `evaluation.csv` and `evaluation_*.json`: fixed full-task metrics;

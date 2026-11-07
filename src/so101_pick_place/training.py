@@ -14,7 +14,7 @@ import torch
 from so101_pick_place.curriculum import CurriculumManager
 from so101_pick_place.evaluation import EvaluationTask, evaluate_policy
 from so101_pick_place.normalization import PolicyCodec
-from so101_pick_place.replay import ReplayBuffer
+from so101_pick_place.replay import ReplayBuffer, sample_mixed
 from so101_pick_place.sac import SACAgent
 
 
@@ -22,6 +22,8 @@ from so101_pick_place.sac import SACAgent
 class TrainingConfig:
     total_steps: int = 1_000_000
     replay_capacity: int = 1_000_000
+    success_replay_capacity: int = 100_000
+    success_batch_fraction: float = 0.25
     batch_size: int = 256
     random_steps: int = 50_000
     random_action_hold_steps: int = 30
@@ -52,17 +54,19 @@ def save_checkpoint(
     path: Path,
     agent: SACAgent,
     replay: ReplayBuffer,
+    success_replay: ReplayBuffer,
     step: int,
     episode: int,
     action_rng: np.random.Generator,
     curriculum: CurriculumManager | None = None,
 ) -> None:
     payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "step": step,
         "episode": episode,
         "agent": agent.state_dict(),
         "replay": replay.state_dict(),
+        "success_replay": success_replay.state_dict(),
         "action_rng": action_rng.bit_generator.state,
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
@@ -78,12 +82,15 @@ def load_checkpoint(
     path: str | Path,
     agent: SACAgent,
     replay: ReplayBuffer,
+    success_replay: ReplayBuffer,
     action_rng: np.random.Generator,
     curriculum: CurriculumManager | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
+    if payload.get("success_replay") is not None:
+        success_replay.load_state_dict(payload["success_replay"])
     action_rng.bit_generator.state = payload["action_rng"]
     torch.set_rng_state(payload["torch_rng"].cpu())
     if torch.cuda.is_available() and payload.get("cuda_rng") is not None:
@@ -117,6 +124,10 @@ def train(
         raise ValueError("training, batch, update, and random-action hold counts must be positive")
     if config.replay_capacity < config.batch_size:
         raise ValueError("replay capacity must be at least one batch")
+    if config.success_replay_capacity < 1:
+        raise ValueError("success replay capacity must be positive")
+    if not 0 <= config.success_batch_fraction <= 1:
+        raise ValueError("success replay fraction must be between zero and one")
     if (
         min(
             config.random_steps,
@@ -142,13 +153,21 @@ def train(
         config.replay_capacity,
         config.seed,
     )
+    success_replay = ReplayBuffer(
+        agent.state_dim,
+        agent.action_dim,
+        config.success_replay_capacity,
+        config.seed + 1,
+    )
     action_rng = np.random.default_rng(config.seed)
     torch.manual_seed(config.seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(config.seed)
     step = episode = 0
     if resume is not None:
-        step, episode = load_checkpoint(resume, agent, replay, action_rng, curriculum)
+        step, episode = load_checkpoint(
+            resume, agent, replay, success_replay, action_rng, curriculum
+        )
         if step >= config.total_steps:
             raise ValueError("resumed checkpoint has already reached total steps")
     if curriculum is not None:
@@ -164,6 +183,8 @@ def train(
             "phase_episode",
             "target_episodes",
             "target_success_rate",
+            "success_replay_size",
+            "success_batch_fraction",
             "return",
             "length",
             "success",
@@ -236,6 +257,7 @@ def train(
         episode_return = 0.0
         episode_steps = safety_interventions = 0
         metrics: list[dict[str, float]] = []
+        episode_transitions: list[tuple[np.ndarray, np.ndarray, float, np.ndarray, bool]] = []
         random_action: np.ndarray | None = None
         random_action_steps = 0
         started = time.perf_counter()
@@ -255,6 +277,9 @@ def train(
             next_observation, reward, terminated, truncated, info = env.step(action)
             next_state = next_observation["state"]
             replay.add(state, action, reward, next_state, terminated)
+            episode_transitions.append(
+                (state.copy(), action.copy(), reward, next_state.copy(), terminated)
+            )
             state = next_state
             step += 1
             episode_steps += 1
@@ -263,7 +288,14 @@ def train(
 
             if replay.size >= max(config.update_after, config.batch_size):
                 for _ in range(config.updates_per_step):
-                    metrics.append(agent.update(replay.sample(config.batch_size, agent.device)))
+                    batch = sample_mixed(
+                        replay,
+                        success_replay,
+                        config.batch_size,
+                        config.success_batch_fraction,
+                        agent.device,
+                    )
+                    metrics.append(agent.update(batch))
 
         elapsed = time.perf_counter() - started
         averaged = (
@@ -271,6 +303,9 @@ def train(
             if metrics
             else {}
         )
+        if info["is_success"]:
+            for transition_value in episode_transitions:
+                success_replay.add(*transition_value)
         transition = (
             curriculum.record(reset_info["curriculum_stage"], bool(info["is_success"]))
             if curriculum is not None
@@ -312,6 +347,10 @@ def train(
                 "phase_episode": phase_episode,
                 "target_episodes": target_episodes,
                 "target_success_rate": target_success_rate,
+                "success_replay_size": success_replay.size,
+                "success_batch_fraction": (
+                    config.success_batch_fraction if success_replay.size else 0.0
+                ),
                 "return": episode_return,
                 "length": episode_steps,
                 "success": int(info["is_success"]),
@@ -337,7 +376,16 @@ def train(
 
         if step >= next_checkpoint or step >= config.total_steps:
             last_checkpoint = run_dir / f"checkpoint_{step:09d}.pt"
-            save_checkpoint(last_checkpoint, agent, replay, step, episode, action_rng, curriculum)
+            save_checkpoint(
+                last_checkpoint,
+                agent,
+                replay,
+                success_replay,
+                step,
+                episode,
+                action_rng,
+                curriculum,
+            )
             agent.export_policy(run_dir / f"policy_{step:09d}.pt", codec, history_length)
             next_checkpoint += config.checkpoint_interval
 
