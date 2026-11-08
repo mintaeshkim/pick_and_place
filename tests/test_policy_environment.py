@@ -3,9 +3,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from pick_and_place.so101 import NormalizedEnv, PickAndPlaceEnv, PolicyCodec
-from pick_and_place.so101.config import TaskConfig
-from pick_and_place.so101.evaluation import evaluate_policy, load_evaluation_tasks
+from so101 import NormalizedEnv, PickAndPlaceEnv, PolicyCodec
+from so101.config import TaskConfig
+from so101.evaluation import evaluate_policy, load_evaluation_tasks
 
 ROOT = Path(__file__).parents[1]
 

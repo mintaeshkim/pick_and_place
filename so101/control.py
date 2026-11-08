@@ -6,8 +6,8 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from pick_and_place.so101.config import ControlConfig
-from pick_and_place.so101.contracts import JointAction
+from so101.config import ControlConfig
+from so101.contracts import JointAction
 
 
 @dataclass(frozen=True, slots=True)

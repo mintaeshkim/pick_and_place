@@ -11,12 +11,12 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from pick_and_place.sac import SACAgent
-from pick_and_place.so101.curriculum import CurriculumManager
-from pick_and_place.so101.evaluation import EvaluationTask, evaluate_policy
-from pick_and_place.so101.normalization import PolicyCodec
-from pick_and_place.so101.policy import export_policy
-from pick_and_place.so101.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
+from agent.sac import SACAgent
+from so101.curriculum import CurriculumManager
+from so101.evaluation import EvaluationTask, evaluate_policy
+from so101.normalization import PolicyCodec
+from so101.policy import export_policy
+from so101.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
 
 
 @dataclass(frozen=True, slots=True)

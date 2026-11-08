@@ -8,8 +8,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pick_and_place.so101.config import VisionConfig
-from pick_and_place.so101.contracts import CubeEstimate
+from so101.config import VisionConfig
+from so101.contracts import CubeEstimate
 
 
 @dataclass(frozen=True, slots=True)

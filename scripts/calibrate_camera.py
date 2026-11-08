@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pick_and_place.so101.camera_calibration import calibrate_intrinsics, estimate_table_calibration
+from so101.camera_calibration import calibrate_intrinsics, estimate_table_calibration
 
 
 def load_rgb(path: Path) -> np.ndarray:

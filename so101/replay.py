@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from pick_and_place.so101.history import HistoryEncoder
+from so101.history import HistoryEncoder
 
 
 @dataclass(frozen=True, slots=True)

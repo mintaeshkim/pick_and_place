@@ -6,11 +6,11 @@ from pathlib import Path
 import torch
 from numpy.typing import NDArray
 
-from pick_and_place.sac import Actor, SACAgent, SACConfig
-from pick_and_place.so101.config import ControlConfig, TaskConfig
-from pick_and_place.so101.contracts import CartesianAction
-from pick_and_place.so101.history import HistoryEncoder
-from pick_and_place.so101.normalization import PolicyCodec
+from agent.sac import Actor, SACAgent, SACConfig
+from so101.config import ControlConfig, TaskConfig
+from so101.contracts import CartesianAction
+from so101.history import HistoryEncoder
+from so101.normalization import PolicyCodec
 
 
 def export_policy(

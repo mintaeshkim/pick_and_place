@@ -11,7 +11,8 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from pick_and_place.fetch import (
+from agent.sac import SACAgent
+from fetch import (
     FETCH_ACTION_DIM,
     FETCH_GOAL_DIM,
     FETCH_HORIZON,
@@ -20,8 +21,7 @@ from pick_and_place.fetch import (
     FETCH_SUCCESS_RADIUS_M,
     FetchNormalizer,
 )
-from pick_and_place.fetch.replay import FutureGoalReplayBuffer, GoalEpisode
-from pick_and_place.sac import SACAgent
+from fetch.replay import FutureGoalReplayBuffer, GoalEpisode
 
 
 @dataclass(frozen=True, slots=True)

@@ -22,10 +22,10 @@ hardware = ["lerobot[feetech]>=0.7,<0.8"]
 train = ["torch>=2.4", "gymnasium-robotics==1.4.2"]
 
 [tool.setuptools]
-packages = ["pick_and_place", "pick_and_place.fetch", "pick_and_place.so101"]
+packages = ["agent", "fetch", "so101"]
 
 [tool.setuptools.package-data]
-"pick_and_place.so101" = [
+so101 = [
   "assets/*.xml",
   "assets/textures/*.png",
   "assets/robotstudio_so101/*.xml",

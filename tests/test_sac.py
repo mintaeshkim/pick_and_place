@@ -4,15 +4,15 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from pick_and_place.sac import SACAgent, SACConfig
-from pick_and_place.so101 import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
-from pick_and_place.so101.config import TaskConfig
-from pick_and_place.so101.curriculum import CurriculumManager
-from pick_and_place.so101.evaluation import load_evaluation_tasks
-from pick_and_place.so101.history import HistoryEncoder
-from pick_and_place.so101.policy import SACPolicy, export_policy
-from pick_and_place.so101.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
-from pick_and_place.so101.training import TrainingConfig, train
+from agent.sac import SACAgent, SACConfig
+from so101 import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
+from so101.config import TaskConfig
+from so101.curriculum import CurriculumManager
+from so101.evaluation import load_evaluation_tasks
+from so101.history import HistoryEncoder
+from so101.policy import SACPolicy, export_policy
+from so101.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
+from so101.training import TrainingConfig, train
 
 ROOT = Path(__file__).parents[1]
 

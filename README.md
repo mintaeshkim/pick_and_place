@@ -26,16 +26,15 @@ three recent 19-D observation cores, two previous actions, and the current 3-D g
 ## Repository
 
 ```text
-pick_and_place/
-├── sac.py           shared SAC learner
-├── fetch/           official Fetch environment, HER replay, and training
-└── so101/           SO-101 environment, HER replay, vision, control, and deployment
+agent/              shared learning agents; currently SAC
+fetch/              official Fetch environment, HER replay, and training
+so101/              SO-101 environment, HER replay, vision, control, and deployment
 scripts/             executable training, evaluation, and calibration entry points
 configs/             fixed SO-101 evaluation tasks and camera validation points
 tests/               unit and end-to-end smoke tests
 ```
 
-`fetch/` and `so101/` do not import each other. Both use only the generic learner in `sac.py`;
+`fetch/` and `so101/` do not import each other. Both use only the generic learner in `agent/`;
 their environments, replay buffers, training loops, and policy contracts remain separate.
 
 ## Setup

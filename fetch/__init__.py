@@ -1,6 +1,6 @@
 """Official FetchPickAndPlace-v4 control baseline."""
 
-from pick_and_place.fetch.env import (
+from fetch.env import (
     FETCH_ACTION_DIM,
     FETCH_GOAL_DIM,
     FETCH_HORIZON,

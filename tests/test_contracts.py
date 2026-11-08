@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pick_and_place.so101.contracts import CartesianAction, CubeEstimate, JointAction, Observation
+from so101.contracts import CartesianAction, CubeEstimate, JointAction, Observation
 
 
 def test_observation_vector_has_stable_order_and_size() -> None:

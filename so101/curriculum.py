@@ -7,8 +7,8 @@ from typing import Any
 import gymnasium as gym
 import numpy as np
 
-from pick_and_place.so101.config import ResetConfig
-from pick_and_place.so101.env import RESET_STAGES, ResetStage
+from so101.config import ResetConfig
+from so101.env import RESET_STAGES, ResetStage
 
 
 @dataclass(frozen=True, slots=True)

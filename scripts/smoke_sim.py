@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from pick_and_place.so101 import PickAndPlaceEnv
+from so101 import PickAndPlaceEnv
 
 
 def main() -> None:
