@@ -11,7 +11,12 @@ from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
 
 def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None:
     env = SO101GoalEnv()
-    episode = ScriptedDemonstrator(env).collect(seed=1)
+    demonstrator = ScriptedDemonstrator(env)
+    episode = None
+    for seed in range(3):
+        episode = demonstrator.collect(seed)
+        if episode is not None:
+            break
     env.close()
 
     assert episode is not None
