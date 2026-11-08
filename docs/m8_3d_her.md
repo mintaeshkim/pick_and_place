@@ -2,9 +2,9 @@
 
 M8 isolates the learning problem before returning to precise table placement. The current baseline
 uses a 30 Hz Cartesian action: gripper `(delta x, delta y, delta z)` and an absolute gripper target.
-A position-only MuJoCo Jacobian IK converts each request to joint deltas, then measured joint speed,
-acceleration, and position limits run before the FK safety path. This same model-based control path
-is intended for deployment.
+A position-only MuJoCo Jacobian IK converts each request to joint deltas. Training sends the
+joint-range-clipped target directly to MuJoCo actuators; only deployment adds measured rate limits
+and an FK emergency check.
 
 ## Task
 
@@ -49,11 +49,11 @@ stored with goals sampled uniformly from cube positions achieved later in the sa
 (`future_k=4`). The goal occupies the final three actor-state values, so relabeling changes only the
 condition and recomputes the same sparse reward.
 
-Each observation core contains cube detection, joint position, last applied joint velocity, gripper
+Each observation core contains cube detection, joint position, measured joint velocity, gripper
 opening, and FK gripper xyz. The policy state contains three cores, two requested Cartesian actions,
-and one current 3-D goal: `3 * 19 + 2 * 4 + 3 = 68` values. Replay also stores the requested action,
-so the critic can learn the outcome when joint limits or FK safety alter it. Keeping the goal only
-once makes relabeling explicit and avoids inconsistent goals inside observation history.
+and one current 3-D goal: `3 * 19 + 2 * 4 + 3 = 68` values. Replay stores the requested action. The
+simulator has no downstream limiter or FK shield, so action and transition retain a direct mapping.
+Keeping the goal only once makes relabeling explicit and avoids inconsistent goals inside history.
 
 ## Smoke test
 

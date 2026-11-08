@@ -63,15 +63,21 @@ def test_policy_codec_and_normalized_wrapper_round_trip() -> None:
     env.close()
 
 
-def test_cartesian_action_is_converted_by_ik_then_joint_limited() -> None:
+def test_cartesian_action_is_converted_directly_to_a_joint_target() -> None:
     env = NormalizedEnv(PickAndPlaceEnv(observation_source="oracle", include_pixels=False))
     env.reset(seed=0)
     _, _, _, _, info = env.step(np.array([0, 0, 1, 0], np.float32))
 
     assert info["requested_action"].shape == (4,)
     assert info["ik_joint_action"].shape == (6,)
-    assert info["executed_joint_action"].shape == (6,)
-    assert info["joint_limit_intervened"]
+    assert info["joint_target_deg"].shape == (5,)
+    assert "joint_limit_intervened" not in info
+    expected = np.clip(
+        info["measured_joint_deg"] + info["ik_joint_action"][:5],
+        env.unwrapped.control_config.joint_min_deg,
+        env.unwrapped.control_config.joint_max_deg,
+    )
+    np.testing.assert_allclose(info["joint_target_deg"], expected)
     assert info["executed_cartesian_delta_m"][2] > 0
     env.close()
 
@@ -87,7 +93,7 @@ def test_scripted_cartesian_grasp_and_lift() -> None:
 
     assert info["cube_position_true_m"][2] > initial_height + 0.10
     assert info["cube_gripper_contact"]
-    assert not info["fk_safety_intervened"]
+    assert "fk_safety_intervened" not in info
     env.close()
 
 

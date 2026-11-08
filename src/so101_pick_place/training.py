@@ -59,7 +59,7 @@ def save_checkpoint(
     curriculum: CurriculumManager | None = None,
 ) -> None:
     payload = {
-        "schema_version": 7,
+        "schema_version": 8,
         "step": step,
         "episode": episode,
         "agent": agent.state_dict(),
@@ -83,8 +83,8 @@ def load_checkpoint(
     curriculum: CurriculumManager | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
-    if payload.get("schema_version") != 7:
-        raise ValueError("checkpoint predates the Cartesian-action contract")
+    if payload.get("schema_version") != 8:
+        raise ValueError("checkpoint predates the direct simulator-control contract")
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     rng.bit_generator.state = payload["rng"]
@@ -166,9 +166,6 @@ def train(
             "max_cube_height_m",
             "minimum_goal_distance_m",
             "final_goal_distance_m",
-            "safety_interventions",
-            "joint_limit_interventions",
-            "fk_safety_interventions",
             "steps_per_second",
             "critic_loss",
             "actor_loss",
@@ -215,8 +212,7 @@ def train(
         state = observation["state"]
         transitions: list[EpisodeTransition] = []
         episode_return = 0.0
-        episode_steps = safety_interventions = 0
-        joint_limit_interventions = fk_safety_interventions = 0
+        episode_steps = 0
         airborne_steps = contact_airborne_steps = 0
         episode_success = episode_lifted = episode_lifted_with_contact = False
         minimum_distance = float(reset_info["goal_distance_m"])
@@ -259,9 +255,6 @@ def train(
             airborne_steps += int(airborne)
             contact_airborne_steps += int(airborne and info["cube_gripper_contact"])
             minimum_distance = min(minimum_distance, float(info["goal_distance_m"]))
-            safety_interventions += int(info.get("safety_intervened", False))
-            joint_limit_interventions += int(info.get("joint_limit_intervened", False))
-            fk_safety_interventions += int(info.get("fk_safety_intervened", False))
 
         hindsight_count = add_episode_with_hindsight(
             replay,
@@ -304,9 +297,6 @@ def train(
                 "max_cube_height_m": info["max_cube_height_m"],
                 "minimum_goal_distance_m": minimum_distance,
                 "final_goal_distance_m": info["goal_distance_m"],
-                "safety_interventions": safety_interventions,
-                "joint_limit_interventions": joint_limit_interventions,
-                "fk_safety_interventions": fk_safety_interventions,
                 "steps_per_second": episode_steps / elapsed,
                 **averaged,
             }

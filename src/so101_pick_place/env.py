@@ -18,8 +18,8 @@ from so101_pick_place.contracts import (
     JointAction,
     Observation,
 )
-from so101_pick_place.control import JointCommand, SafeJointController
-from so101_pick_place.kinematics import MujocoIK, MujocoPathChecker
+from so101_pick_place.control import JointTarget, direct_joint_target
+from so101_pick_place.kinematics import MujocoIK
 from so101_pick_place.vision import CameraCalibration, ColorCubeEstimator
 
 ASSETS = Path(__file__).parent / "assets"
@@ -51,6 +51,7 @@ class _World:
         self.height, self.width = height, width
 
         self.qadr = np.array([self.model.joint(name).qposadr[0] for name in ALL_JOINTS])
+        self.dadr = np.array([self.model.joint(name).dofadr[0] for name in ARM_JOINTS])
         self.actuators = np.array([self.model.actuator(name).id for name in ALL_JOINTS])
         self.ctrl_low, self.ctrl_high = self.model.actuator_ctrlrange[self.actuators].T.copy()
         self.cube_body = self.model.body("cube").id
@@ -122,7 +123,10 @@ class _World:
         )
         return values.astype(np.float32)
 
-    def apply(self, command: JointCommand) -> None:
+    def joint_velocity(self) -> NDArray:
+        return np.rad2deg(self.data.qvel[self.dadr]).astype(np.float32)
+
+    def apply(self, command: JointTarget) -> None:
         target = np.append(command.joint_target_deg, command.gripper_target)
         desired = self.to_mujoco(target)
         delayed = np.empty(6)
@@ -217,15 +221,13 @@ class PickAndPlaceEnv(gym.Env):
         )
         self.estimator = ColorCubeEstimator(vision)
         self.ik = MujocoIK(self.world.model, control)
-        self.controller = SafeJointController(control, MujocoPathChecker(self.world.model, control))
         self.goal_xyz = np.zeros(3)
         self.reset_stage: ResetStage = "full"
         self.steps = 0
         self.max_cube_height_m = 0.0
-        self.last_command: JointCommand | None = None
+        self.last_command: JointTarget | None = None
         self.last_requested_action: CartesianAction | None = None
         self.last_ik_action: JointAction | None = None
-        self.applied_joint_velocity_deg_s = np.zeros(5, dtype=np.float32)
 
         max_delta = np.asarray(control.max_cartesian_velocity_m_s) / control.fps
         self.action_space = spaces.Box(
@@ -369,7 +371,7 @@ class PickAndPlaceEnv(gym.Env):
         observation = Observation(
             estimate,
             joints[:5],
-            self.applied_joint_velocity_deg_s,
+            self.world.joint_velocity(),
             float(joints[5]),
             self.world.gripper_position,
             self.goal_xyz,
@@ -406,20 +408,11 @@ class PickAndPlaceEnv(gym.Env):
                 {
                     "requested_action": self.last_requested_action.as_vector(),
                     "ik_joint_action": self.last_ik_action.as_vector(),
+                    "measured_joint_deg": self.last_measured_joint_deg,
                     "joint_target_deg": self.last_command.joint_target_deg,
-                    "executed_joint_action": np.append(
-                        self.last_command.joint_target_deg - self.last_measured_joint_deg,
-                        self.last_command.gripper_target,
-                    ).astype(np.float32),
                     "executed_cartesian_delta_m": (
                         self.world.gripper_position - self.last_gripper_position_m
                     ).astype(np.float32),
-                    "safety_intervened": self.last_command.limited,
-                    "joint_limit_intervened": self.last_command.joint_limited,
-                    "fk_safety_intervened": self.last_command.fk_limited,
-                    "safety_scale": self.last_command.safety_scale,
-                    "safety_reason": self.last_command.safety.reason,
-                    "minimum_table_clearance_m": self.last_command.safety.minimum_clearance_m,
                 }
             )
         return info
@@ -432,14 +425,12 @@ class PickAndPlaceEnv(gym.Env):
             options or {}
         )
         self.world.reset(cube, self.goal_xyz, joints, settle_steps)
-        self.controller.reset()
         self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
         self.last_command = None
         self.last_requested_action = None
         self.last_ik_action = None
         self.last_measured_joint_deg = joints[:5].copy()
-        self.applied_joint_velocity_deg_s[:] = 0.0
         observation_dict, observation = self._observation()
         return observation_dict, self._info(observation)
 
@@ -455,12 +446,9 @@ class PickAndPlaceEnv(gym.Env):
             parsed.delta_position_m,
             parsed.gripper_target,
         )
-        self.last_command = self.controller.command(
-            measured[:5], float(measured[5]), self.last_ik_action
+        self.last_command = direct_joint_target(
+            measured[:5], self.last_ik_action, self.control_config
         )
-        self.applied_joint_velocity_deg_s = (
-            (self.last_command.joint_target_deg - measured[:5]) * self.task.fps
-        ).astype(np.float32)
         self.world.apply(self.last_command)
         self.steps += 1
 

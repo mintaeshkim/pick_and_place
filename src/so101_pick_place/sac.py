@@ -183,7 +183,7 @@ class SACAgent:
         if HistoryEncoder(history_length).size != self.state_dim:
             raise ValueError("history length does not match the actor state dimension")
         payload = {
-            "schema_version": 3,
+            "schema_version": 4,
             "state_dim": self.state_dim,
             "action_dim": self.action_dim,
             "history_length": history_length,
@@ -209,8 +209,8 @@ class SACPolicy:
     def load(cls, path: str | Path, device: str | torch.device = "cpu") -> "SACPolicy":
         device = torch.device(device)
         payload = torch.load(path, map_location=device, weights_only=False)
-        if payload.get("schema_version") != 3:
-            raise ValueError("policy predates the Cartesian-action contract")
+        if payload.get("schema_version") != 4:
+            raise ValueError("policy predates the direct simulator-control contract")
         config = SACConfig(**payload["sac_config"])
         actor = Actor(payload["state_dim"], payload["action_dim"], config).to(device)
         actor.load_state_dict(payload["actor"])

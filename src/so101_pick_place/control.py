@@ -1,4 +1,4 @@
-"""Joint command limits followed by the deployment FK safety shield."""
+"""Direct simulation targets and deployment-only motion safety."""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -8,6 +8,25 @@ from numpy.typing import NDArray
 
 from so101_pick_place.config import ControlConfig
 from so101_pick_place.contracts import JointAction
+
+
+@dataclass(frozen=True, slots=True)
+class JointTarget:
+    joint_target_deg: NDArray
+    gripper_target: float
+
+
+def direct_joint_target(
+    q_measured_deg: NDArray, action: JointAction, config: ControlConfig
+) -> JointTarget:
+    """Turn an IK delta into a bounded position target without filtering it."""
+    target = np.clip(
+        np.asarray(q_measured_deg) + action.delta_q_deg,
+        config.joint_min_deg,
+        config.joint_max_deg,
+    )
+    gripper = float(np.clip(action.gripper_target, config.gripper_min, config.gripper_max))
+    return JointTarget(target, gripper)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +93,8 @@ class JointCommandLimiter:
 
 
 class SafeJointController:
+    """Deployment safety layer; it is deliberately absent from simulator training."""
+
     def __init__(self, config: ControlConfig, checker: PathChecker):
         self.config = config
         self.limiter = JointCommandLimiter(config)

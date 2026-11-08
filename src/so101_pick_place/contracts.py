@@ -39,7 +39,7 @@ class Observation:
 
     cube: CubeEstimate
     joint_position_deg: NDArray
-    applied_joint_velocity_deg_s: NDArray
+    joint_velocity_deg_s: NDArray
     gripper_opening: float
     gripper_position_m: NDArray
     goal_xyz_m: NDArray
@@ -61,11 +61,11 @@ class Observation:
         )
         object.__setattr__(
             self,
-            "applied_joint_velocity_deg_s",
+            "joint_velocity_deg_s",
             _vector(
-                self.applied_joint_velocity_deg_s,
+                self.joint_velocity_deg_s,
                 len(ARM_JOINTS),
-                "applied_joint_velocity_deg_s",
+                "joint_velocity_deg_s",
             ),
         )
         object.__setattr__(
@@ -79,7 +79,7 @@ class Observation:
                 self.cube.position_m,
                 [float(self.cube.detected), self.cube.confidence],
                 self.joint_position_deg,
-                self.applied_joint_velocity_deg_s,
+                self.joint_velocity_deg_s,
                 [self.gripper_opening],
                 self.gripper_position_m,
                 self.goal_xyz_m,

@@ -1,17 +1,18 @@
 # SO-101 Pick and Place
 
 Deployment-first vision-based pick and place for one 3 cm cube. The first milestone provides the
-shared policy contract, a single-cube MuJoCo task, Cartesian safety control, and an RGB cube pose
+shared policy contract, a single-cube MuJoCo task, Cartesian control, and an RGB cube pose
 estimator.
 
 ## Runtime path
 
 ```text
-RGB -> cube pose -> GC-SAC -> Cartesian IK -> joint limits -> FK path check -> SO-101
+training:   state -> GC-SAC -> bounded Cartesian action -> IK -> joint target -> MuJoCo
+deployment: state -> GC-SAC -> bounded Cartesian action -> IK -> rate limit -> FK check -> SO-101
 ```
 
-Simulation and the real robot will share every component except the image source and the final
-robot driver. MuJoCo ground truth is used only for reward, evaluation, and diagnostics.
+Training has no downstream safety filter. Deployment adds independent hardware rate limits and an
+FK emergency check. MuJoCo ground truth is used only for reward, evaluation, and diagnostics.
 
 ## Coordinate and command contract
 
@@ -20,7 +21,8 @@ robot driver. MuJoCo ground truth is used only for reward, evaluation, and diagn
 - Gripper: `0` closed and `100` open.
 - Policy action: gripper `(delta x, delta y, delta z)` plus one absolute gripper target.
 - IK: position-only damped least squares over the five SO-101 arm joints.
-- Joint commands: speed, acceleration, and position limited before the FK safety check.
+- Simulation joint targets: measured position plus the IK delta, clipped only to joint range.
+- Deployment commands: measured hardware limits and an independent FK emergency check.
 - Control rate: 30 Hz.
 
 ## Local setup
@@ -47,10 +49,10 @@ On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 - M7: success-gated reset curriculum, automatic promotion, and resumable curriculum state
 - M8: random 3-D transport goals, sparse future-goal HER, and coverage-gated reset curriculum
 - M9: 4-D Cartesian policy action, MuJoCo Jacobian IK, and restored joint command limits
+- M10: direct simulator joint targets with deployment-only rate limiting and FK safety
 
-The conservative motion limits are placeholders. They are sufficient for functional simulator
-learning, but must be replaced with measured SO-101 limits before hardware deployment or speed
-claims.
+Deployment motion limits are placeholders and must be replaced with measured SO-101 limits before
+physical policy execution or speed claims.
 
 See [`docs/m4_hardware_measurement.md`](docs/m4_hardware_measurement.md) for the physical calibration
 workflow. Servo motion tools are dry-run by default and require both `--execute` and an interactive
