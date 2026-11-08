@@ -10,17 +10,17 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101_pick_place.config import ControlConfig, ResetConfig, TaskConfig, VisionConfig
-from so101_pick_place.contracts import (
+from pick_and_place.config import ControlConfig, ResetConfig, TaskConfig, VisionConfig
+from pick_and_place.contracts import (
     ARM_JOINTS,
     CartesianAction,
     CubeEstimate,
     JointAction,
     Observation,
 )
-from so101_pick_place.control import JointTarget, direct_joint_target
-from so101_pick_place.kinematics import MujocoIK
-from so101_pick_place.vision import CameraCalibration, ColorCubeEstimator
+from pick_and_place.control import JointTarget, direct_joint_target
+from pick_and_place.kinematics import MujocoIK
+from pick_and_place.vision import CameraCalibration, ColorCubeEstimator
 
 ASSETS = Path(__file__).parent / "assets"
 HOME = np.array([0.0, -60.0, 60.0, 35.0, 0.0, 30.0], dtype=np.float64)

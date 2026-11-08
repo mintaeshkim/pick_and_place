@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 import torch
 
-from so101_pick_place.fetch import FETCH_STATE_DIM, fetch_policy_state, make_fetch_env
-from so101_pick_place.replay import FutureGoalReplayBuffer, GoalEpisode
+from pick_and_place.fetch import FETCH_STATE_DIM, fetch_policy_state, make_fetch_env
+from pick_and_place.replay import FutureGoalReplayBuffer, GoalEpisode
 
 
 def test_official_fetch_contract() -> None:

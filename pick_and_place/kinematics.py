@@ -4,9 +4,9 @@ import mujoco
 import numpy as np
 from numpy.typing import NDArray
 
-from so101_pick_place.config import ControlConfig
-from so101_pick_place.contracts import ARM_JOINTS, JointAction
-from so101_pick_place.control import SafetyResult
+from pick_and_place.config import ControlConfig
+from pick_and_place.contracts import ARM_JOINTS, JointAction
+from pick_and_place.control import SafetyResult
 
 
 class MujocoIK:

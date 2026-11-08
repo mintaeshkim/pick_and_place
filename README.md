@@ -26,7 +26,7 @@ three recent 19-D observation cores, two previous actions, and the current 3-D g
 ## Repository
 
 ```text
-so101_pick_place/   environment, SAC/HER, vision, IK, and hardware interfaces
+pick_and_place/     environment, SAC/HER, vision, IK, and hardware interfaces
 scripts/            training, evaluation, calibration, and measurement entry points
 configs/            fixed evaluation tasks and camera validation points
 tests/              unit and end-to-end smoke tests

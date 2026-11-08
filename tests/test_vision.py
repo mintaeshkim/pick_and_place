@@ -1,6 +1,6 @@
 import numpy as np
 
-from so101_pick_place.vision import CameraCalibration, ColorCubeEstimator
+from pick_and_place.vision import CameraCalibration, ColorCubeEstimator
 
 
 def test_rgb_estimator_recovers_synthetic_cube_center() -> None:

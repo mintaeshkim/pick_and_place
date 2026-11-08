@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from so101_pick_place.config import ControlConfig
-from so101_pick_place.contracts import ARM_JOINTS
+from pick_and_place.config import ControlConfig
+from pick_and_place.contracts import ARM_JOINTS
 
 
 @dataclass(frozen=True, slots=True)

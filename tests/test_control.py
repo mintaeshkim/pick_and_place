@@ -1,8 +1,8 @@
 import numpy as np
 
-from so101_pick_place.config import ControlConfig
-from so101_pick_place.contracts import JointAction
-from so101_pick_place.control import SafeJointController, SafetyResult
+from pick_and_place.config import ControlConfig
+from pick_and_place.contracts import JointAction
+from pick_and_place.control import SafeJointController, SafetyResult
 
 
 class FirstJointChecker:

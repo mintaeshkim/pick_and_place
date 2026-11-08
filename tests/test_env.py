@@ -1,8 +1,8 @@
 import mujoco
 import numpy as np
 
-from so101_pick_place import PickAndPlaceEnv
-from so101_pick_place.config import ControlConfig
+from pick_and_place import PickAndPlaceEnv
+from pick_and_place.config import ControlConfig
 
 
 def test_environment_reset_and_step_are_vision_based() -> None:

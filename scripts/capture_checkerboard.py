@@ -5,8 +5,8 @@ from pathlib import Path
 
 import cv2
 
-from so101_pick_place.camera import OpenCVCamera, parse_camera
-from so101_pick_place.camera_calibration import find_checkerboard
+from pick_and_place.camera import OpenCVCamera, parse_camera
+from pick_and_place.camera_calibration import find_checkerboard
 
 
 def main() -> None:

@@ -8,7 +8,7 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101_pick_place.contracts import CartesianAction, Observation
+from pick_and_place.contracts import CartesianAction, Observation
 
 
 class HistoryEncoder:

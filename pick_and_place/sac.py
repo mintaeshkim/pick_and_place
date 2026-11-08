@@ -10,10 +10,10 @@ from numpy.typing import NDArray
 from torch import nn
 from torch.distributions import Independent, Normal, TanhTransform, TransformedDistribution
 
-from so101_pick_place.config import ControlConfig, TaskConfig
-from so101_pick_place.contracts import CartesianAction, Observation
-from so101_pick_place.history import HistoryEncoder
-from so101_pick_place.normalization import PolicyCodec
+from pick_and_place.config import ControlConfig, TaskConfig
+from pick_and_place.contracts import CartesianAction, Observation
+from pick_and_place.history import HistoryEncoder
+from pick_and_place.normalization import PolicyCodec
 
 
 @dataclass(frozen=True, slots=True)

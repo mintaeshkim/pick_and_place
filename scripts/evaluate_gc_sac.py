@@ -4,10 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
-from so101_pick_place import PickAndPlaceEnv
-from so101_pick_place.config import TaskConfig
-from so101_pick_place.evaluation import evaluate_policy, load_evaluation_tasks
-from so101_pick_place.sac import SACPolicy
+from pick_and_place import PickAndPlaceEnv
+from pick_and_place.config import TaskConfig
+from pick_and_place.evaluation import evaluate_policy, load_evaluation_tasks
+from pick_and_place.sac import SACPolicy
 
 
 def main() -> None:

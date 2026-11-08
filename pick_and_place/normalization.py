@@ -8,8 +8,8 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101_pick_place.config import ControlConfig, TaskConfig
-from so101_pick_place.contracts import CartesianAction, Observation
+from pick_and_place.config import ControlConfig, TaskConfig
+from pick_and_place.contracts import CartesianAction, Observation
 
 
 @dataclass(frozen=True, slots=True)

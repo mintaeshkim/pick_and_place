@@ -5,7 +5,7 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
-from so101_pick_place.env import ALL_JOINTS
+from pick_and_place.env import ALL_JOINTS
 
 
 class LeRobotSO101:
