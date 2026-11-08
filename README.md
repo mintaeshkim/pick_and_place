@@ -1,13 +1,13 @@
 # SO-101 Pick and Place
 
 Deployment-first vision-based pick and place for one 3 cm cube. The first milestone provides the
-shared policy contract, a single-cube MuJoCo task, joint-delta safety control, and an RGB cube pose
+shared policy contract, a single-cube MuJoCo task, Cartesian safety control, and an RGB cube pose
 estimator.
 
 ## Runtime path
 
 ```text
-RGB -> cube pose -> GC-SAC -> delta-q limits -> FK path check -> SO-101
+RGB -> cube pose -> GC-SAC -> Cartesian IK -> joint limits -> FK path check -> SO-101
 ```
 
 Simulation and the real robot will share every component except the image source and the final
@@ -18,7 +18,9 @@ robot driver. MuJoCo ground truth is used only for reward, evaluation, and diagn
 - Table frame: origin at the robot mount on the table surface; `+x` forward, `+y` left, `+z` up.
 - Arm state and commands: degrees, matching LeRobot's SO-101 follower interface.
 - Gripper: `0` closed and `100` open.
-- Policy action: five arm-joint deltas plus one absolute gripper target.
+- Policy action: gripper `(delta x, delta y, delta z)` plus one absolute gripper target.
+- IK: position-only damped least squares over the five SO-101 arm joints.
+- Joint commands: speed, acceleration, and position limited before the FK safety check.
 - Control rate: 30 Hz.
 
 ## Local setup
@@ -44,6 +46,7 @@ On a headless Linux machine, set `MUJOCO_GL=egl` before running the simulator.
 - M6: online GC-SAC with history, replay, automatic entropy, resume, and policy export
 - M7: success-gated reset curriculum, automatic promotion, and resumable curriculum state
 - M8: random 3-D transport goals, sparse future-goal HER, and coverage-gated reset curriculum
+- M9: 4-D Cartesian policy action, MuJoCo Jacobian IK, and restored joint command limits
 
 The conservative motion limits are placeholders. They are sufficient for functional simulator
 learning, but must be replaced with measured SO-101 limits before hardware deployment or speed

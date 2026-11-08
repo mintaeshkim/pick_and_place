@@ -89,8 +89,33 @@ class Observation:
 
 
 @dataclass(frozen=True, slots=True)
+class CartesianAction:
+    """Gripper translation in metres plus an absolute gripper target in [0, 100]."""
+
+    delta_position_m: NDArray
+    gripper_target: float
+
+    SIZE = 4
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "delta_position_m",
+            _vector(self.delta_position_m, 3, "delta_position_m"),
+        )
+
+    @classmethod
+    def from_array(cls, value: NDArray | list[float]) -> "CartesianAction":
+        array = _vector(value, cls.SIZE, "action")
+        return cls(array[:3], float(array[3]))
+
+    def as_vector(self) -> NDArray:
+        return np.append(self.delta_position_m, self.gripper_target).astype(np.float32)
+
+
+@dataclass(frozen=True, slots=True)
 class JointAction:
-    """Five arm-joint deltas in degrees plus an absolute gripper target in [0, 100]."""
+    """Internal IK output: five joint deltas and an absolute gripper target."""
 
     delta_q_deg: NDArray
     gripper_target: float

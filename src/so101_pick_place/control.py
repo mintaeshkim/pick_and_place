@@ -1,4 +1,4 @@
-"""FK safety shield for already-feasible policy actions."""
+"""Joint command limits followed by the deployment FK safety shield."""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -33,26 +33,54 @@ class JointCommand:
     gripper_target: float
     safety_scale: float
     limited: bool
+    joint_limited: bool
+    fk_limited: bool
     safety: SafetyResult
+
+
+class JointCommandLimiter:
+    def __init__(self, config: ControlConfig):
+        self.config = config
+        self._previous_velocity = np.zeros(5, dtype=np.float64)
+
+    def reset(self) -> None:
+        self._previous_velocity[:] = 0.0
+
+    def propose(self, q_measured_deg: NDArray, action: JointAction) -> tuple[NDArray, float, bool]:
+        dt = 1.0 / self.config.fps
+        requested_velocity = action.delta_q_deg / dt
+        velocity_limit = np.asarray(self.config.max_velocity_deg_s)
+        acceleration_step = np.asarray(self.config.max_acceleration_deg_s2) * dt
+        velocity = np.clip(requested_velocity, -velocity_limit, velocity_limit)
+        velocity = np.clip(
+            velocity,
+            self._previous_velocity - acceleration_step,
+            self._previous_velocity + acceleration_step,
+        )
+        target = np.asarray(q_measured_deg) + velocity * dt
+        target = np.clip(target, self.config.joint_min_deg, self.config.joint_max_deg)
+        gripper = float(
+            np.clip(action.gripper_target, self.config.gripper_min, self.config.gripper_max)
+        )
+        limited = not np.allclose(target - q_measured_deg, action.delta_q_deg) or not np.isclose(
+            gripper, action.gripper_target
+        )
+        return target, gripper, bool(limited)
+
+    def commit(self, q_measured_deg: NDArray, q_target_deg: NDArray) -> None:
+        self._previous_velocity = (
+            np.asarray(q_target_deg) - np.asarray(q_measured_deg)
+        ) * self.config.fps
 
 
 class SafeJointController:
     def __init__(self, config: ControlConfig, checker: PathChecker):
         self.config = config
+        self.limiter = JointCommandLimiter(config)
         self.checker = checker
 
     def reset(self) -> None:
-        pass
-
-    def _validate(self, q_measured_deg: NDArray, action: JointAction) -> None:
-        target = np.asarray(q_measured_deg) + action.delta_q_deg
-        tolerance = 1e-4
-        if np.any(target < np.asarray(self.config.joint_min_deg) - tolerance) or np.any(
-            target > np.asarray(self.config.joint_max_deg) + tolerance
-        ):
-            raise ValueError("policy action exceeds a joint position limit")
-        if not self.config.gripper_min <= action.gripper_target <= self.config.gripper_max:
-            raise ValueError("policy action exceeds a gripper limit")
+        self.limiter.reset()
 
     def command(
         self,
@@ -60,9 +88,7 @@ class SafeJointController:
         gripper_measured: float,
         action: JointAction,
     ) -> JointCommand:
-        self._validate(q_measured_deg, action)
-        candidate = np.asarray(q_measured_deg) + action.delta_q_deg
-        gripper = action.gripper_target
+        candidate, gripper, joint_limited = self.limiter.propose(q_measured_deg, action)
         delta = candidate - q_measured_deg
         last_result = SafetyResult(False, "no safe command")
 
@@ -71,8 +97,19 @@ class SafeJointController:
             result = self.checker.check_path(q_measured_deg, target, gripper_measured, gripper)
             last_result = result
             if result.safe:
+                fk_limited = scale < 1.0
+                self.limiter.commit(q_measured_deg, target)
                 return JointCommand(
-                    target, gripper, float(scale), bool(scale < 1.0), result
+                    target,
+                    gripper,
+                    float(scale),
+                    bool(joint_limited or fk_limited),
+                    joint_limited,
+                    fk_limited,
+                    result,
                 )
 
-        return JointCommand(q_measured_deg.copy(), gripper_measured, 0.0, True, last_result)
+        self.limiter.commit(q_measured_deg, q_measured_deg)
+        return JointCommand(
+            q_measured_deg.copy(), gripper_measured, 0.0, True, joint_limited, True, last_result
+        )

@@ -1,9 +1,10 @@
 # M8: 3-D transport with online GC-SAC + HER
 
-M8 isolates the learning problem before returning to precise table placement. The SO-101 model and
-30 Hz joint-delta action are unchanged. Actor output is mapped directly onto the state-dependent
-delta-q interval allowed by joint position, speed, and acceleration limits; only the FK safety path
-remains downstream.
+M8 isolates the learning problem before returning to precise table placement. The current baseline
+uses a 30 Hz Cartesian action: gripper `(delta x, delta y, delta z)` and an absolute gripper target.
+A position-only MuJoCo Jacobian IK converts each request to joint deltas, then measured joint speed,
+acceleration, and position limits run before the FK safety path. This same model-based control path
+is intended for deployment.
 
 ## Task
 
@@ -49,9 +50,10 @@ stored with goals sampled uniformly from cube positions achieved later in the sa
 condition and recomputes the same sparse reward.
 
 Each observation core contains cube detection, joint position, last applied joint velocity, gripper
-opening, and FK gripper xyz. The policy state contains three cores, two executed actions, and one
-current 3-D goal: `3 * 19 + 2 * 6 + 3 = 72` values. Keeping the goal only once makes relabeling
-explicit and avoids inconsistent goals inside observation history.
+opening, and FK gripper xyz. The policy state contains three cores, two requested Cartesian actions,
+and one current 3-D goal: `3 * 19 + 2 * 4 + 3 = 68` values. Replay also stores the requested action,
+so the critic can learn the outcome when joint limits or FK safety alter it. Keeping the goal only
+once makes relabeling explicit and avoids inconsistent goals inside observation history.
 
 ## Smoke test
 
@@ -83,5 +85,5 @@ CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl venv/bin/python scripts/train_gc_sac.py \
   --seed 0
 ```
 
-M7 checkpoints use a different task, observation, replay, and reward contract and are intentionally
-rejected by the M8 resume loader. They remain preserved for diagnosis.
+Joint-delta checkpoints use a different action, history, and replay contract and are intentionally
+rejected by the current resume loader. They remain preserved for diagnosis.

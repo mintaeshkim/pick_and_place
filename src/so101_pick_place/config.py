@@ -27,13 +27,15 @@ class ResetConfig:
     grasped_gripper_opening: float = 16.0
     pregrasp_gripper_opening: float = 30.0
     grasped_height_m: tuple[float, float] = (0.045, 0.10)
-    grasp_ready_height_m: tuple[float, float] = (0.020, 0.035)
+    grasp_ready_height_m: tuple[float, float] = (0.020, 0.028)
     pregrasp_height_m: tuple[float, float] = (0.055, 0.09)
 
 
 @dataclass(frozen=True, slots=True)
 class ControlConfig:
     fps: int = 30
+    max_cartesian_velocity_m_s: tuple[float, float, float] = (0.20, 0.20, 0.20)
+    ik_damping: float = 0.01
     joint_min_deg: tuple[float, ...] = (-110.0, -100.0, -96.8, -95.0, -157.0)
     joint_max_deg: tuple[float, ...] = (110.0, 100.0, 96.8, 95.0, 163.0)
     max_velocity_deg_s: tuple[float, ...] = (60.0, 60.0, 60.0, 60.0, 90.0)

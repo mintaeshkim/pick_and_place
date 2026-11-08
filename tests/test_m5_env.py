@@ -33,7 +33,7 @@ def test_sparse_reward_is_distance_only_and_her_compatible() -> None:
     env.world.data.qpos[env.world.cube_qadr : env.world.cube_qadr + 3] = env.goal_xyz
     env.world.data.qvel[env.world.cube_dadr : env.world.cube_dadr + 6] = 0
     mujoco.mj_forward(env.world.model, env.world.data)
-    _, reward, terminated, _, info = env.step(np.array([0, 0, 0, 0, 0, 50], dtype=np.float32))
+    _, reward, terminated, _, info = env.step(np.array([0, 0, 0, 50], dtype=np.float32))
 
     assert reward == 0
     assert info["is_success"]
@@ -45,7 +45,7 @@ def test_policy_codec_and_normalized_wrapper_round_trip() -> None:
     codec = PolicyCodec()
     env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
     state = env.reset(seed=1)[0]["state"]
-    normalized = np.array([1, -1, 0.5, 0, 0.25, 0.5], dtype=np.float32)
+    normalized = np.array([1, -1, 0.5, 0.5], dtype=np.float32)
     raw_action = codec.decode_action(normalized, state)
     encoded = codec.encode_action(raw_action, state)
     decoded = codec.decode_action(encoded, state)
@@ -56,25 +56,38 @@ def test_policy_codec_and_normalized_wrapper_round_trip() -> None:
     env = NormalizedEnv(PickAndPlaceEnv(observation_source="oracle", include_pixels=False), codec)
     observation, _ = env.reset(seed=1)
     assert env.observation_space.contains(observation)
-    observation, _, _, _, info = env.step(np.array([0, 0, 0, 0, 0, 1], np.float32))
+    observation, _, _, _, info = env.step(np.array([0, 0, 0, 1], np.float32))
     assert env.observation_space.contains(observation)
-    np.testing.assert_allclose(info["raw_action"][:5], 0)
-    assert info["raw_action"][5] == 100
+    np.testing.assert_allclose(info["raw_action"][:3], 0)
+    assert info["raw_action"][3] == 100
     env.close()
 
 
-def test_policy_action_is_acceleration_feasible_without_joint_filtering() -> None:
+def test_cartesian_action_is_converted_by_ik_then_joint_limited() -> None:
     env = NormalizedEnv(PickAndPlaceEnv(observation_source="oracle", include_pixels=False))
     env.reset(seed=0)
-    velocities = []
+    _, _, _, _, info = env.step(np.array([0, 0, 1, 0], np.float32))
 
-    for _ in range(5):
-        _, _, _, _, info = env.step(np.array([1, 0, 0, 0, 0, 0], np.float32))
-        velocities.append(float(env.unwrapped.applied_joint_velocity_deg_s[0]))
-        np.testing.assert_allclose(info["executed_action"], info["raw_action"], atol=1e-6)
-        assert not info["safety_intervened"]
+    assert info["requested_action"].shape == (4,)
+    assert info["ik_joint_action"].shape == (6,)
+    assert info["executed_joint_action"].shape == (6,)
+    assert info["joint_limit_intervened"]
+    assert info["executed_cartesian_delta_m"][2] > 0
+    env.close()
 
-    np.testing.assert_allclose(np.diff([0, *velocities]), 6.0, atol=1e-4)
+
+def test_scripted_cartesian_grasp_and_lift() -> None:
+    env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
+    _, reset_info = env.reset(seed=0, options={"stage": "grasp_ready"})
+    initial_height = float(reset_info["cube_position_true_m"][2])
+
+    for step in range(80):
+        delta_z = 0.0 if step < 30 else 0.003
+        _, _, _, _, info = env.step(np.array([0, 0, delta_z, 16], np.float32))
+
+    assert info["cube_position_true_m"][2] > initial_height + 0.10
+    assert info["cube_gripper_contact"]
+    assert not info["fk_safety_intervened"]
     env.close()
 
 
@@ -91,7 +104,7 @@ def test_fixed_evaluation_suite_and_report(tmp_path: Path) -> None:
 
     report = evaluate_policy(
         env,
-        lambda _: np.array([0, 0, 0, 0, 0, 1], np.float32),
+        lambda _: np.array([0, 0, 0, 1], np.float32),
         tasks[:2],
     )
     assert report.summary["episodes"] == 2

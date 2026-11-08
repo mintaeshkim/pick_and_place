@@ -9,7 +9,7 @@ from gymnasium import spaces
 from numpy.typing import NDArray
 
 from so101_pick_place.config import ControlConfig, TaskConfig
-from so101_pick_place.contracts import JointAction, Observation
+from so101_pick_place.contracts import CartesianAction, Observation
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,71 +77,27 @@ class PolicyCodec:
         high = np.asarray(self.task.goal_xyz_high_m, dtype=np.float32)
         return self._normalize(goal, low, high)
 
-    def joint_delta_bounds(self, state: NDArray) -> tuple[NDArray, NDArray]:
-        """Feasible per-step deltas from the measured position and last applied velocity."""
-        state = np.asarray(state, dtype=np.float32)
-        if state.shape != (Observation.SIZE,):
-            raise ValueError(f"state must have shape ({Observation.SIZE},)")
-        dt = 1.0 / self.control.fps
-        q = state[Observation.JOINT_POSITION]
-        previous_velocity = state[Observation.JOINT_VELOCITY]
-        velocity_limit = np.asarray(self.control.max_velocity_deg_s, dtype=np.float32)
-        acceleration = np.asarray(self.control.max_acceleration_deg_s2, dtype=np.float32)
-        acceleration_step = acceleration * dt
-        lower_velocity = np.maximum(-velocity_limit, previous_velocity - acceleration_step)
-        upper_velocity = np.minimum(velocity_limit, previous_velocity + acceleration_step)
-        joint_min = np.asarray(self.control.joint_min_deg, dtype=np.float32)
-        joint_max = np.asarray(self.control.joint_max_deg, dtype=np.float32)
-
-        # Keep every selected velocity inside the set that can stop before a joint limit.
-        # The extra v*dt term makes this conservative for discrete control steps.
-        tracking_margin = velocity_limit * dt
-        distance_to_min = np.maximum(q - joint_min - tracking_margin, 0.0)
-        distance_to_max = np.maximum(joint_max - q - tracking_margin, 0.0)
-        braking_low = acceleration_step - np.sqrt(
-            acceleration_step**2 + 2.0 * acceleration * distance_to_min
+    @property
+    def max_cartesian_delta_m(self) -> NDArray:
+        return (
+            np.asarray(self.control.max_cartesian_velocity_m_s, dtype=np.float32)
+            / self.control.fps
         )
-        braking_high = -acceleration_step + np.sqrt(
-            acceleration_step**2 + 2.0 * acceleration * distance_to_max
-        )
-        lower_velocity = np.maximum(lower_velocity, braking_low)
-        upper_velocity = np.minimum(upper_velocity, braking_high)
 
-        lower = np.maximum(lower_velocity * dt, joint_min - q)
-        upper = np.minimum(upper_velocity * dt, joint_max - q)
-        infeasible = lower > upper
-        if np.any(infeasible):
-            # Servo tracking can enter a state where respecting both the position and
-            # acceleration bound is impossible. Collapse that axis to the safest brake.
-            emergency = np.where(previous_velocity >= 0.0, upper, lower)
-            lower = np.where(infeasible, emergency, lower)
-            upper = np.where(infeasible, emergency, upper)
-        return lower.astype(np.float32), upper.astype(np.float32)
-
-    def decode_action(self, action: NDArray, state: NDArray) -> JointAction:
-        """Map actor output directly onto the state's feasible joint-delta interval."""
+    def decode_action(self, action: NDArray, state: NDArray | None = None) -> CartesianAction:
+        """Map actor output to a bounded Cartesian translation and gripper target."""
         action = np.asarray(action, dtype=np.float32)
-        if action.shape != (JointAction.SIZE,):
-            raise ValueError(f"normalized action must have shape ({JointAction.SIZE},)")
+        if action.shape != (CartesianAction.SIZE,):
+            raise ValueError(f"normalized action must have shape ({CartesianAction.SIZE},)")
         action = np.clip(action, -1.0, 1.0)
-        low, high = self.joint_delta_bounds(state)
-        delta = low + 0.5 * (action[:5] + 1.0) * (high - low)
-        gripper = self.control.gripper_min + 0.5 * (action[5] + 1.0) * (
+        delta = action[:3] * self.max_cartesian_delta_m
+        gripper = self.control.gripper_min + 0.5 * (action[3] + 1.0) * (
             self.control.gripper_max - self.control.gripper_min
         )
-        return JointAction(delta, float(gripper))
+        return CartesianAction(delta, float(gripper))
 
-    def encode_action(self, action: JointAction, state: NDArray) -> NDArray:
-        """Invert ``decode_action`` for the action actually executed after FK safety."""
-        low, high = self.joint_delta_bounds(state)
-        width = high - low
-        fraction = np.divide(
-            action.delta_q_deg - low,
-            width,
-            out=np.full_like(width, 0.5),
-            where=width > 1e-8,
-        )
-        joint = 2.0 * fraction - 1.0
+    def encode_action(self, action: CartesianAction, state: NDArray | None = None) -> NDArray:
+        cartesian = action.delta_position_m / self.max_cartesian_delta_m
         gripper = (
             2.0
             * (
@@ -150,7 +106,7 @@ class PolicyCodec:
             )
             - 1.0
         )
-        return np.clip(np.append(joint, gripper), -1.0, 1.0).astype(np.float32)
+        return np.clip(np.append(cartesian, gripper), -1.0, 1.0).astype(np.float32)
 
 
 class NormalizedEnv(gym.Wrapper):
@@ -162,7 +118,7 @@ class NormalizedEnv(gym.Wrapper):
         observation_spaces = dict(env.observation_space.spaces)
         observation_spaces["state"] = spaces.Box(-1.0, 1.0, (Observation.SIZE,), np.float32)
         self.observation_space = spaces.Dict(observation_spaces)
-        self.action_space = spaces.Box(-1.0, 1.0, (JointAction.SIZE,), np.float32)
+        self.action_space = spaces.Box(-1.0, 1.0, (CartesianAction.SIZE,), np.float32)
         self._raw_state: NDArray | None = None
 
     def _observation(self, observation: dict[str, NDArray]) -> dict[str, NDArray]:
@@ -178,11 +134,8 @@ class NormalizedEnv(gym.Wrapper):
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
         if self._raw_state is None:
             raise RuntimeError("environment must be reset before stepping")
-        previous_state = self._raw_state
-        raw_action = self.codec.decode_action(action, previous_state).as_vector()
+        raw_action = self.codec.decode_action(action).as_vector()
         observation, reward, terminated, truncated, info = self.env.step(raw_action)
         info["raw_action"] = raw_action
-        executed = JointAction.from_array(info["executed_action"])
-        info["executed_action_normalized"] = self.codec.encode_action(executed, previous_state)
         self._raw_state = observation["state"].copy()
         return self._observation(observation), reward, terminated, truncated, info

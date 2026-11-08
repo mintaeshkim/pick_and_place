@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from so101_pick_place.contracts import CubeEstimate, JointAction, Observation
+from so101_pick_place.contracts import CartesianAction, CubeEstimate, JointAction, Observation
 
 
 def test_observation_vector_has_stable_order_and_size() -> None:
@@ -19,6 +19,8 @@ def test_observation_vector_has_stable_order_and_size() -> None:
     np.testing.assert_allclose(observation.as_vector()[:5], [0.2, 0.1, 0.015, 1, 0.8])
 
 
-def test_joint_action_rejects_wrong_shape() -> None:
+def test_actions_reject_wrong_shapes() -> None:
+    with pytest.raises(ValueError):
+        CartesianAction.from_array([0, 0, 50])
     with pytest.raises(ValueError):
         JointAction.from_array([0, 0, 0, 0, 50])

@@ -5,8 +5,44 @@ import numpy as np
 from numpy.typing import NDArray
 
 from so101_pick_place.config import ControlConfig
-from so101_pick_place.contracts import ARM_JOINTS
+from so101_pick_place.contracts import ARM_JOINTS, JointAction
 from so101_pick_place.control import SafetyResult
+
+
+class MujocoIK:
+    """Position-only damped least-squares IK using the deployable robot model."""
+
+    def __init__(self, model: mujoco.MjModel, config: ControlConfig):
+        self.model = model
+        self.config = config
+        self.data = mujoco.MjData(model)
+        self.qadr = np.array([model.joint(name).qposadr[0] for name in ARM_JOINTS])
+        self.dadr = np.array([model.joint(name).dofadr[0] for name in ARM_JOINTS])
+        self.gripper_qadr = model.joint("gripper").qposadr[0]
+        self.gripper_range = model.jnt_range[model.joint("gripper").id].copy()
+        self.gripper_site = model.site("gripperframe").id
+
+    def solve(
+        self,
+        q_deg: NDArray,
+        gripper_opening: float,
+        delta_position_m: NDArray,
+        gripper_target: float,
+    ) -> JointAction:
+        self.data.qpos[self.qadr] = np.deg2rad(q_deg)
+        low, high = self.gripper_range
+        self.data.qpos[self.gripper_qadr] = low + gripper_opening / 100.0 * (high - low)
+        mujoco.mj_forward(self.model, self.data)
+
+        jacobian = np.zeros((3, self.model.nv))
+        mujoco.mj_jacSite(self.model, self.data, jacobian, None, self.gripper_site)
+        jacobian = jacobian[:, self.dadr]
+        damping = self.config.ik_damping
+        delta_q_rad = jacobian.T @ np.linalg.solve(
+            jacobian @ jacobian.T + damping**2 * np.eye(3),
+            np.asarray(delta_position_m, dtype=np.float64),
+        )
+        return JointAction(np.rad2deg(delta_q_rad), gripper_target)
 
 
 class MujocoPathChecker:

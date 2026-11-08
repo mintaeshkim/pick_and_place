@@ -19,16 +19,16 @@ ROOT = Path(__file__).parents[1]
 def test_history_encoder_orders_observations_then_actions() -> None:
     encoder = HistoryEncoder(3)
     first = np.arange(22, dtype=np.float32)
-    action = np.arange(6, dtype=np.float32)
+    action = np.arange(4, dtype=np.float32)
 
     initial = encoder.reset(first)
     updated = encoder.append(first + 1, action)
 
-    assert initial.shape == (72,)
+    assert initial.shape == (68,)
     np.testing.assert_allclose(initial[:19], first[:19])
     np.testing.assert_allclose(updated[38:57], (first + 1)[:19])
-    np.testing.assert_allclose(updated[57:63], 0)
-    np.testing.assert_allclose(updated[63:69], action)
+    np.testing.assert_allclose(updated[57:61], 0)
+    np.testing.assert_allclose(updated[61:65], action)
     np.testing.assert_allclose(updated[-3:], (first + 1)[-3:])
 
 
@@ -85,15 +85,15 @@ def test_future_her_relabels_goal_and_reward() -> None:
 def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:
     torch.manual_seed(0)
     config = SACConfig(hidden_dims=(32, 32))
-    agent = SACAgent(state_dim=72, config=config)
-    replay = ReplayBuffer(72, 6, 64, seed=0)
+    agent = SACAgent(state_dim=68, config=config)
+    replay = ReplayBuffer(68, 4, 64, seed=0)
     rng = np.random.default_rng(0)
     for _ in range(32):
         replay.add(
-            rng.uniform(-1, 1, 72),
-            rng.uniform(-1, 1, 6),
+            rng.uniform(-1, 1, 68),
+            rng.uniform(-1, 1, 4),
             float(rng.integers(2)),
-            rng.uniform(-1, 1, 72),
+            rng.uniform(-1, 1, 68),
             bool(rng.integers(2)),
         )
     before = [parameter.detach().clone() for parameter in agent.actor.parameters()]
@@ -108,7 +108,7 @@ def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:
     env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
     observation, _ = env.reset(seed=0)
     action = policy.action(observation["state"])
-    assert action.as_vector().shape == (6,)
+    assert action.as_vector().shape == (4,)
     assert np.all(np.isfinite(action.as_vector()))
     env.close()
 

@@ -11,9 +11,15 @@ from gymnasium import spaces
 from numpy.typing import NDArray
 
 from so101_pick_place.config import ControlConfig, ResetConfig, TaskConfig, VisionConfig
-from so101_pick_place.contracts import ARM_JOINTS, CubeEstimate, JointAction, Observation
+from so101_pick_place.contracts import (
+    ARM_JOINTS,
+    CartesianAction,
+    CubeEstimate,
+    JointAction,
+    Observation,
+)
 from so101_pick_place.control import JointCommand, SafeJointController
-from so101_pick_place.kinematics import MujocoPathChecker
+from so101_pick_place.kinematics import MujocoIK, MujocoPathChecker
 from so101_pick_place.vision import CameraCalibration, ColorCubeEstimator
 
 ASSETS = Path(__file__).parent / "assets"
@@ -52,6 +58,7 @@ class _World:
         self.cube_qadr = self.model.joint("cube_free").qposadr[0]
         self.cube_dadr = self.model.joint("cube_free").dofadr[0]
         self.goal_site = self.model.site("goal").id
+        self.gripper_site = self.model.site("gripperframe").id
         self.camera = self.model.camera("scene_camera").id
         self.fixed_jaw = self.model.geom("fixed_jaw_box4").id
         self.moving_jaw = self.model.geom("moving_jaw_box2").id
@@ -152,9 +159,7 @@ class _World:
 
     @property
     def gripper_position(self) -> NDArray:
-        return 0.5 * (
-            self.data.geom_xpos[self.fixed_jaw] + self.data.geom_xpos[self.moving_jaw]
-        )
+        return self.data.site_xpos[self.gripper_site].copy()
 
     @property
     def cube_speed(self) -> float:
@@ -211,15 +216,18 @@ class PickAndPlaceEnv(gym.Env):
             render_enabled=observation_source == "vision" or include_pixels,
         )
         self.estimator = ColorCubeEstimator(vision)
+        self.ik = MujocoIK(self.world.model, control)
         self.controller = SafeJointController(control, MujocoPathChecker(self.world.model, control))
         self.goal_xyz = np.zeros(3)
         self.reset_stage: ResetStage = "full"
         self.steps = 0
         self.max_cube_height_m = 0.0
         self.last_command: JointCommand | None = None
+        self.last_requested_action: CartesianAction | None = None
+        self.last_ik_action: JointAction | None = None
         self.applied_joint_velocity_deg_s = np.zeros(5, dtype=np.float32)
 
-        max_delta = np.asarray(control.max_velocity_deg_s) / control.fps
+        max_delta = np.asarray(control.max_cartesian_velocity_m_s) / control.fps
         self.action_space = spaces.Box(
             np.append(-max_delta, control.gripper_min).astype(np.float32),
             np.append(max_delta, control.gripper_max).astype(np.float32),
@@ -396,12 +404,19 @@ class PickAndPlaceEnv(gym.Env):
         if self.last_command is not None:
             info.update(
                 {
+                    "requested_action": self.last_requested_action.as_vector(),
+                    "ik_joint_action": self.last_ik_action.as_vector(),
                     "joint_target_deg": self.last_command.joint_target_deg,
-                    "executed_action": np.append(
+                    "executed_joint_action": np.append(
                         self.last_command.joint_target_deg - self.last_measured_joint_deg,
                         self.last_command.gripper_target,
                     ).astype(np.float32),
+                    "executed_cartesian_delta_m": (
+                        self.world.gripper_position - self.last_gripper_position_m
+                    ).astype(np.float32),
                     "safety_intervened": self.last_command.limited,
+                    "joint_limit_intervened": self.last_command.joint_limited,
+                    "fk_safety_intervened": self.last_command.fk_limited,
                     "safety_scale": self.last_command.safety_scale,
                     "safety_reason": self.last_command.safety.reason,
                     "minimum_table_clearance_m": self.last_command.safety.minimum_clearance_m,
@@ -421,16 +436,28 @@ class PickAndPlaceEnv(gym.Env):
         self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
         self.last_command = None
+        self.last_requested_action = None
+        self.last_ik_action = None
         self.last_measured_joint_deg = joints[:5].copy()
         self.applied_joint_velocity_deg_s[:] = 0.0
         observation_dict, observation = self._observation()
         return observation_dict, self._info(observation)
 
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
-        parsed = JointAction.from_array(action)
+        parsed = CartesianAction.from_array(action)
         measured = self.world.joint_state()
         self.last_measured_joint_deg = measured[:5].copy()
-        self.last_command = self.controller.command(measured[:5], float(measured[5]), parsed)
+        self.last_gripper_position_m = self.world.gripper_position
+        self.last_requested_action = parsed
+        self.last_ik_action = self.ik.solve(
+            measured[:5],
+            float(measured[5]),
+            parsed.delta_position_m,
+            parsed.gripper_target,
+        )
+        self.last_command = self.controller.command(
+            measured[:5], float(measured[5]), self.last_ik_action
+        )
         self.applied_joint_velocity_deg_s = (
             (self.last_command.joint_target_deg - measured[:5]) * self.task.fps
         ).astype(np.float32)

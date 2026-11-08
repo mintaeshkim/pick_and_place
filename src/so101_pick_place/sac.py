@@ -11,7 +11,7 @@ from torch import nn
 from torch.distributions import Independent, Normal, TanhTransform, TransformedDistribution
 
 from so101_pick_place.config import ControlConfig, TaskConfig
-from so101_pick_place.contracts import JointAction, Observation
+from so101_pick_place.contracts import CartesianAction, Observation
 from so101_pick_place.history import HistoryEncoder
 from so101_pick_place.normalization import PolicyCodec
 
@@ -76,7 +76,7 @@ class SACAgent:
     def __init__(
         self,
         state_dim: int = Observation.SIZE,
-        action_dim: int = JointAction.SIZE,
+        action_dim: int = CartesianAction.SIZE,
         config: SACConfig | None = None,
         device: str | torch.device = "cpu",
     ):
@@ -183,7 +183,7 @@ class SACAgent:
         if HistoryEncoder(history_length).size != self.state_dim:
             raise ValueError("history length does not match the actor state dimension")
         payload = {
-            "schema_version": 2,
+            "schema_version": 3,
             "state_dim": self.state_dim,
             "action_dim": self.action_dim,
             "history_length": history_length,
@@ -204,12 +204,13 @@ class SACPolicy:
         self.actor, self.codec, self.device = actor.eval(), codec, device
         self.history = HistoryEncoder(history_length)
         self.previous_action: NDArray | None = None
-        self.previous_raw_state: NDArray | None = None
 
     @classmethod
     def load(cls, path: str | Path, device: str | torch.device = "cpu") -> "SACPolicy":
         device = torch.device(device)
         payload = torch.load(path, map_location=device, weights_only=False)
+        if payload.get("schema_version") != 3:
+            raise ValueError("policy predates the Cartesian-action contract")
         config = SACConfig(**payload["sac_config"])
         actor = Actor(payload["state_dim"], payload["action_dim"], config).to(device)
         actor.load_state_dict(payload["actor"])
@@ -227,7 +228,7 @@ class SACPolicy:
         with torch.no_grad():
             return self.actor.deterministic(state)[0].cpu().numpy()
 
-    def action(self, raw_state: NDArray) -> JointAction:
+    def action(self, raw_state: NDArray) -> CartesianAction:
         normalized_state = self.codec.normalize_observation(raw_state)
         policy_state = (
             self.history.reset(normalized_state)
@@ -235,22 +236,10 @@ class SACPolicy:
             else self.history.append(normalized_state, self.previous_action)
         )
         self.previous_action = self.normalized_action(policy_state)
-        self.previous_raw_state = np.asarray(raw_state, dtype=np.float32).copy()
-        return self.codec.decode_action(self.previous_action, raw_state)
-
-    def record_executed(self, info: dict[str, object]) -> None:
-        """Replace requested history action with what passed the FK safety shield."""
-        if "executed_action_normalized" in info:
-            self.previous_action = np.asarray(
-                info["executed_action_normalized"], dtype=np.float32
-            )
-        elif "executed_action" in info and self.previous_raw_state is not None:
-            executed = JointAction.from_array(np.asarray(info["executed_action"]))
-            self.previous_action = self.codec.encode_action(executed, self.previous_raw_state)
+        return self.codec.decode_action(self.previous_action)
 
     def __call__(self, observation: dict[str, NDArray]) -> NDArray:
         return self.action(observation["state"]).as_vector()
 
     def reset(self) -> None:
         self.previous_action = None
-        self.previous_raw_state = None

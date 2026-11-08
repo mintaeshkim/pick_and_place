@@ -15,7 +15,7 @@ def test_environment_reset_and_step_are_vision_based() -> None:
     assert np.linalg.norm(info["cube_position_estimated_m"] - info["cube_position_true_m"]) < 0.05
 
     observation, reward, terminated, truncated, info = env.step(
-        np.array([0, 0, 0, 0, 0, 60], dtype=np.float32)
+        np.array([0, 0, 0, 60], dtype=np.float32)
     )
     assert observation["state"].shape == (22,)
     assert reward == -1
@@ -23,7 +23,7 @@ def test_environment_reset_and_step_are_vision_based() -> None:
     assert not truncated
     assert "safety_scale" in info
     assert not info["safety_intervened"]
-    np.testing.assert_allclose(info["executed_action"][:5], 0)
+    np.testing.assert_allclose(info["executed_joint_action"][:5], 0)
     env.close()
 
 
@@ -55,7 +55,7 @@ def test_simulator_applies_measured_command_latency() -> None:
     env = PickAndPlaceEnv(control=control, image_size=(120, 160))
     env.reset(seed=1)
     initial_control = env.world.data.ctrl[env.world.actuators].copy()
-    action = np.array([1, 0, 0, 0, 0, 30], dtype=np.float32)
+    action = np.array([0, 0.005, 0, 30], dtype=np.float32)
 
     env.step(action)
     np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_control)

@@ -8,7 +8,7 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101_pick_place.contracts import JointAction, Observation
+from so101_pick_place.contracts import CartesianAction, Observation
 
 
 class HistoryEncoder:
@@ -23,7 +23,7 @@ class HistoryEncoder:
     def size(self) -> int:
         return (
             self.length * Observation.CORE_SIZE
-            + (self.length - 1) * JointAction.SIZE
+            + (self.length - 1) * CartesianAction.SIZE
             + Observation.GOAL_SIZE
         )
 
@@ -37,7 +37,7 @@ class HistoryEncoder:
             (observation.copy() for _ in range(self.length)), maxlen=self.length
         )
         self.actions = deque(
-            (np.zeros(JointAction.SIZE, dtype=np.float32) for _ in range(self.length - 1)),
+            (np.zeros(CartesianAction.SIZE, dtype=np.float32) for _ in range(self.length - 1)),
             maxlen=max(1, self.length - 1),
         )
         return self.vector()
@@ -46,8 +46,8 @@ class HistoryEncoder:
         if not self.initialized:
             raise RuntimeError("history must be reset before append")
         action = np.asarray(previous_action, dtype=np.float32)
-        if action.shape != (JointAction.SIZE,):
-            raise ValueError(f"action must have shape ({JointAction.SIZE},)")
+        if action.shape != (CartesianAction.SIZE,):
+            raise ValueError(f"action must have shape ({CartesianAction.SIZE},)")
         self.observations.append(self._observation(observation).copy())
         if self.length > 1:
             self.actions.append(action.copy())
@@ -101,6 +101,5 @@ class HistoryEnv(gym.Wrapper):
 
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
         observation, reward, terminated, truncated, info = self.env.step(action)
-        executed = np.asarray(info.get("executed_action_normalized", action), dtype=np.float32)
-        state = self.encoder.append(observation["state"], executed)
+        state = self.encoder.append(observation["state"], action)
         return self._replace(observation, state), reward, terminated, truncated, info

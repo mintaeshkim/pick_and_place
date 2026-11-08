@@ -13,7 +13,8 @@ used only for reset, reward, and diagnostics.
 - `full`: the cube starts on the table and the arm starts at `HOME`.
 
 The policy still produces joint deltas in every stage. Curriculum reset geometry is not available to
-the policy and does not add IK to the control path. Override a stage for debugging with:
+the historical M5 policy and did not add IK to the control path. The active M9 baseline now uses
+Cartesian gripper actions and IK. Override a stage for debugging with:
 
 ```python
 observation, info = env.reset(options={"stage": "grasp"})
