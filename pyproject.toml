@@ -21,15 +21,15 @@ dev = ["pytest>=8.3", "ruff>=0.8"]
 hardware = ["lerobot[feetech]>=0.7,<0.8"]
 train = ["torch>=2.4", "gymnasium-robotics==1.4.2"]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["so101_pick_place"]
 
 [tool.setuptools.package-data]
 so101_pick_place = [
   "assets/*.xml",
   "assets/textures/*.png",
   "assets/robotstudio_so101/*.xml",
-  "assets/robotstudio_so101/*.md",
+  "assets/robotstudio_so101/LICENSE",
   "assets/robotstudio_so101/assets/*.stl",
 ]
 

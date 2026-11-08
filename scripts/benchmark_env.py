@@ -1,4 +1,4 @@
-"""Measure M5 rollout throughput without training a policy."""
+"""Measure environment rollout throughput without training a policy."""
 
 import argparse
 import time
@@ -23,7 +23,7 @@ def main() -> None:
             image_size=(args.height, args.width),
         )
     )
-    action = np.zeros(6, dtype=np.float32)
+    action = np.zeros(env.action_space.shape, dtype=np.float32)
     env.reset(seed=0)
     started = time.perf_counter()
     for _ in range(args.steps):

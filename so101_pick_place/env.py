@@ -321,8 +321,8 @@ class PickAndPlaceEnv(gym.Env):
             cube, goal = self._sample_task()
             return cube, goal, HOME.copy(), 0
         joints, center = self._sample_arm_pose(stage)
-        cube = center if stage == "grasped" else np.append(
-            center[:2], self.task.table_goal_height_m
+        cube = (
+            center if stage == "grasped" else np.append(center[:2], self.task.table_goal_height_m)
         )
         return cube, self._sample_goal(cube), joints, 5 if stage == "grasped" else 0
 

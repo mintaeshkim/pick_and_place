@@ -35,7 +35,10 @@ def main() -> None:
     args.run_dir.mkdir(parents=True, exist_ok=True)
     (args.run_dir / "run_config.json").write_text(
         json.dumps(
-            {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()},
+            {
+                key: str(value) if isinstance(value, Path) else value
+                for key, value in vars(args).items()
+            },
             indent=2,
         )
         + "\n"

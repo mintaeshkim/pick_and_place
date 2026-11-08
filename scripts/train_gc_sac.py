@@ -132,9 +132,7 @@ def main() -> None:
             config=config,
             resume=args.resume,
             curriculum=(
-                None
-                if args.no_curriculum
-                else CurriculumManager(start_phase=args.curriculum_start)
+                None if args.no_curriculum else CurriculumManager(start_phase=args.curriculum_start)
             ),
         )
         print(f"Saved {checkpoint}")

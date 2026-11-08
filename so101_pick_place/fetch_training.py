@@ -237,9 +237,7 @@ def train_fetch(
                 np.asarray(terminated_flags, dtype=np.float32),
             )
         )
-        normalizer.update(
-            np.asarray(observations), np.asarray(achieved_goals), desired_goal
-        )
+        normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
 
         metrics = []
         if replay.size >= max(config.update_after, config.batch_size):

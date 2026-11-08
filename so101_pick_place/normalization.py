@@ -80,8 +80,7 @@ class PolicyCodec:
     @property
     def max_cartesian_delta_m(self) -> NDArray:
         return (
-            np.asarray(self.control.max_cartesian_velocity_m_s, dtype=np.float32)
-            / self.control.fps
+            np.asarray(self.control.max_cartesian_velocity_m_s, dtype=np.float32) / self.control.fps
         )
 
     def decode_action(self, action: NDArray, state: NDArray | None = None) -> CartesianAction:

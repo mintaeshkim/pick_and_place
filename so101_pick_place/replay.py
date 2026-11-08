@@ -137,9 +137,7 @@ class FutureGoalReplayBuffer:
         self.observations = np.empty(
             (self.max_episodes, horizon + 1, observation_dim), dtype=np.float32
         )
-        self.achieved_goals = np.empty(
-            (self.max_episodes, horizon + 1, goal_dim), dtype=np.float32
-        )
+        self.achieved_goals = np.empty((self.max_episodes, horizon + 1, goal_dim), dtype=np.float32)
         self.desired_goals = np.empty((self.max_episodes, goal_dim), dtype=np.float32)
         self.actions = np.empty((self.max_episodes, horizon, action_dim), dtype=np.float32)
         self.terminated = np.empty((self.max_episodes, horizon, 1), dtype=np.float32)
@@ -189,9 +187,7 @@ class FutureGoalReplayBuffer:
             "state": np.concatenate((self.observations[episode, timestep], goal), axis=1),
             "action": self.actions[episode, timestep],
             "reward": reward[:, None].astype(np.float32),
-            "next_state": np.concatenate(
-                (self.observations[episode, timestep + 1], goal), axis=1
-            ),
+            "next_state": np.concatenate((self.observations[episode, timestep + 1], goal), axis=1),
             "terminated": self.terminated[episode, timestep],
         }
         return {name: torch.as_tensor(value, device=device) for name, value in arrays.items()}
