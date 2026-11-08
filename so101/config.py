@@ -39,7 +39,8 @@ class ControlConfig:
     ik_iterations: int = 24
     ik_tolerance_m: float = 0.001
     ik_step_limit_deg: float = 12.0
-    preferred_gripper_pitch_deg: float = 50.0
+    minimum_gripper_pitch_deg: float = 35.0
+    preferred_gripper_pitch_deg: float = 90.0
     preferred_gripper_roll_offset_deg: float = 0.0
     joint_min_deg: tuple[float, ...] = (-110.0, -100.0, -96.8, -95.0, -157.0)
     joint_max_deg: tuple[float, ...] = (110.0, 100.0, 96.8, 95.0, 163.0)
@@ -50,6 +51,7 @@ class ControlConfig:
     gripper_min: float = 0.0
     gripper_max: float = 100.0
     table_clearance_m: float = 0.003
+    finger_table_clearance_m: float = 0.0005
     path_samples: int = 8
     safety_scale_steps: int = 8
     workspace_low_m: tuple[float, float, float] = (0.05, -0.28, 0.005)

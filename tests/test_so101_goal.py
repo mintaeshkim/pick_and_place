@@ -7,14 +7,14 @@ from so101.kinematics import MujocoIK
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
-    config = ControlConfig(fps=25)
+    config = ControlConfig(fps=25, max_cartesian_velocity_m_s=(0.1, 0.1, 0.1))
     ik = MujocoIK(build_model(), config)
-    action = ik.solve(HOME[:5], HOME[5], np.array([0.008, -0.004, 0.006]), 50)
+    action = ik.solve(HOME[:5], HOME[5], np.array([0.004, -0.002, 0.003]), 50)
     target = HOME[:5] + action.delta_q_deg
 
     assert ik.last_position_error_m < config.ik_tolerance_m
-    assert np.isclose(target[1:4].sum(), config.preferred_gripper_pitch_deg, atol=1e-5)
-    assert np.isclose(target[4] - target[0], config.preferred_gripper_roll_offset_deg, atol=1e-5)
+    assert config.minimum_gripper_pitch_deg <= target[1:4].sum()
+    assert target[1:4].sum() <= config.preferred_gripper_pitch_deg
     assert np.all(target >= config.joint_min_deg)
     assert np.all(target <= config.joint_max_deg)
 
@@ -28,7 +28,7 @@ def test_goal_environment_uses_deployable_contract() -> None:
     np.testing.assert_allclose(state[3:6], observation["achieved_goal"])
     np.testing.assert_allclose(state[6:9], state[3:6] - state[:3])
     np.testing.assert_allclose(state[20:23], 0)
-    np.testing.assert_allclose(env.max_cartesian_delta_m, np.array([0.008] * 3))
+    np.testing.assert_allclose(env.max_cartesian_delta_m, np.array([0.004] * 3))
     assert SO101_CONTROL.joint_command_latency_s == (0.04,) * 5
     env.close()
 
@@ -61,4 +61,32 @@ def test_closed_loop_controller_reaches_a_deployment_workspace_target() -> None:
         env.step(action.astype(np.float32))
 
     assert np.linalg.norm(target - env.base.world.gripper_position) < 0.01
+    env.close()
+
+
+def test_full_reset_controller_can_grasp_and_lift_without_safety_blocking() -> None:
+    env = SO101GoalEnv()
+    _, reset_info = env.reset(seed=3)
+    cube = np.asarray(reset_info["cube_position_true_m"])
+    fk_interventions = 0
+
+    def move(target: np.ndarray, gripper: float, steps: int) -> dict:
+        nonlocal fk_interventions
+        for _ in range(steps):
+            error = target - env.base.world.gripper_position
+            action = np.append(
+                np.clip(error / env.max_cartesian_delta_m, -1.0, 1.0), gripper
+            ).astype(np.float32)
+            _, _, _, _, info = env.step(action)
+            fk_interventions += int(info["fk_limited"])
+        return info
+
+    move(cube + [0, 0, 0.06], 1.0, 35)
+    move(cube + [0, 0, 0.005], 1.0, 30)
+    move(env.base.world.gripper_position, -1.0, 20)
+    info = move(env.base.world.gripper_position + [0, 0, 0.08], -1.0, 40)
+
+    assert info["max_cube_height_m"] > 0.08
+    assert info["cube_gripper_contact"]
+    assert fk_interventions == 0
     env.close()

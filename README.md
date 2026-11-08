@@ -16,14 +16,16 @@ camera/encoders + calibrated FK + goal
 ```
 
 `SO101GoalEnv` runs at 25 Hz for 125 steps. Its normalized xyz action is limited to the configured
-physical speed (8 mm per step with the provisional 0.20 m/s limit), and its provisional model has
+physical speed (4 mm per step with the provisional 0.10 m/s limit), and its provisional model has
 one command-cycle of arm latency and two cycles of gripper latency. The 25-D observation contains
 gripper xyz, cube xyz, their relative position and finite-difference velocity, measured joints and
 joint velocities, measured gripper opening, and cube detection state. It deliberately excludes
 oracle-only object rotation and angular velocity.
 
-The IK keeps a reachable arm-chain pitch and compensates base pan with wrist roll. Joint limits
-are enforced inside IK; commanded speed/acceleration and the FK safety check are then shared by
+The IK prioritizes xyz, prefers a top-down grasp posture where reachable, and keeps wrist roll near
+the base-pan compensation. Joint position and per-step velocity bounds are part of the IK action
+parameterization rather than a post-policy rate filter. The FK check uses 3 mm clearance for arm
+links and 0.5 mm for fingers so a valid table grasp is not rejected. These paths are shared by
 simulation and deployment. Replace the provisional motion and latency values with hardware
 measurements before physical rollout.
 

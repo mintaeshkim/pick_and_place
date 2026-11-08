@@ -93,12 +93,18 @@ class JointCommandLimiter:
 
 
 class SafeJointController:
-    """Deployment safety layer; it is deliberately absent from simulator training."""
+    """Joint-range and FK safety shared by simulator training and deployment."""
 
-    def __init__(self, config: ControlConfig, checker: PathChecker):
+    def __init__(
+        self,
+        config: ControlConfig,
+        checker: PathChecker,
+        rate_limit: bool = True,
+    ):
         self.config = config
         self.limiter = JointCommandLimiter(config)
         self.checker = checker
+        self.rate_limit = rate_limit
 
     def reset(self) -> None:
         self.limiter.reset()
@@ -109,7 +115,12 @@ class SafeJointController:
         gripper_measured: float,
         action: JointAction,
     ) -> JointCommand:
-        candidate, gripper, joint_limited = self.limiter.propose(q_measured_deg, action)
+        if self.rate_limit:
+            candidate, gripper, joint_limited = self.limiter.propose(q_measured_deg, action)
+        else:
+            direct = direct_joint_target(q_measured_deg, action, self.config)
+            candidate, gripper = direct.joint_target_deg, direct.gripper_target
+            joint_limited = not np.allclose(candidate - q_measured_deg, action.delta_q_deg)
         delta = candidate - q_measured_deg
         last_result = SafetyResult(False, "no safe command")
 

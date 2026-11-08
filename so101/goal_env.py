@@ -32,6 +32,7 @@ SO101_TASK = TaskConfig(
 # Conservative placeholders until the real servo-response measurement replaces them.
 SO101_CONTROL = ControlConfig(
     fps=SO101_TASK.fps,
+    max_cartesian_velocity_m_s=(0.10, 0.10, 0.10),
     joint_command_latency_s=(1 / SO101_TASK.fps,) * 5,
     gripper_command_latency_s=2 / SO101_TASK.fps,
 )

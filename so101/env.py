@@ -227,6 +227,7 @@ class PickAndPlaceEnv(gym.Env):
         self.max_cube_height_m = 0.0
         self.last_command: JointCommand | None = None
         self.last_ik_position_error_m = 0.0
+        self.last_ik_joint_scale = 1.0
         self.last_requested_action: CartesianAction | None = None
         self.last_ik_action: JointAction | None = None
 
@@ -412,6 +413,7 @@ class PickAndPlaceEnv(gym.Env):
                     "measured_joint_deg": self.last_measured_joint_deg,
                     "joint_target_deg": self.last_command.joint_target_deg,
                     "ik_position_error_m": self.last_ik_position_error_m,
+                    "ik_joint_scale": self.last_ik_joint_scale,
                     "safety_intervened": self.last_command.limited,
                     "joint_limited": self.last_command.joint_limited,
                     "fk_limited": self.last_command.fk_limited,
@@ -451,6 +453,7 @@ class PickAndPlaceEnv(gym.Env):
         self.last_ik_action = result.ik_action
         self.last_command = result.command
         self.last_ik_position_error_m = result.ik_position_error_m
+        self.last_ik_joint_scale = result.ik_joint_scale
         self.world.apply(self.last_command)
         self.steps += 1
 

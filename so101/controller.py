@@ -17,6 +17,7 @@ class CartesianControlResult:
     ik_action: JointAction
     command: JointCommand
     ik_position_error_m: float
+    ik_joint_scale: float
 
 
 class CartesianController:
@@ -24,7 +25,11 @@ class CartesianController:
 
     def __init__(self, model: mujoco.MjModel, config: ControlConfig):
         self.ik = MujocoIK(model, config)
-        self.safety = SafeJointController(config, MujocoPathChecker(model, config))
+        self.safety = SafeJointController(
+            config,
+            MujocoPathChecker(model, config),
+            rate_limit=False,
+        )
 
     def reset(self) -> None:
         self.safety.reset()
@@ -44,4 +49,5 @@ class CartesianController:
             ik_action,
             command,
             self.ik.last_position_error_m,
+            self.ik.last_joint_scale,
         )
