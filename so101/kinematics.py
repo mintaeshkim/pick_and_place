@@ -10,7 +10,12 @@ from so101.control import SafetyResult
 
 
 class MujocoIK:
-    """Position-only damped least-squares IK using the deployable robot model."""
+    """Iterative IK with the SO-101 gripper kept in a reachable preferred posture.
+
+    The five arm joints cannot hold an arbitrary six-dimensional pose.  For the
+    tabletop task we keep the arm-chain pitch constant and compensate base pan
+    with wrist roll.  This leaves three independent joints for gripper xyz.
+    """
 
     def __init__(self, model: mujoco.MjModel, config: ControlConfig):
         self.model = model
@@ -21,6 +26,60 @@ class MujocoIK:
         self.gripper_qadr = model.joint("gripper").qposadr[0]
         self.gripper_range = model.jnt_range[model.joint("gripper").id].copy()
         self.gripper_site = model.site("gripperframe").id
+        self.joint_low = np.deg2rad(np.asarray(config.joint_min_deg, dtype=np.float64))
+        self.joint_high = np.deg2rad(np.asarray(config.joint_max_deg, dtype=np.float64))
+        self.pitch = np.deg2rad(config.preferred_gripper_pitch_deg)
+        self.roll_offset = np.deg2rad(config.preferred_gripper_roll_offset_deg)
+        self.reduced_jacobian = np.array(
+            [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [0.0, -1.0, -1.0],
+                [1.0, 0.0, 0.0],
+            ]
+        )
+        self.last_position_error_m = float("inf")
+
+    def _project(self, reduced: NDArray) -> NDArray:
+        """Project the three independent joints into all five joint limits."""
+        value = np.asarray(reduced, dtype=np.float64).copy()
+        value[0] = np.clip(
+            value[0],
+            max(self.joint_low[0], self.joint_low[4] - self.roll_offset),
+            min(self.joint_high[0], self.joint_high[4] - self.roll_offset),
+        )
+        value[1:] = np.clip(value[1:], self.joint_low[1:3], self.joint_high[1:3])
+
+        sum_low = self.pitch - self.joint_high[3]
+        sum_high = self.pitch - self.joint_low[3]
+        desired_sum = float(np.clip(value[1] + value[2], sum_low, sum_high))
+        value[2] = np.clip(desired_sum - value[1], self.joint_low[2], self.joint_high[2])
+        value[1] = np.clip(desired_sum - value[2], self.joint_low[1], self.joint_high[1])
+        return value
+
+    def _configuration(self, reduced: NDArray) -> NDArray:
+        pan, shoulder, elbow = self._project(reduced)
+        return np.array(
+            [
+                pan,
+                shoulder,
+                elbow,
+                self.pitch - shoulder - elbow,
+                pan + self.roll_offset,
+            ]
+        )
+
+    def _set_configuration(self, q_rad: NDArray, gripper_opening: float) -> None:
+        self.data.qpos[self.qadr] = q_rad
+        low, high = self.gripper_range
+        self.data.qpos[self.gripper_qadr] = low + gripper_opening / 100.0 * (high - low)
+        mujoco.mj_forward(self.model, self.data)
+
+    def _position(self, reduced: NDArray, gripper_opening: float) -> tuple[NDArray, NDArray]:
+        q_rad = self._configuration(reduced)
+        self._set_configuration(q_rad, gripper_opening)
+        return self.data.site_xpos[self.gripper_site].copy(), q_rad
 
     def solve(
         self,
@@ -29,20 +88,48 @@ class MujocoIK:
         delta_position_m: NDArray,
         gripper_target: float,
     ) -> JointAction:
-        self.data.qpos[self.qadr] = np.deg2rad(q_deg)
-        low, high = self.gripper_range
-        self.data.qpos[self.gripper_qadr] = low + gripper_opening / 100.0 * (high - low)
-        mujoco.mj_forward(self.model, self.data)
-
-        jacobian = np.zeros((3, self.model.nv))
-        mujoco.mj_jacSite(self.model, self.data, jacobian, None, self.gripper_site)
-        jacobian = jacobian[:, self.dadr]
-        damping = self.config.ik_damping
-        delta_q_rad = jacobian.T @ np.linalg.solve(
-            jacobian @ jacobian.T + damping**2 * np.eye(3),
-            np.asarray(delta_position_m, dtype=np.float64),
+        q_measured = np.deg2rad(np.asarray(q_deg, dtype=np.float64))
+        self._set_configuration(q_measured, gripper_opening)
+        target = self.data.site_xpos[self.gripper_site] + np.asarray(
+            delta_position_m, dtype=np.float64
         )
-        return JointAction(np.rad2deg(delta_q_rad), gripper_target)
+
+        reduced = self._project(q_measured[:3])
+        position, q_target = self._position(reduced, gripper_opening)
+        best_error = float(np.linalg.norm(target - position))
+        best_q = q_target.copy()
+        damping = self.config.ik_damping
+        step_limit = np.deg2rad(self.config.ik_step_limit_deg)
+
+        for _ in range(self.config.ik_iterations):
+            error = target - position
+            if np.linalg.norm(error) <= self.config.ik_tolerance_m:
+                break
+            jacobian = np.zeros((3, self.model.nv))
+            mujoco.mj_jacSite(self.model, self.data, jacobian, None, self.gripper_site)
+            jacobian = jacobian[:, self.dadr] @ self.reduced_jacobian
+            step = jacobian.T @ np.linalg.solve(
+                jacobian @ jacobian.T + damping**2 * np.eye(3), error
+            )
+            norm = np.linalg.norm(step)
+            if norm > step_limit:
+                step *= step_limit / norm
+
+            accepted = False
+            for scale in (1.0, 0.5, 0.25, 0.125):
+                candidate = self._project(reduced + scale * step)
+                candidate_position, candidate_q = self._position(candidate, gripper_opening)
+                candidate_error = float(np.linalg.norm(target - candidate_position))
+                if candidate_error + 1e-9 < best_error:
+                    reduced, position, q_target = candidate, candidate_position, candidate_q
+                    best_error, best_q = candidate_error, candidate_q.copy()
+                    accepted = True
+                    break
+            if not accepted:
+                break
+
+        self.last_position_error_m = best_error
+        return JointAction(np.rad2deg(best_q - q_measured), gripper_target)
 
 
 class MujocoPathChecker:

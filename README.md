@@ -1,28 +1,33 @@
 # SO-101 Pick and Place
 
-Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. The current baseline
-keeps the SO-101 model while matching the successful Fetch learning contract as closely as
-possible. Deployment constraints are restored only after this baseline learns reliably.
+Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. Fetch is retained as
+the algorithm check; SO-101 training now uses the same controller and observable quantities that
+can run on the real arm.
 
 ## Control path
 
 ```text
-training:   RGB cube estimate + robot state + goal
-            -> GC-SAC -> bounded Cartesian delta + gripper target
-            -> position IK -> joint-range clip -> MuJoCo
-
-deployment: the same path
-            -> measured rate limits -> FK emergency check -> SO-101
+camera/encoders + calibrated FK + goal
+-> SAC -> normalized xyz delta + absolute gripper opening
+-> iterative posture-constrained IK
+-> joint velocity/acceleration limits
+-> FK table/workspace check
+-> MuJoCo or SO-101
 ```
 
-The parity environment uses oracle MuJoCo state, the Fetch 25-D observation layout, a 3-D goal,
-a normalized 4-D Cartesian-delta plus gripper action, a 50-step horizon, sparse `-1/0` reward with
-a 5 cm radius, running normalization, and sample-time future HER with `k=4`. It has no vision,
-history, curriculum, demonstrations, rate limiter, or FK shield. SO-101 workspace bounds are the
-only task-distribution difference required by the robot geometry.
+`SO101GoalEnv` runs at 25 Hz for 125 steps. Its normalized xyz action is limited to the configured
+physical speed (8 mm per step with the provisional 0.20 m/s limit), and its provisional model has
+one command-cycle of arm latency and two cycles of gripper latency. The 25-D observation contains
+gripper xyz, cube xyz, their relative position and finite-difference velocity, measured joints and
+joint velocities, measured gripper opening, and cube detection state. It deliberately excludes
+oracle-only object rotation and angular velocity.
 
-The deployment environment remains available separately with RGB estimation, 30 Hz control,
-history, measured limits, and FK safety checks.
+The IK keeps a reachable arm-chain pitch and compensates base pan with wrist roll. Joint limits
+are enforced inside IK; commanded speed/acceleration and the FK safety check are then shared by
+simulation and deployment. Replace the provisional motion and latency values with hardware
+measurements before physical rollout.
+
+`SO101FetchParityEnv` remains as the earlier 50-step Fetch-shaped diagnostic baseline.
 
 ## Repository
 
@@ -59,7 +64,16 @@ On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
 
 ## Training
 
-SO-101 under the Fetch learning contract:
+Deployment-compatible SO-101 training:
+
+```bash
+MUJOCO_GL=egl python scripts/train_so101_sac.py \
+  --run-dir runs/so101-controller-seed0 \
+  --steps 1000000 \
+  --seed 0
+```
+
+Earlier SO-101 Fetch-shaped diagnostic:
 
 ```bash
 MUJOCO_GL=egl python scripts/train_so101_parity_sac.py \
@@ -68,7 +82,7 @@ MUJOCO_GL=egl python scripts/train_so101_parity_sac.py \
   --seed 0
 ```
 
-Deployment-oriented SO-101 environment:
+Legacy history/curriculum experiment:
 
 ```bash
 MUJOCO_GL=egl python scripts/train_gc_sac.py \
@@ -86,8 +100,9 @@ MUJOCO_GL=egl python scripts/train_fetch_sac.py \
   --seed 0
 ```
 
-Both parity runs use the same 25-D observation, 3-D goal, 4-D action, 50-step horizon, sparse
-5 cm success reward, normalization, SAC updates, and sample-time future HER with `k=4`.
+Fetch and the new SO-101 run share the same SAC implementation, running normalization, sparse
+goal reward, and sample-time future HER with `k=4`. Their controller and horizon intentionally
+differ because SO-101 training uses actions the physical arm can execute.
 
 Evaluate an exported SO-101 policy with the fixed 20-task suite:
 

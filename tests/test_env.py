@@ -21,7 +21,8 @@ def test_environment_reset_and_step_are_vision_based() -> None:
     assert reward == -1
     assert not terminated
     assert not truncated
-    assert "safety_intervened" not in info
+    assert not info["safety_intervened"]
+    assert info["safety_scale"] == 1.0
     np.testing.assert_allclose(info["joint_target_deg"], info["measured_joint_deg"])
     env.close()
 

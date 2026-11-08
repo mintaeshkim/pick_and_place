@@ -6,6 +6,7 @@ import pytest
 from so101 import PickAndPlaceEnv
 from so101.config import ResetConfig
 from so101.curriculum import CurriculumManager, CurriculumPhase
+from so101.env import HOME
 
 
 def test_training_resets_cover_grasped_ready_pregrasp_and_full() -> None:
@@ -27,7 +28,7 @@ def test_training_resets_cover_grasped_ready_pregrasp_and_full() -> None:
 
     _, full = env.reset(seed=2, options={"stage": "full"})
     assert full["reset_stage"] == "full"
-    np.testing.assert_allclose(env.world.joint_state(), [0, -60, 60, 35, 0, 30], atol=0.2)
+    np.testing.assert_allclose(env.world.joint_state(), HOME, atol=0.2)
     env.close()
 
 

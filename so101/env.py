@@ -18,12 +18,12 @@ from so101.contracts import (
     JointAction,
     Observation,
 )
-from so101.control import JointTarget, direct_joint_target
-from so101.kinematics import MujocoIK
+from so101.control import JointCommand, JointTarget
+from so101.controller import CartesianController
 from so101.vision import CameraCalibration, ColorCubeEstimator
 
 ASSETS = Path(__file__).parent / "assets"
-HOME = np.array([0.0, -60.0, 60.0, 35.0, 0.0, 30.0], dtype=np.float64)
+HOME = np.array([0.0, -43.0, 38.0, 55.0, 0.0, 30.0], dtype=np.float64)
 ALL_JOINTS = (*ARM_JOINTS, "gripper")
 RESET_STAGES = ("grasped", "grasp_ready", "pregrasp", "full")
 ResetStage = Literal["grasped", "grasp_ready", "pregrasp", "full"]
@@ -126,7 +126,7 @@ class _World:
     def joint_velocity(self) -> NDArray:
         return np.rad2deg(self.data.qvel[self.dadr]).astype(np.float32)
 
-    def apply(self, command: JointTarget) -> None:
+    def apply(self, command: JointTarget | JointCommand) -> None:
         target = np.append(command.joint_target_deg, command.gripper_target)
         desired = self.to_mujoco(target)
         delayed = np.empty(6)
@@ -220,12 +220,13 @@ class PickAndPlaceEnv(gym.Env):
             render_enabled=observation_source == "vision" or include_pixels,
         )
         self.estimator = ColorCubeEstimator(vision)
-        self.ik = MujocoIK(self.world.model, control)
+        self.controller = CartesianController(self.world.model, control)
         self.goal_xyz = np.zeros(3)
         self.reset_stage: ResetStage = "full"
         self.steps = 0
         self.max_cube_height_m = 0.0
-        self.last_command: JointTarget | None = None
+        self.last_command: JointCommand | None = None
+        self.last_ik_position_error_m = 0.0
         self.last_requested_action: CartesianAction | None = None
         self.last_ik_action: JointAction | None = None
 
@@ -410,6 +411,11 @@ class PickAndPlaceEnv(gym.Env):
                     "ik_joint_action": self.last_ik_action.as_vector(),
                     "measured_joint_deg": self.last_measured_joint_deg,
                     "joint_target_deg": self.last_command.joint_target_deg,
+                    "ik_position_error_m": self.last_ik_position_error_m,
+                    "safety_intervened": self.last_command.limited,
+                    "joint_limited": self.last_command.joint_limited,
+                    "fk_limited": self.last_command.fk_limited,
+                    "safety_scale": self.last_command.safety_scale,
                     "executed_cartesian_delta_m": (
                         self.world.gripper_position - self.last_gripper_position_m
                     ).astype(np.float32),
@@ -425,6 +431,7 @@ class PickAndPlaceEnv(gym.Env):
             options or {}
         )
         self.world.reset(cube, self.goal_xyz, joints, settle_steps)
+        self.controller.reset()
         self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
         self.last_command = None
@@ -440,15 +447,10 @@ class PickAndPlaceEnv(gym.Env):
         self.last_measured_joint_deg = measured[:5].copy()
         self.last_gripper_position_m = self.world.gripper_position
         self.last_requested_action = parsed
-        self.last_ik_action = self.ik.solve(
-            measured[:5],
-            float(measured[5]),
-            parsed.delta_position_m,
-            parsed.gripper_target,
-        )
-        self.last_command = direct_joint_target(
-            measured[:5], self.last_ik_action, self.control_config
-        )
+        result = self.controller.command(measured, parsed)
+        self.last_ik_action = result.ik_action
+        self.last_command = result.command
+        self.last_ik_position_error_m = result.ik_position_error_m
         self.world.apply(self.last_command)
         self.steps += 1
 

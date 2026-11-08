@@ -87,6 +87,19 @@ class Observation:
             dtype=np.float32,
         )
 
+    @classmethod
+    def from_vector(cls, value: NDArray, timestamp_s: float = 0.0) -> "Observation":
+        value = _vector(value, cls.SIZE, "observation")
+        return cls(
+            CubeEstimate(value[:3], bool(value[3]), float(value[4])),
+            value[cls.JOINT_POSITION],
+            value[cls.JOINT_VELOCITY],
+            float(value[cls.GRIPPER_OPENING]),
+            value[cls.GRIPPER_POSITION],
+            value[-cls.GOAL_SIZE :],
+            timestamp_s,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class CartesianAction:

@@ -36,6 +36,11 @@ class ControlConfig:
     fps: int = 30
     max_cartesian_velocity_m_s: tuple[float, float, float] = (0.20, 0.20, 0.20)
     ik_damping: float = 0.01
+    ik_iterations: int = 24
+    ik_tolerance_m: float = 0.001
+    ik_step_limit_deg: float = 12.0
+    preferred_gripper_pitch_deg: float = 50.0
+    preferred_gripper_roll_offset_deg: float = 0.0
     joint_min_deg: tuple[float, ...] = (-110.0, -100.0, -96.8, -95.0, -157.0)
     joint_max_deg: tuple[float, ...] = (110.0, 100.0, 96.8, 95.0, 163.0)
     max_velocity_deg_s: tuple[float, ...] = (60.0, 60.0, 60.0, 60.0, 90.0)

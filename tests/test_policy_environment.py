@@ -63,22 +63,27 @@ def test_policy_codec_and_normalized_wrapper_round_trip() -> None:
     env.close()
 
 
-def test_cartesian_action_is_converted_directly_to_a_joint_target() -> None:
+def test_cartesian_action_uses_deployment_joint_limits() -> None:
     env = NormalizedEnv(PickAndPlaceEnv(observation_source="oracle", include_pixels=False))
     env.reset(seed=0)
+    initial_height = env.unwrapped.world.gripper_position[2]
     _, _, _, _, info = env.step(np.array([0, 0, 1, 0], np.float32))
 
     assert info["requested_action"].shape == (4,)
     assert info["ik_joint_action"].shape == (6,)
     assert info["joint_target_deg"].shape == (5,)
-    assert "joint_limit_intervened" not in info
-    expected = np.clip(
-        info["measured_joint_deg"] + info["ik_joint_action"][:5],
-        env.unwrapped.control_config.joint_min_deg,
-        env.unwrapped.control_config.joint_max_deg,
+    assert info["joint_limited"]
+    maximum_first_step = (
+        np.asarray(env.unwrapped.control_config.max_acceleration_deg_s2)
+        / env.unwrapped.control_config.fps**2
     )
-    np.testing.assert_allclose(info["joint_target_deg"], expected)
-    assert info["executed_cartesian_delta_m"][2] > 0
+    assert np.all(
+        np.abs(info["joint_target_deg"] - info["measured_joint_deg"]) <= maximum_first_step + 1e-6
+    )
+    assert info["ik_position_error_m"] < 0.001
+    for _ in range(9):
+        env.step(np.array([0, 0, 1, 0], np.float32))
+    assert env.unwrapped.world.gripper_position[2] > initial_height
     env.close()
 
 
@@ -91,9 +96,9 @@ def test_scripted_cartesian_grasp_and_lift() -> None:
         delta_z = 0.0 if step < 30 else 0.003
         _, _, _, _, info = env.step(np.array([0, 0, delta_z, 16], np.float32))
 
-    assert info["cube_position_true_m"][2] > initial_height + 0.10
+    assert info["cube_position_true_m"][2] > initial_height + 0.08
     assert info["cube_gripper_contact"]
-    assert "fk_safety_intervened" not in info
+    assert not info["fk_limited"]
     env.close()
 
 
