@@ -26,15 +26,17 @@ three recent 19-D observation cores, two previous actions, and the current 3-D g
 ## Repository
 
 ```text
-pick_and_place/     environment, SAC/HER, vision, IK, and hardware interfaces
-scripts/            training, evaluation, calibration, and measurement entry points
-configs/            fixed evaluation tasks and camera validation points
-tests/              unit and end-to-end smoke tests
-runs/               ignored local outputs and checkpoints
+pick_and_place/
+├── sac.py           shared SAC learner
+├── fetch/           official Fetch environment, HER replay, and training
+└── so101/           SO-101 environment, HER replay, vision, control, and deployment
+scripts/             executable training, evaluation, and calibration entry points
+configs/             fixed SO-101 evaluation tasks and camera validation points
+tests/               unit and end-to-end smoke tests
 ```
 
-The main learning flow is `env.py -> training.py -> replay.py/sac.py`. `fetch.py` and
-`fetch_training.py` provide an unmodified `FetchPickAndPlace-v4` control baseline.
+`fetch/` and `so101/` do not import each other. Both use only the generic learner in `sac.py`;
+their environments, replay buffers, training loops, and policy contracts remain separate.
 
 ## Setup
 

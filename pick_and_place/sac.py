@@ -1,19 +1,13 @@
 """Small goal-conditioned Soft Actor-Critic implementation."""
 
 import copy
-from dataclasses import asdict, dataclass
-from pathlib import Path
+from dataclasses import dataclass
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
 from torch import nn
 from torch.distributions import Independent, Normal, TanhTransform, TransformedDistribution
-
-from pick_and_place.config import ControlConfig, TaskConfig
-from pick_and_place.contracts import CartesianAction, Observation
-from pick_and_place.history import HistoryEncoder
-from pick_and_place.normalization import PolicyCodec
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,8 +69,8 @@ class TwinCritic(nn.Module):
 class SACAgent:
     def __init__(
         self,
-        state_dim: int = Observation.SIZE,
-        action_dim: int = CartesianAction.SIZE,
+        state_dim: int,
+        action_dim: int,
         config: SACConfig | None = None,
         device: str | torch.device = "cpu",
     ):
@@ -178,68 +172,3 @@ class SACAgent:
         self.critic_optimizer.load_state_dict(payload["critic_optimizer"])
         self.alpha_optimizer.load_state_dict(payload["alpha_optimizer"])
         self.log_alpha.data.copy_(payload["log_alpha"])
-
-    def export_policy(self, path: str | Path, codec: PolicyCodec, history_length: int = 3) -> None:
-        if HistoryEncoder(history_length).size != self.state_dim:
-            raise ValueError("history length does not match the actor state dimension")
-        payload = {
-            "schema_version": 4,
-            "state_dim": self.state_dim,
-            "action_dim": self.action_dim,
-            "history_length": history_length,
-            "sac_config": asdict(self.config),
-            "task_config": asdict(codec.task),
-            "control_config": asdict(codec.control),
-            "actor": self.actor.state_dict(),
-        }
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(payload, path)
-
-
-class SACPolicy:
-    """CPU-friendly deterministic policy artifact for later deployment."""
-
-    def __init__(self, actor: Actor, codec: PolicyCodec, history_length: int, device: torch.device):
-        self.actor, self.codec, self.device = actor.eval(), codec, device
-        self.history = HistoryEncoder(history_length)
-        self.previous_action: NDArray | None = None
-
-    @classmethod
-    def load(cls, path: str | Path, device: str | torch.device = "cpu") -> "SACPolicy":
-        device = torch.device(device)
-        payload = torch.load(path, map_location=device, weights_only=False)
-        if payload.get("schema_version") != 4:
-            raise ValueError("policy predates the direct simulator-control contract")
-        config = SACConfig(**payload["sac_config"])
-        actor = Actor(payload["state_dim"], payload["action_dim"], config).to(device)
-        actor.load_state_dict(payload["actor"])
-        codec = PolicyCodec(
-            TaskConfig(**payload["task_config"]), ControlConfig(**payload["control_config"])
-        )
-        if HistoryEncoder(payload["history_length"]).size != payload["state_dim"]:
-            raise ValueError("policy artifact has an inconsistent history dimension")
-        return cls(actor, codec, payload["history_length"], device)
-
-    def normalized_action(self, normalized_state: NDArray) -> NDArray:
-        state = torch.as_tensor(
-            normalized_state, dtype=torch.float32, device=self.device
-        ).unsqueeze(0)
-        with torch.no_grad():
-            return self.actor.deterministic(state)[0].cpu().numpy()
-
-    def action(self, raw_state: NDArray) -> CartesianAction:
-        normalized_state = self.codec.normalize_observation(raw_state)
-        policy_state = (
-            self.history.reset(normalized_state)
-            if self.previous_action is None
-            else self.history.append(normalized_state, self.previous_action)
-        )
-        self.previous_action = self.normalized_action(policy_state)
-        return self.codec.decode_action(self.previous_action)
-
-    def __call__(self, observation: dict[str, NDArray]) -> NDArray:
-        return self.action(observation["state"]).as_vector()
-
-    def reset(self) -> None:
-        self.previous_action = None

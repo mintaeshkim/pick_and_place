@@ -20,7 +20,7 @@ from pick_and_place.fetch import (
     FETCH_SUCCESS_RADIUS_M,
     FetchNormalizer,
 )
-from pick_and_place.replay import FutureGoalReplayBuffer, GoalEpisode
+from pick_and_place.fetch.replay import FutureGoalReplayBuffer, GoalEpisode
 from pick_and_place.sac import SACAgent
 
 

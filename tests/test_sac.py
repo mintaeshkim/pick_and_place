@@ -4,14 +4,15 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from pick_and_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
-from pick_and_place.config import TaskConfig
-from pick_and_place.curriculum import CurriculumManager
-from pick_and_place.evaluation import load_evaluation_tasks
-from pick_and_place.history import HistoryEncoder
-from pick_and_place.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
-from pick_and_place.sac import SACAgent, SACConfig, SACPolicy
-from pick_and_place.training import TrainingConfig, train
+from pick_and_place.sac import SACAgent, SACConfig
+from pick_and_place.so101 import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
+from pick_and_place.so101.config import TaskConfig
+from pick_and_place.so101.curriculum import CurriculumManager
+from pick_and_place.so101.evaluation import load_evaluation_tasks
+from pick_and_place.so101.history import HistoryEncoder
+from pick_and_place.so101.policy import SACPolicy, export_policy
+from pick_and_place.so101.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
+from pick_and_place.so101.training import TrainingConfig, train
 
 ROOT = Path(__file__).parents[1]
 
@@ -85,7 +86,7 @@ def test_future_her_relabels_goal_and_reward() -> None:
 def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:
     torch.manual_seed(0)
     config = SACConfig(hidden_dims=(32, 32))
-    agent = SACAgent(state_dim=68, config=config)
+    agent = SACAgent(state_dim=68, action_dim=4, config=config)
     replay = ReplayBuffer(68, 4, 64, seed=0)
     rng = np.random.default_rng(0)
     for _ in range(32):
@@ -103,7 +104,7 @@ def test_sac_update_and_policy_artifact(tmp_path: Path) -> None:
     assert all(np.isfinite(value) for value in metrics.values())
     assert any(not torch.equal(old, new) for old, new in zip(before, agent.actor.parameters()))
     artifact = tmp_path / "policy.pt"
-    agent.export_policy(artifact, PolicyCodec(), history_length=3)
+    export_policy(agent, artifact, PolicyCodec(), history_length=3)
     policy = SACPolicy.load(artifact)
     env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
     observation, _ = env.reset(seed=0)
@@ -133,6 +134,7 @@ def test_short_online_training_and_resume(tmp_path: Path) -> None:
     tasks = load_evaluation_tasks(ROOT / "configs/evaluation_tasks.json")[:1]
     agent = SACAgent(
         state_dim=env.observation_space["state"].shape[0],
+        action_dim=env.action_space.shape[0],
         config=SACConfig(hidden_dims=(16, 16)),
     )
     config = TrainingConfig(
@@ -158,6 +160,7 @@ def test_short_online_training_and_resume(tmp_path: Path) -> None:
 
     resumed_agent = SACAgent(
         state_dim=env.observation_space["state"].shape[0],
+        action_dim=env.action_space.shape[0],
         config=SACConfig(hidden_dims=(16, 16)),
     )
     resumed_curriculum = CurriculumManager()

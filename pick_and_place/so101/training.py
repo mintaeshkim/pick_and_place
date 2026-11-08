@@ -11,11 +11,12 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from pick_and_place.curriculum import CurriculumManager
-from pick_and_place.evaluation import EvaluationTask, evaluate_policy
-from pick_and_place.normalization import PolicyCodec
-from pick_and_place.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
 from pick_and_place.sac import SACAgent
+from pick_and_place.so101.curriculum import CurriculumManager
+from pick_and_place.so101.evaluation import EvaluationTask, evaluate_policy
+from pick_and_place.so101.normalization import PolicyCodec
+from pick_and_place.so101.policy import export_policy
+from pick_and_place.so101.replay import EpisodeTransition, ReplayBuffer, add_episode_with_hindsight
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,7 +318,7 @@ def train(
         if step >= next_checkpoint or step >= config.total_steps:
             last_checkpoint = run_dir / f"checkpoint_{step:09d}.pt"
             save_checkpoint(last_checkpoint, agent, replay, step, episode, rng, curriculum)
-            agent.export_policy(run_dir / f"policy_{step:09d}.pt", codec, history_length)
+            export_policy(agent, run_dir / f"policy_{step:09d}.pt", codec, history_length)
             next_checkpoint += config.checkpoint_interval
 
     if last_checkpoint is None:

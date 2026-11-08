@@ -3,9 +3,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from pick_and_place import PickAndPlaceEnv
-from pick_and_place.config import ResetConfig
-from pick_and_place.curriculum import CurriculumManager, CurriculumPhase
+from pick_and_place.so101 import PickAndPlaceEnv
+from pick_and_place.so101.config import ResetConfig
+from pick_and_place.so101.curriculum import CurriculumManager, CurriculumPhase
 
 
 def test_training_resets_cover_grasped_ready_pregrasp_and_full() -> None:

@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pick_and_place.vision import CameraCalibration
+from pick_and_place.so101.vision import CameraCalibration
 
 
 @dataclass(frozen=True, slots=True)

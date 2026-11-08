@@ -7,12 +7,16 @@ from pathlib import Path
 
 import numpy as np
 
-from pick_and_place.config import ControlConfig
-from pick_and_place.contracts import ARM_JOINTS
-from pick_and_place.env import ALL_JOINTS, build_model
-from pick_and_place.hardware import LeRobotSO101
-from pick_and_place.kinematics import MujocoPathChecker
-from pick_and_place.measurements import HardwareProfile, ResponseMetrics, analyze_step_response
+from pick_and_place.so101.config import ControlConfig
+from pick_and_place.so101.contracts import ARM_JOINTS
+from pick_and_place.so101.env import ALL_JOINTS, build_model
+from pick_and_place.so101.hardware import LeRobotSO101
+from pick_and_place.so101.kinematics import MujocoPathChecker
+from pick_and_place.so101.measurements import (
+    HardwareProfile,
+    ResponseMetrics,
+    analyze_step_response,
+)
 
 
 def collect_response(robot: LeRobotSO101, target: np.ndarray, duration_s: float, sample_hz: int):

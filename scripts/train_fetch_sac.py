@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 
 from pick_and_place.fetch import FETCH_ACTION_DIM, FETCH_STATE_DIM, make_fetch_env
-from pick_and_place.fetch_training import FetchTrainingConfig, train_fetch
+from pick_and_place.fetch.training import FetchTrainingConfig, train_fetch
 from pick_and_place.sac import SACAgent, SACConfig
 
 

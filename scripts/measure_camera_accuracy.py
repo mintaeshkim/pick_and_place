@@ -9,9 +9,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pick_and_place.camera import OpenCVCamera, parse_camera
-from pick_and_place.measurements import pose_error_summary
-from pick_and_place.vision import CameraCalibration, ColorCubeEstimator
+from pick_and_place.so101.camera import OpenCVCamera, parse_camera
+from pick_and_place.so101.measurements import pose_error_summary
+from pick_and_place.so101.vision import CameraCalibration, ColorCubeEstimator
 
 
 def load_points(path: Path) -> list[dict[str, str]]:

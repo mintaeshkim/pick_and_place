@@ -3,8 +3,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pick_and_place.contracts import ARM_JOINTS
-from pick_and_place.measurements import (
+from pick_and_place.so101.contracts import ARM_JOINTS
+from pick_and_place.so101.measurements import (
     HardwareProfile,
     ResponseMetrics,
     analyze_step_response,

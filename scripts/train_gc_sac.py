@@ -7,12 +7,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from pick_and_place import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
-from pick_and_place.config import TaskConfig
-from pick_and_place.curriculum import CurriculumManager
-from pick_and_place.evaluation import load_evaluation_tasks
 from pick_and_place.sac import SACAgent, SACConfig
-from pick_and_place.training import TrainingConfig, train
+from pick_and_place.so101 import HistoryEnv, NormalizedEnv, PickAndPlaceEnv, PolicyCodec
+from pick_and_place.so101.config import TaskConfig
+from pick_and_place.so101.curriculum import CurriculumManager
+from pick_and_place.so101.evaluation import load_evaluation_tasks
+from pick_and_place.so101.training import TrainingConfig, train
 
 
 def automatic_device() -> str:
@@ -103,6 +103,7 @@ def main() -> None:
     codec = PolicyCodec(task, training_env.unwrapped.control_config)
     agent = SACAgent(
         state_dim=training_env.observation_space["state"].shape[0],
+        action_dim=training_env.action_space.shape[0],
         config=SACConfig(hidden_dims=tuple(args.hidden_dims)),
         device=args.device,
     )

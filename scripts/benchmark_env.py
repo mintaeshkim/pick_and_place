@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from pick_and_place import NormalizedEnv, PickAndPlaceEnv
+from pick_and_place.so101 import NormalizedEnv, PickAndPlaceEnv
 
 
 def main() -> None:
