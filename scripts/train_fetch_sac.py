@@ -7,8 +7,8 @@ from pathlib import Path
 import torch
 
 from agent.sac import SACAgent, SACConfig
-from fetch import FETCH_ACTION_DIM, FETCH_STATE_DIM, make_fetch_env
-from fetch.training import FetchTrainingConfig, train_fetch
+from agent.training import GoalTrainingConfig, train_goal_agent
+from fetch import FETCH_SPEC, make_fetch_env
 
 
 def main() -> None:
@@ -46,12 +46,12 @@ def main() -> None:
 
     env, evaluation_env = make_fetch_env(), make_fetch_env()
     agent = SACAgent(
-        FETCH_STATE_DIM,
-        FETCH_ACTION_DIM,
+        FETCH_SPEC.state_dim,
+        FETCH_SPEC.action_dim,
         SACConfig(hidden_dims=tuple(args.hidden_dims)),
         args.device,
     )
-    config = FetchTrainingConfig(
+    config = GoalTrainingConfig(
         total_steps=args.steps,
         replay_capacity=args.replay_capacity,
         future_k=args.future_k,
@@ -65,7 +65,9 @@ def main() -> None:
         seed=args.seed,
     )
     try:
-        checkpoint = train_fetch(env, evaluation_env, agent, args.run_dir, config, args.resume)
+        checkpoint = train_goal_agent(
+            env, evaluation_env, agent, FETCH_SPEC, args.run_dir, config, args.resume
+        )
         print(f"Saved {checkpoint}")
     finally:
         env.close()

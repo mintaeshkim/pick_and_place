@@ -1,4 +1,4 @@
-"""Fetch fixed-horizon replay with future-goal HER at sample time."""
+"""Fixed-horizon episode replay with future-goal HER at sample time."""
 
 from dataclasses import dataclass
 from typing import Any

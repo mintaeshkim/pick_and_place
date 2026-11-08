@@ -1,7 +1,8 @@
 # SO-101 Pick and Place
 
-Online goal-conditioned SAC with future-goal HER for vision-based SO-101 manipulation.
-The current task moves one 3 cm cube from a random table position to a random 3-D goal.
+Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. The current baseline
+keeps the SO-101 model while matching the successful Fetch learning contract as closely as
+possible. Deployment constraints are restored only after this baseline learns reliably.
 
 ## Control path
 
@@ -14,28 +15,28 @@ deployment: the same path
             -> measured rate limits -> FK emergency check -> SO-101
 ```
 
-MuJoCo truth is used only for sparse reward, HER, evaluation, and diagnostics. The policy receives
-the RGB-estimated cube position. Training has no rate limiter or FK shield; those checks remain
-independent deployment safeguards.
+The parity environment uses oracle MuJoCo state, the Fetch 25-D observation layout, a 3-D goal,
+a normalized 4-D Cartesian-delta plus gripper action, a 50-step horizon, sparse `-1/0` reward with
+a 5 cm radius, running normalization, and sample-time future HER with `k=4`. It has no vision,
+history, curriculum, demonstrations, rate limiter, or FK shield. SO-101 workspace bounds are the
+only task-distribution difference required by the robot geometry.
 
-The control rate is 30 Hz. A normalized 4-D action maps to at most 6.7 mm of gripper translation
-per axis plus an absolute gripper target from 0 (closed) to 100 (open). The 68-D policy state holds
-three recent 19-D observation cores, two previous actions, and the current 3-D goal. Reward is
-`-1/0` for a 3 cm goal radius over a fixed 10-second episode.
+The deployment environment remains available separately with RGB estimation, 30 Hz control,
+history, measured limits, and FK safety checks.
 
 ## Repository
 
 ```text
-agent/              shared learning agents; currently SAC
-fetch/              official Fetch environment, HER replay, and training
-so101/              SO-101 environment, HER replay, vision, control, and deployment
+agent/              SAC, goal normalization, replay, and shared training
+fetch/              official Fetch environment adapter
+so101/              Fetch-parity and deployment-oriented SO-101 environments
 scripts/             executable training, evaluation, and calibration entry points
 configs/             fixed SO-101 evaluation tasks and camera validation points
 tests/               unit and end-to-end smoke tests
 ```
 
-`fetch/` and `so101/` do not import each other. Both use only the generic learner in `agent/`;
-their environments, replay buffers, training loops, and policy contracts remain separate.
+`fetch/` and `so101/` do not import each other. Their parity runs use the same code in `agent/`,
+so the robot model and reachable reset bounds are the meaningful experimental differences.
 
 ## Setup
 
@@ -58,7 +59,16 @@ On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
 
 ## Training
 
-SO-101 GC-SAC + HER:
+SO-101 under the Fetch learning contract:
+
+```bash
+MUJOCO_GL=egl python scripts/train_so101_parity_sac.py \
+  --run-dir runs/so101-parity-seed0 \
+  --steps 1000000 \
+  --seed 0
+```
+
+Deployment-oriented SO-101 environment:
 
 ```bash
 MUJOCO_GL=egl python scripts/train_gc_sac.py \
@@ -76,8 +86,8 @@ MUJOCO_GL=egl python scripts/train_fetch_sac.py \
   --seed 0
 ```
 
-The Fetch run uses the official 25-D observation, 3-D goal, 4-D action, 50-step horizon, sparse
-5 cm success reward, sample-time future HER with `k=4`, and no curriculum or demonstrations.
+Both parity runs use the same 25-D observation, 3-D goal, 4-D action, 50-step horizon, sparse
+5 cm success reward, normalization, SAC updates, and sample-time future HER with `k=4`.
 
 Evaluate an exported SO-101 policy with the fixed 20-task suite:
 

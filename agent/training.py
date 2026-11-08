@@ -1,4 +1,4 @@
-"""Official FetchPickAndPlace-v4 baseline using the project's SAC implementation."""
+"""Shared online SAC training for fixed-horizon goal environments."""
 
 import csv
 import json
@@ -11,21 +11,13 @@ import gymnasium as gym
 import numpy as np
 import torch
 
+from agent.goal import GoalNormalizer, GoalSpec
+from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.sac import SACAgent
-from fetch import (
-    FETCH_ACTION_DIM,
-    FETCH_GOAL_DIM,
-    FETCH_HORIZON,
-    FETCH_OBSERVATION_DIM,
-    FETCH_STATE_DIM,
-    FETCH_SUCCESS_RADIUS_M,
-    FetchNormalizer,
-)
-from fetch.replay import FutureGoalReplayBuffer, GoalEpisode
 
 
 @dataclass(frozen=True, slots=True)
-class FetchTrainingConfig:
+class GoalTrainingConfig:
     total_steps: int = 1_000_000
     replay_capacity: int = 1_000_000
     future_k: int = 4
@@ -52,10 +44,10 @@ class _CSVLogger:
             writer.writerow({field: row.get(field, "") for field in self.fields})
 
 
-def evaluate_fetch(
+def evaluate_goal_env(
     env: gym.Env,
     agent: SACAgent,
-    normalizer: FetchNormalizer,
+    normalizer: GoalNormalizer,
     episodes: int,
     seed: int,
 ) -> dict[str, float]:
@@ -85,8 +77,8 @@ def _save_checkpoint(
     path: Path,
     agent: SACAgent,
     replay: FutureGoalReplayBuffer,
-    normalizer: FetchNormalizer,
-    config: FetchTrainingConfig,
+    normalizer: GoalNormalizer,
+    config: GoalTrainingConfig,
     step: int,
     episode: int,
     rng: np.random.Generator,
@@ -112,12 +104,12 @@ def _load_checkpoint(
     path: str | Path,
     agent: SACAgent,
     replay: FutureGoalReplayBuffer,
-    normalizer: FetchNormalizer,
+    normalizer: GoalNormalizer,
     rng: np.random.Generator,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
     if payload.get("schema_version") != 1:
-        raise ValueError("unsupported Fetch checkpoint schema")
+        raise ValueError("unsupported goal-training checkpoint schema")
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     normalizer.load_state_dict(payload["normalizer"])
@@ -128,19 +120,16 @@ def _load_checkpoint(
     return int(payload["step"]), int(payload["episode"])
 
 
-def _episode_arrays(observation: dict[str, Any]) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    return [np.asarray(observation["observation"])], [np.asarray(observation["achieved_goal"])]
-
-
-def train_fetch(
+def train_goal_agent(
     env: gym.Env,
     evaluation_env: gym.Env,
     agent: SACAgent,
+    spec: GoalSpec,
     run_dir: str | Path,
-    config: FetchTrainingConfig | None = None,
+    config: GoalTrainingConfig | None = None,
     resume: str | Path | None = None,
 ) -> Path:
-    config = config or FetchTrainingConfig()
+    config = config or GoalTrainingConfig()
     counts = (
         config.total_steps,
         config.replay_capacity,
@@ -149,25 +138,25 @@ def train_fetch(
         config.evaluation_episodes,
     )
     if min(counts) < 1 or min(config.random_steps, config.update_after, config.future_k) < 0:
-        raise ValueError("Fetch training counts are invalid")
-    if config.total_steps % FETCH_HORIZON:
-        raise ValueError(f"total_steps must be divisible by the {FETCH_HORIZON}-step horizon")
-    if agent.state_dim != FETCH_STATE_DIM or agent.action_dim != FETCH_ACTION_DIM:
-        raise ValueError("agent dimensions do not match FetchPickAndPlace-v4")
+        raise ValueError("goal-training counts are invalid")
+    if config.total_steps % spec.horizon:
+        raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
+    if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
+        raise ValueError("agent dimensions do not match the goal environment")
 
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     replay = FutureGoalReplayBuffer(
-        FETCH_OBSERVATION_DIM,
-        FETCH_GOAL_DIM,
-        FETCH_ACTION_DIM,
-        FETCH_HORIZON,
+        spec.observation_dim,
+        spec.goal_dim,
+        spec.action_dim,
+        spec.horizon,
         config.replay_capacity,
         config.future_k,
-        FETCH_SUCCESS_RADIUS_M,
+        spec.success_radius,
         config.seed,
     )
-    normalizer = FetchNormalizer()
+    normalizer = GoalNormalizer(spec)
     rng = np.random.default_rng(config.seed)
     torch.manual_seed(config.seed)
     if torch.cuda.is_available():
@@ -202,17 +191,18 @@ def train_fetch(
 
     while step < config.total_steps:
         observation, _ = env.reset(seed=config.seed + episode_index)
-        observations, achieved_goals = _episode_arrays(observation)
+        observations = [np.asarray(observation["observation"])]
+        achieved_goals = [np.asarray(observation["achieved_goal"])]
         desired_goal = np.asarray(observation["desired_goal"], dtype=np.float32)
         actions, terminated_flags = [], []
         episode_return = 0.0
         started = time.perf_counter()
         info: dict[str, Any] = {}
 
-        for _ in range(FETCH_HORIZON):
+        for _ in range(spec.horizon):
             state = normalizer.state(observation)
             action = (
-                rng.uniform(-1.0, 1.0, FETCH_ACTION_DIM).astype(np.float32)
+                rng.uniform(-1.0, 1.0, spec.action_dim).astype(np.float32)
                 if step < config.random_steps
                 else agent.act(state)
             )
@@ -226,8 +216,8 @@ def train_fetch(
             if terminated or truncated:
                 break
 
-        if len(actions) != FETCH_HORIZON:
-            raise RuntimeError("official Fetch episode ended before its 50-step time limit")
+        if len(actions) != spec.horizon:
+            raise RuntimeError(f"episode ended before its {spec.horizon}-step time limit")
         replay.add_episode(
             GoalEpisode(
                 np.asarray(observations, dtype=np.float32),
@@ -241,7 +231,7 @@ def train_fetch(
 
         metrics = []
         if replay.size >= max(config.update_after, config.batch_size):
-            for _ in range(FETCH_HORIZON * config.updates_per_step):
+            for _ in range(spec.horizon * config.updates_per_step):
                 batch = replay.sample(config.batch_size, agent.device)
                 metrics.append(agent.update(normalizer.normalize_batch(batch)))
         averaged = (
@@ -260,7 +250,7 @@ def train_fetch(
                 "final_distance_m": float(
                     np.linalg.norm(observation["achieved_goal"] - desired_goal)
                 ),
-                "steps_per_second": FETCH_HORIZON / elapsed,
+                "steps_per_second": spec.horizon / elapsed,
                 **averaged,
             }
         )
@@ -270,7 +260,7 @@ def train_fetch(
             evaluations.write(
                 {
                     "step": step,
-                    **evaluate_fetch(
+                    **evaluate_goal_env(
                         evaluation_env,
                         agent,
                         normalizer,

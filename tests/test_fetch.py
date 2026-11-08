@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 import torch
 
+from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from fetch import FETCH_STATE_DIM, fetch_policy_state, make_fetch_env
-from fetch.replay import FutureGoalReplayBuffer, GoalEpisode
 
 
 def test_official_fetch_contract() -> None:
