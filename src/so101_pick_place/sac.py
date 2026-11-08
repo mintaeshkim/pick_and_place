@@ -183,7 +183,7 @@ class SACAgent:
         if HistoryEncoder(history_length).size != self.state_dim:
             raise ValueError("history length does not match the actor state dimension")
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "state_dim": self.state_dim,
             "action_dim": self.action_dim,
             "history_length": history_length,
@@ -204,6 +204,7 @@ class SACPolicy:
         self.actor, self.codec, self.device = actor.eval(), codec, device
         self.history = HistoryEncoder(history_length)
         self.previous_action: NDArray | None = None
+        self.previous_raw_state: NDArray | None = None
 
     @classmethod
     def load(cls, path: str | Path, device: str | torch.device = "cpu") -> "SACPolicy":
@@ -234,10 +235,22 @@ class SACPolicy:
             else self.history.append(normalized_state, self.previous_action)
         )
         self.previous_action = self.normalized_action(policy_state)
-        return self.codec.decode_action(self.previous_action)
+        self.previous_raw_state = np.asarray(raw_state, dtype=np.float32).copy()
+        return self.codec.decode_action(self.previous_action, raw_state)
+
+    def record_executed(self, info: dict[str, object]) -> None:
+        """Replace requested history action with what passed the FK safety shield."""
+        if "executed_action_normalized" in info:
+            self.previous_action = np.asarray(
+                info["executed_action_normalized"], dtype=np.float32
+            )
+        elif "executed_action" in info and self.previous_raw_state is not None:
+            executed = JointAction.from_array(np.asarray(info["executed_action"]))
+            self.previous_action = self.codec.encode_action(executed, self.previous_raw_state)
 
     def __call__(self, observation: dict[str, NDArray]) -> NDArray:
         return self.action(observation["state"]).as_vector()
 
     def reset(self) -> None:
         self.previous_action = None
+        self.previous_raw_state = None

@@ -101,5 +101,6 @@ class HistoryEnv(gym.Wrapper):
 
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
         observation, reward, terminated, truncated, info = self.env.step(action)
-        state = self.encoder.append(observation["state"], action)
+        executed = np.asarray(info.get("executed_action_normalized", action), dtype=np.float32)
+        state = self.encoder.append(observation["state"], executed)
         return self._replace(observation, state), reward, terminated, truncated, info

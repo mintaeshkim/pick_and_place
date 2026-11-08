@@ -19,8 +19,8 @@ from so101_pick_place.vision import CameraCalibration, ColorCubeEstimator
 ASSETS = Path(__file__).parent / "assets"
 HOME = np.array([0.0, -60.0, 60.0, 35.0, 0.0, 30.0], dtype=np.float64)
 ALL_JOINTS = (*ARM_JOINTS, "gripper")
-RESET_STAGES = ("grasped", "pregrasp", "full")
-ResetStage = Literal["grasped", "pregrasp", "full"]
+RESET_STAGES = ("grasped", "grasp_ready", "pregrasp", "full")
+ResetStage = Literal["grasped", "grasp_ready", "pregrasp", "full"]
 ObservationSource = Literal["vision", "oracle"]
 
 
@@ -151,6 +151,12 @@ class _World:
         return self.data.xpos[self.cube_body].copy()
 
     @property
+    def gripper_position(self) -> NDArray:
+        return 0.5 * (
+            self.data.geom_xpos[self.fixed_jaw] + self.data.geom_xpos[self.moving_jaw]
+        )
+
+    @property
     def cube_speed(self) -> float:
         return float(np.linalg.norm(self.data.qvel[self.cube_dadr : self.cube_dadr + 3]))
 
@@ -211,6 +217,7 @@ class PickAndPlaceEnv(gym.Env):
         self.steps = 0
         self.max_cube_height_m = 0.0
         self.last_command: JointCommand | None = None
+        self.applied_joint_velocity_deg_s = np.zeros(5, dtype=np.float32)
 
         max_delta = np.asarray(control.max_velocity_deg_s) / control.fps
         self.action_space = spaces.Box(
@@ -226,20 +233,32 @@ class PickAndPlaceEnv(gym.Env):
 
     def set_reset_distribution(self, config: ResetConfig) -> None:
         weights = np.asarray(config.stage_weights, dtype=np.float64)
-        if weights.shape != (3,) or np.any(weights < 0) or weights.sum() <= 0:
-            raise ValueError("reset stage weights must be three non-negative values")
-        for interval in (config.grasped_height_m, config.pregrasp_height_m):
+        if weights.shape != (4,) or np.any(weights < 0) or weights.sum() <= 0:
+            raise ValueError("reset stage weights must be four non-negative values")
+        if config.air_goal_probability is not None and not (
+            0.0 <= config.air_goal_probability <= 1.0
+        ):
+            raise ValueError("reset air-goal probability must be between zero and one")
+        for interval in (
+            config.grasped_height_m,
+            config.grasp_ready_height_m,
+            config.pregrasp_height_m,
+        ):
             if interval[0] < self.task.table_goal_height_m or interval[1] < interval[0]:
                 raise ValueError("reset height intervals must be ordered and above the table")
         self.reset_config = config
         self.reset_probabilities = weights / weights.sum()
 
     def _sample_goal(self, cube: NDArray) -> NDArray:
+        air_probability = self.reset_config.air_goal_probability
+        air_probability = (
+            self.task.air_goal_probability if air_probability is None else air_probability
+        )
         for _ in range(100):
             goal = self.np_random.uniform(self.task.goal_xyz_low_m, self.task.goal_xyz_high_m)
             goal[2] = (
                 self.np_random.uniform(*self.task.air_goal_height_m)
-                if self.np_random.random() < self.task.air_goal_probability
+                if self.np_random.random() < air_probability
                 else self.task.table_goal_height_m
             )
             if np.linalg.norm(goal - cube) >= self.task.min_start_goal_distance_m:
@@ -254,15 +273,16 @@ class PickAndPlaceEnv(gym.Env):
         return cube, self._sample_goal(cube)
 
     def _sample_arm_pose(self, stage: ResetStage) -> tuple[NDArray, NDArray]:
-        height_range = (
-            self.reset_config.grasped_height_m
-            if stage == "grasped"
-            else self.reset_config.pregrasp_height_m
-        )
+        height_range = {
+            "grasped": self.reset_config.grasped_height_m,
+            "grasp_ready": self.reset_config.grasp_ready_height_m,
+            "pregrasp": self.reset_config.pregrasp_height_m,
+        }[stage]
+        elbow_high = {"grasped": 30.0, "grasp_ready": 40.0, "pregrasp": 16.0}[stage]
         for _ in range(200):
             shoulder_pan = self.np_random.uniform(-25.0, 25.0)
             shoulder_lift = self.np_random.uniform(-10.0, -3.0)
-            elbow_flex = self.np_random.uniform(10.0, 30.0 if stage == "grasped" else 16.0)
+            elbow_flex = self.np_random.uniform(10.0, elbow_high)
             wrist_flex = 90.0 - shoulder_lift - elbow_flex
             closed = np.array(
                 [
@@ -281,7 +301,7 @@ class PickAndPlaceEnv(gym.Env):
                 and height_range[0] <= center[2] <= height_range[1]
             ):
                 joints = closed.copy()
-                if stage == "pregrasp":
+                if stage in ("grasp_ready", "pregrasp"):
                     joints[5] = self.reset_config.pregrasp_gripper_opening
                 return joints, center
         raise RuntimeError(f"could not sample a valid {stage} arm pose")
@@ -291,8 +311,8 @@ class PickAndPlaceEnv(gym.Env):
             cube, goal = self._sample_task()
             return cube, goal, HOME.copy(), 0
         joints, center = self._sample_arm_pose(stage)
-        cube = (
-            center if stage == "grasped" else np.append(center[:2], self.task.table_goal_height_m)
+        cube = center if stage == "grasped" else np.append(
+            center[:2], self.task.table_goal_height_m
         )
         return cube, self._sample_goal(cube), joints, 5 if stage == "grasped" else 0
 
@@ -341,7 +361,9 @@ class PickAndPlaceEnv(gym.Env):
         observation = Observation(
             estimate,
             joints[:5],
+            self.applied_joint_velocity_deg_s,
             float(joints[5]),
+            self.world.gripper_position,
             self.goal_xyz,
             self.steps / self.task.fps,
         )
@@ -375,6 +397,10 @@ class PickAndPlaceEnv(gym.Env):
             info.update(
                 {
                     "joint_target_deg": self.last_command.joint_target_deg,
+                    "executed_action": np.append(
+                        self.last_command.joint_target_deg - self.last_measured_joint_deg,
+                        self.last_command.gripper_target,
+                    ).astype(np.float32),
                     "safety_intervened": self.last_command.limited,
                     "safety_scale": self.last_command.safety_scale,
                     "safety_reason": self.last_command.safety.reason,
@@ -395,13 +421,19 @@ class PickAndPlaceEnv(gym.Env):
         self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
         self.last_command = None
+        self.last_measured_joint_deg = joints[:5].copy()
+        self.applied_joint_velocity_deg_s[:] = 0.0
         observation_dict, observation = self._observation()
         return observation_dict, self._info(observation)
 
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
         parsed = JointAction.from_array(action)
         measured = self.world.joint_state()
+        self.last_measured_joint_deg = measured[:5].copy()
         self.last_command = self.controller.command(measured[:5], float(measured[5]), parsed)
+        self.applied_joint_velocity_deg_s = (
+            (self.last_command.joint_target_deg - measured[:5]) * self.task.fps
+        ).astype(np.float32)
         self.world.apply(self.last_command)
         self.steps += 1
 

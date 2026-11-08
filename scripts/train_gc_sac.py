@@ -48,11 +48,18 @@ def main() -> None:
     parser.add_argument("--evaluation-trials", type=int, default=1)
     parser.add_argument("--no-curriculum", action="store_true")
     parser.add_argument(
+        "--curriculum-start",
+        choices=("carry", "grasp", "pick", "home", "full"),
+        default="carry",
+    )
+    parser.add_argument(
         "--evaluation-suite",
         type=Path,
         default=Path("configs/evaluation_tasks.json"),
     )
     args = parser.parse_args()
+    if args.no_curriculum and args.curriculum_start != "carry":
+        parser.error("--curriculum-start requires curriculum")
 
     if (args.run_dir / "progress.csv").exists() and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
@@ -124,7 +131,11 @@ def main() -> None:
             args.run_dir,
             config=config,
             resume=args.resume,
-            curriculum=None if args.no_curriculum else CurriculumManager(),
+            curriculum=(
+                None
+                if args.no_curriculum
+                else CurriculumManager(start_phase=args.curriculum_start)
+            ),
         )
         print(f"Saved {checkpoint}")
     finally:

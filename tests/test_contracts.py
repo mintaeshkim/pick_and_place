@@ -8,7 +8,9 @@ def test_observation_vector_has_stable_order_and_size() -> None:
     observation = Observation(
         CubeEstimate([0.2, 0.1, 0.015], True, 0.8),
         [1, 2, 3, 4, 5],
+        [6, 7, 8, 9, 10],
         25,
+        [0.21, 0.09, 0.08],
         [0.25, -0.05, 0.1],
         1.0,
     )

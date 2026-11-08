@@ -59,7 +59,7 @@ def save_checkpoint(
     curriculum: CurriculumManager | None = None,
 ) -> None:
     payload = {
-        "schema_version": 5,
+        "schema_version": 6,
         "step": step,
         "episode": episode,
         "agent": agent.state_dict(),
@@ -83,8 +83,8 @@ def load_checkpoint(
     curriculum: CurriculumManager | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
-    if payload.get("schema_version") != 5:
-        raise ValueError("checkpoint predates the 3-D goal + HER training contract")
+    if payload.get("schema_version") != 6:
+        raise ValueError("checkpoint predates the feasible-action observation contract")
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     rng.bit_generator.state = payload["rng"]
@@ -159,6 +159,11 @@ def train(
             "return",
             "length",
             "success",
+            "lifted",
+            "lifted_with_contact",
+            "airborne_steps",
+            "contact_airborne_steps",
+            "max_cube_height_m",
             "minimum_goal_distance_m",
             "final_goal_distance_m",
             "safety_interventions",
@@ -208,8 +213,8 @@ def train(
         state = observation["state"]
         transitions: list[EpisodeTransition] = []
         episode_return = 0.0
-        episode_steps = safety_interventions = 0
-        episode_success = False
+        episode_steps = safety_interventions = airborne_steps = contact_airborne_steps = 0
+        episode_success = episode_lifted = episode_lifted_with_contact = False
         minimum_distance = float(reset_info["goal_distance_m"])
         started = time.perf_counter()
         terminated = truncated = False
@@ -227,10 +232,13 @@ def train(
                 action = agent.act(state)
             next_observation, reward, terminated, truncated, info = env.step(action)
             next_state = next_observation["state"]
+            executed_action = np.asarray(
+                info.get("executed_action_normalized", action), dtype=np.float32
+            )
             transitions.append(
                 EpisodeTransition(
                     state.copy(),
-                    action.copy(),
+                    executed_action.copy(),
                     reward,
                     next_state.copy(),
                     terminated,
@@ -242,6 +250,13 @@ def train(
             episode_steps += 1
             episode_return += reward
             episode_success |= bool(info["is_success"])
+            airborne = bool(
+                info["cube_position_true_m"][2] > 2.0 * env.unwrapped.task.table_goal_height_m
+            )
+            episode_lifted |= airborne
+            episode_lifted_with_contact |= airborne and bool(info["cube_gripper_contact"])
+            airborne_steps += int(airborne)
+            contact_airborne_steps += int(airborne and info["cube_gripper_contact"])
             minimum_distance = min(minimum_distance, float(info["goal_distance_m"]))
             safety_interventions += int(info.get("safety_intervened", False))
 
@@ -279,6 +294,11 @@ def train(
                 "return": episode_return,
                 "length": episode_steps,
                 "success": int(episode_success),
+                "lifted": int(episode_lifted),
+                "lifted_with_contact": int(episode_lifted_with_contact),
+                "airborne_steps": airborne_steps,
+                "contact_airborne_steps": contact_airborne_steps,
+                "max_cube_height_m": info["max_cube_height_m"],
                 "minimum_goal_distance_m": minimum_distance,
                 "final_goal_distance_m": info["goal_distance_m"],
                 "safety_interventions": safety_interventions,

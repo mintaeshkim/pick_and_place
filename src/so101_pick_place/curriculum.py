@@ -23,15 +23,30 @@ class CurriculumPhase:
 
 def default_curriculum() -> tuple[CurriculumPhase, ...]:
     return (
-        CurriculumPhase("carry", ResetConfig((1, 0, 0)), "grasped", 0.60),
-        CurriculumPhase("pick", ResetConfig((0.25, 0.75, 0)), "pregrasp", 0.50),
-        CurriculumPhase("home", ResetConfig((0.15, 0.25, 0.60)), "full", 0.40),
-        CurriculumPhase("full", ResetConfig((0, 0, 1)), None, None),
+        CurriculumPhase("carry", ResetConfig((1, 0, 0, 0)), "grasped", 0.60),
+        CurriculumPhase(
+            "grasp",
+            ResetConfig((0.25, 0.75, 0, 0), air_goal_probability=1.0),
+            "grasp_ready",
+            0.50,
+        ),
+        CurriculumPhase(
+            "pick",
+            ResetConfig((0.15, 0.20, 0.65, 0), air_goal_probability=1.0),
+            "pregrasp",
+            0.50,
+        ),
+        CurriculumPhase("home", ResetConfig((0.10, 0.15, 0.25, 0.50)), "full", 0.40),
+        CurriculumPhase("full", ResetConfig((0, 0, 0, 1)), None, None),
     )
 
 
 class CurriculumManager:
-    def __init__(self, phases: tuple[CurriculumPhase, ...] | None = None):
+    def __init__(
+        self,
+        phases: tuple[CurriculumPhase, ...] | None = None,
+        start_phase: str | None = None,
+    ):
         self.phases = phases or default_curriculum()
         if not self.phases or len({phase.name for phase in self.phases}) != len(self.phases):
             raise ValueError("curriculum phases must be non-empty and uniquely named")
@@ -42,7 +57,11 @@ class CurriculumManager:
                 raise ValueError("success threshold must be between zero and one")
             if phase.min_episodes < 1 or phase.window < phase.min_episodes:
                 raise ValueError("curriculum window must cover its minimum episode count")
-        self.phase_index = self.phase_episodes = 0
+        names = [phase.name for phase in self.phases]
+        if start_phase is not None and start_phase not in names:
+            raise ValueError(f"unknown curriculum start phase: {start_phase}")
+        self.phase_index = names.index(start_phase) if start_phase is not None else 0
+        self.phase_episodes = 0
         capacity = max(phase.window for phase in self.phases)
         self.history = {stage: deque(maxlen=capacity) for stage in RESET_STAGES}
 

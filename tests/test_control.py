@@ -10,7 +10,7 @@ class FirstJointChecker:
         return SafetyResult(bool(target[0] <= 0.5), "first joint too large")
 
 
-def test_controller_limits_acceleration_and_scales_unsafe_path() -> None:
+def test_controller_only_scales_unsafe_fk_path() -> None:
     config = ControlConfig(
         fps=10,
         max_velocity_deg_s=(100, 100, 100, 100, 100),
@@ -21,7 +21,7 @@ def test_controller_limits_acceleration_and_scales_unsafe_path() -> None:
     command = controller.command(
         np.zeros(5),
         50,
-        JointAction(np.array([1, 0, 0, 0, 0]), 120),
+        JointAction(np.array([1, 0, 0, 0, 0]), 100),
     )
 
     assert command.joint_target_deg[0] == 0.5
@@ -30,7 +30,7 @@ def test_controller_limits_acceleration_and_scales_unsafe_path() -> None:
     assert command.limited
 
 
-def test_limiter_uses_measured_position_as_command_origin() -> None:
+def test_controller_uses_measured_position_as_command_origin() -> None:
     config = ControlConfig(
         fps=10,
         max_velocity_deg_s=(100, 100, 100, 100, 100),

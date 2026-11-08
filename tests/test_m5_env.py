@@ -5,7 +5,6 @@ import numpy as np
 
 from so101_pick_place import NormalizedEnv, PickAndPlaceEnv, PolicyCodec
 from so101_pick_place.config import TaskConfig
-from so101_pick_place.contracts import JointAction
 from so101_pick_place.evaluation import evaluate_policy, load_evaluation_tasks
 
 ROOT = Path(__file__).parents[1]
@@ -44,10 +43,15 @@ def test_sparse_reward_is_distance_only_and_her_compatible() -> None:
 
 def test_policy_codec_and_normalized_wrapper_round_trip() -> None:
     codec = PolicyCodec()
-    raw_action = JointAction(np.array([1, -1, 0.5, 0, 2]), 75)
-    normalized = codec.encode_action(raw_action)
-    decoded = codec.decode_action(normalized)
+    env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False)
+    state = env.reset(seed=1)[0]["state"]
+    normalized = np.array([1, -1, 0.5, 0, 0.25, 0.5], dtype=np.float32)
+    raw_action = codec.decode_action(normalized, state)
+    encoded = codec.encode_action(raw_action, state)
+    decoded = codec.decode_action(encoded, state)
+    np.testing.assert_allclose(encoded, normalized)
     np.testing.assert_allclose(decoded.as_vector(), raw_action.as_vector())
+    env.close()
 
     env = NormalizedEnv(PickAndPlaceEnv(observation_source="oracle", include_pixels=False), codec)
     observation, _ = env.reset(seed=1)
@@ -56,6 +60,21 @@ def test_policy_codec_and_normalized_wrapper_round_trip() -> None:
     assert env.observation_space.contains(observation)
     np.testing.assert_allclose(info["raw_action"][:5], 0)
     assert info["raw_action"][5] == 100
+    env.close()
+
+
+def test_policy_action_is_acceleration_feasible_without_joint_filtering() -> None:
+    env = NormalizedEnv(PickAndPlaceEnv(observation_source="oracle", include_pixels=False))
+    env.reset(seed=0)
+    velocities = []
+
+    for _ in range(5):
+        _, _, _, _, info = env.step(np.array([1, 0, 0, 0, 0, 0], np.float32))
+        velocities.append(float(env.unwrapped.applied_joint_velocity_deg_s[0]))
+        np.testing.assert_allclose(info["executed_action"], info["raw_action"], atol=1e-6)
+        assert not info["safety_intervened"]
+
+    np.testing.assert_allclose(np.diff([0, *velocities]), 6.0, atol=1e-4)
     env.close()
 
 

@@ -39,11 +39,17 @@ class Observation:
 
     cube: CubeEstimate
     joint_position_deg: NDArray
+    applied_joint_velocity_deg_s: NDArray
     gripper_opening: float
+    gripper_position_m: NDArray
     goal_xyz_m: NDArray
     timestamp_s: float
 
-    CORE_SIZE = 11
+    JOINT_POSITION = slice(5, 10)
+    JOINT_VELOCITY = slice(10, 15)
+    GRIPPER_OPENING = 15
+    GRIPPER_POSITION = slice(16, 19)
+    CORE_SIZE = 19
     GOAL_SIZE = 3
     SIZE = CORE_SIZE + GOAL_SIZE
 
@@ -53,6 +59,18 @@ class Observation:
             "joint_position_deg",
             _vector(self.joint_position_deg, len(ARM_JOINTS), "joint_position_deg"),
         )
+        object.__setattr__(
+            self,
+            "applied_joint_velocity_deg_s",
+            _vector(
+                self.applied_joint_velocity_deg_s,
+                len(ARM_JOINTS),
+                "applied_joint_velocity_deg_s",
+            ),
+        )
+        object.__setattr__(
+            self, "gripper_position_m", _vector(self.gripper_position_m, 3, "gripper_position_m")
+        )
         object.__setattr__(self, "goal_xyz_m", _vector(self.goal_xyz_m, 3, "goal_xyz_m"))
 
     def as_vector(self) -> NDArray:
@@ -61,7 +79,9 @@ class Observation:
                 self.cube.position_m,
                 [float(self.cube.detected), self.cube.confidence],
                 self.joint_position_deg,
+                self.applied_joint_velocity_deg_s,
                 [self.gripper_opening],
+                self.gripper_position_m,
                 self.goal_xyz_m,
             ),
             dtype=np.float32,

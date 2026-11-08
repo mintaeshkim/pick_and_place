@@ -104,6 +104,9 @@ def evaluate_policy(
             terminated = truncated = False
             while not (terminated or truncated):
                 observation, _, terminated, truncated, info = env.step(policy(observation))
+                record_executed = getattr(policy, "record_executed", None)
+                if record_executed is not None:
+                    record_executed(info)
                 steps += 1
                 safety_interventions += int(info.get("safety_intervened", False))
                 success = bool(info["is_success"])

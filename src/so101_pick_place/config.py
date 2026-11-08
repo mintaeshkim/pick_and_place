@@ -20,12 +20,14 @@ class TaskConfig:
 
 @dataclass(frozen=True, slots=True)
 class ResetConfig:
-    """Training reset mixture ordered as grasped, pregrasp, and full."""
+    """Training reset mixture ordered as grasped, grasp-ready, pregrasp, and full."""
 
-    stage_weights: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    stage_weights: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+    air_goal_probability: float | None = None
     grasped_gripper_opening: float = 16.0
     pregrasp_gripper_opening: float = 30.0
     grasped_height_m: tuple[float, float] = (0.045, 0.10)
+    grasp_ready_height_m: tuple[float, float] = (0.020, 0.035)
     pregrasp_height_m: tuple[float, float] = (0.055, 0.09)
 
 

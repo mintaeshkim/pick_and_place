@@ -1,7 +1,9 @@
 # M8: 3-D transport with online GC-SAC + HER
 
-M8 isolates the learning problem before returning to precise table placement. The SO-101 model,
-30 Hz joint-delta action, joint limits, acceleration limits, and FK safety path are unchanged.
+M8 isolates the learning problem before returning to precise table placement. The SO-101 model and
+30 Hz joint-delta action are unchanged. Actor output is mapped directly onto the state-dependent
+delta-q interval allowed by joint position, speed, and acceleration limits; only the FK safety path
+remains downstream.
 
 ## Task
 
@@ -30,13 +32,14 @@ table position, so the replay contains no action associated with an airborne ach
 therefore uses the smallest start-state curriculum that creates those transitions:
 
 1. `grasped`: the cube begins held by a randomized top-down grasp.
-2. `pregrasp`: the open gripper begins aligned just above the table cube.
-3. `full`: the real task starts at `HOME`.
+2. `grasp_ready`: the table cube begins between the open jaws at grasp height.
+3. `pregrasp`: the open gripper begins aligned just above the table cube.
+4. `full`: the real task starts at `HOME`.
 
-Promotion is based only on sparse success for the next reset stage. The default phases are `carry`,
-`pick`, `home`, then full-task-only training. Evaluation never uses these easier resets. During the
-50k random warm-up, a sampled action is held for 30 control cycles; this matches the acceleration
-limited delta-q action and the absolute gripper target instead of cancelling them at 30 Hz.
+Promotion is based only on sparse success for the next reset stage. `grasp` and `pick` use airborne
+goals only, so their unchanged sparse success condition necessarily requires a lift. The default
+phases are `carry`, `grasp`, `pick`, `home`, then full-task-only training. Evaluation never uses
+these easier resets. During the 50k random warm-up, a sampled action is held for 30 control cycles.
 
 ## Hindsight replay
 
@@ -45,9 +48,10 @@ stored with goals sampled uniformly from cube positions achieved later in the sa
 (`future_k=4`). The goal occupies the final three actor-state values, so relabeling changes only the
 condition and recomputes the same sparse reward.
 
-The policy state contains three observation cores, two previous actions, and one current 3-D goal:
-`3 * 11 + 2 * 6 + 3 = 48` values. Keeping the goal only once makes relabeling explicit and avoids
-inconsistent goals inside observation history.
+Each observation core contains cube detection, joint position, last applied joint velocity, gripper
+opening, and FK gripper xyz. The policy state contains three cores, two executed actions, and one
+current 3-D goal: `3 * 19 + 2 * 6 + 3 = 72` values. Keeping the goal only once makes relabeling
+explicit and avoids inconsistent goals inside observation history.
 
 ## Smoke test
 
