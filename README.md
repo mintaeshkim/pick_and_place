@@ -102,9 +102,3 @@ motion limits with measured values before physical policy execution.
 
 The camera, policy inference, rate limits, FK check, and robot control run locally on the M1 Mac.
 The GPU server is used only for training.
-
-## Attribution
-
-The bundled SO-101 model and meshes come from the Apache-2.0 licensed
-[`lerobot/so101-tabletop-mujoco`](https://huggingface.co/lerobot/so101-tabletop-mujoco), based on
-MuJoCo Menagerie's RobotStudio SO-101 model. See `THIRD_PARTY_NOTICES.md`.
