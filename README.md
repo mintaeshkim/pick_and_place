@@ -64,6 +64,16 @@ curriculum stages, normalization contract, and 20-task evaluation suite.
 See [`docs/m6_gc_sac.md`](docs/m6_gc_sac.md) for local smoke tests, GPU-server training, checkpoint
 resume, and exported-policy evaluation.
 
+The official Fetch control baseline uses the same SAC learner with a 28-D Fetch goal state and
+sample-time future HER:
+
+```bash
+python scripts/train_fetch_sac.py --run-dir runs/fetch-baseline --steps 1000000
+```
+
+See [`docs/fetch_baseline.md`](docs/fetch_baseline.md) for the exact control contract and success
+gate before replacing Fetch with SO-101.
+
 M8 replaces the active training task; M5--M7 remain as historical implementation notes. See
 [`docs/m8_3d_her.md`](docs/m8_3d_her.md) for the current task, HER contract, and training commands.
 
