@@ -15,7 +15,7 @@ camera/encoders + calibrated FK + goal
 -> MuJoCo or SO-101
 ```
 
-`SO101GoalEnv` runs at 25 Hz for 125 steps. Its normalized xyz action is limited to the configured
+`SO101GoalEnv` runs at 25 Hz for 250 steps (10 seconds). Its normalized xyz action is limited to the configured
 physical speed (4 mm per step with the provisional 0.10 m/s limit), and its provisional model has
 one command-cycle of arm latency and two cycles of gripper latency. The 25-D observation contains
 gripper xyz, cube xyz, their relative position and finite-difference velocity, measured joints and
@@ -66,14 +66,27 @@ On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
 
 ## Training
 
-Deployment-compatible SO-101 training:
+Collect 50 verified simulation demonstrations (25 table goals and 25 air goals), then warm-start
+the actor with behavior cloning and the critic with demo-HER before full-reset online SAC+HER:
 
 ```bash
+MUJOCO_GL=egl python scripts/collect_sim_demos.py \
+  --output data/so101_sim_demos_50.npz \
+  --episodes 50
+
 MUJOCO_GL=egl python scripts/train_so101_sac.py \
-  --run-dir runs/so101-controller-seed0 \
+  --run-dir runs/so101-demo-sac-her-seed0 \
+  --demos data/so101_sim_demos_50.npz \
   --steps 1000000 \
   --seed 0
 ```
+
+The compressed dataset schema is shared by simulation and real collection: fixed-horizon
+observations, achieved and desired goals, normalized actions, rewards, termination flags, and
+per-episode JSON metadata with `source` set to `sim` or `real`. Demo transitions remain in a
+separate replay buffer and are sampled with future-goal HER. Their batch fraction decays from
+0.5 to 0.1 over the first 250k online steps; every online episode still starts from a normal full
+reset with a new cube and goal position.
 
 Earlier SO-101 Fetch-shaped diagnostic:
 

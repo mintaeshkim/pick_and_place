@@ -3,6 +3,7 @@
 import csv
 import json
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,11 @@ class GoalTrainingConfig:
     checkpoint_interval: int = 100_000
     evaluation_interval: int = 50_000
     evaluation_episodes: int = 100
+    bc_updates: int = 0
+    demo_her_updates: int = 0
+    demo_fraction_start: float = 0.0
+    demo_fraction_end: float = 0.0
+    demo_fraction_decay_steps: int = 250_000
     seed: int = 0
 
 
@@ -128,6 +134,7 @@ def train_goal_agent(
     run_dir: str | Path,
     config: GoalTrainingConfig | None = None,
     resume: str | Path | None = None,
+    demonstrations: Sequence[GoalEpisode] = (),
 ) -> Path:
     config = config or GoalTrainingConfig()
     counts = (
@@ -137,8 +144,22 @@ def train_goal_agent(
         config.updates_per_step,
         config.evaluation_episodes,
     )
-    if min(counts) < 1 or min(config.random_steps, config.update_after, config.future_k) < 0:
+    nonnegative = (
+        config.random_steps,
+        config.update_after,
+        config.future_k,
+        config.bc_updates,
+        config.demo_her_updates,
+        config.demo_fraction_decay_steps,
+    )
+    if min(counts) < 1 or min(nonnegative) < 0:
         raise ValueError("goal-training counts are invalid")
+    fractions = (config.demo_fraction_start, config.demo_fraction_end)
+    if not all(0.0 <= fraction <= 1.0 for fraction in fractions):
+        raise ValueError("demo fractions must be between zero and one")
+    uses_demos = config.bc_updates or config.demo_her_updates or max(fractions) > 0
+    if uses_demos and not demonstrations:
+        raise ValueError("demo warm start requires demonstrations")
     if config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
     if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
@@ -156,6 +177,20 @@ def train_goal_agent(
         spec.success_radius,
         config.seed,
     )
+    demo_replay = None
+    if demonstrations:
+        demo_replay = FutureGoalReplayBuffer(
+            spec.observation_dim,
+            spec.goal_dim,
+            spec.action_dim,
+            spec.horizon,
+            len(demonstrations) * spec.horizon,
+            config.future_k,
+            spec.success_radius,
+            config.seed + 1,
+        )
+        for demonstration in demonstrations:
+            demo_replay.add_episode(demonstration)
     normalizer = GoalNormalizer(spec)
     rng = np.random.default_rng(config.seed)
     torch.manual_seed(config.seed)
@@ -164,6 +199,43 @@ def train_goal_agent(
     step = episode_index = 0
     if resume is not None:
         step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng)
+    elif demo_replay is not None:
+        for demonstration in demonstrations:
+            normalizer.update(
+                demonstration.observations,
+                demonstration.achieved_goals,
+                demonstration.desired_goal,
+            )
+
+        bc_losses = [
+            agent.behavior_clone(
+                normalizer.normalize_batch(
+                    demo_replay.sample(config.batch_size, agent.device, relabel=False)
+                )
+            )
+            for _ in range(config.bc_updates)
+        ]
+        critic_losses = [
+            agent.pretrain_critic(
+                normalizer.normalize_batch(demo_replay.sample(config.batch_size, agent.device))
+            )
+            for _ in range(config.demo_her_updates)
+        ]
+        (run_dir / "pretraining.json").write_text(
+            json.dumps(
+                {
+                    "demonstrations": len(demonstrations),
+                    "bc_updates": config.bc_updates,
+                    "bc_loss_first": bc_losses[0] if bc_losses else None,
+                    "bc_loss_last": bc_losses[-1] if bc_losses else None,
+                    "demo_her_updates": config.demo_her_updates,
+                    "critic_loss_first": critic_losses[0] if critic_losses else None,
+                    "critic_loss_last": critic_losses[-1] if critic_losses else None,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
 
     progress = _CSVLogger(
         run_dir / "progress.csv",
@@ -179,6 +251,7 @@ def train_goal_agent(
             "actor_loss",
             "alpha",
             "mean_q",
+            "demo_fraction",
         ],
     )
     evaluations = _CSVLogger(
@@ -230,9 +303,25 @@ def train_goal_agent(
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
 
         metrics = []
+        demo_fraction = 0.0
         if replay.size >= max(config.update_after, config.batch_size):
+            decay = min(step / max(config.demo_fraction_decay_steps, 1), 1.0)
+            demo_fraction = config.demo_fraction_start + decay * (
+                config.demo_fraction_end - config.demo_fraction_start
+            )
             for _ in range(spec.horizon * config.updates_per_step):
-                batch = replay.sample(config.batch_size, agent.device)
+                demo_count = (
+                    min(config.batch_size, round(config.batch_size * demo_fraction))
+                    if demo_replay is not None
+                    else 0
+                )
+                online_count = config.batch_size - demo_count
+                batches = []
+                if online_count:
+                    batches.append(replay.sample(online_count, agent.device))
+                if demo_count and demo_replay is not None:
+                    batches.append(demo_replay.sample(demo_count, agent.device))
+                batch = {key: torch.cat([part[key] for part in batches]) for key in batches[0]}
                 metrics.append(agent.update(normalizer.normalize_batch(batch)))
         averaged = (
             {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
@@ -251,6 +340,7 @@ def train_goal_agent(
                     np.linalg.norm(observation["achieved_goal"] - desired_goal)
                 ),
                 "steps_per_second": spec.horizon / elapsed,
+                "demo_fraction": demo_fraction,
                 **averaged,
             }
         )

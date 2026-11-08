@@ -105,7 +105,14 @@ class SACAgent:
             )
         return action[0].cpu().numpy()
 
-    def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+    def behavior_clone(self, batch: dict[str, torch.Tensor]) -> float:
+        loss = nn.functional.mse_loss(self.actor.deterministic(batch["state"]), batch["action"])
+        self.actor_optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        self.actor_optimizer.step()
+        return float(loss.detach())
+
+    def _update_critic(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
         state, action = batch["state"], batch["action"]
         reward, next_state, terminated = (
             batch["reward"],
@@ -120,10 +127,27 @@ class SACAgent:
             )
 
         q1, q2 = self.critic(state, action)
-        critic_loss = nn.functional.mse_loss(q1, target) + nn.functional.mse_loss(q2, target)
+        loss = nn.functional.mse_loss(q1, target) + nn.functional.mse_loss(q2, target)
         self.critic_optimizer.zero_grad(set_to_none=True)
-        critic_loss.backward()
+        loss.backward()
         self.critic_optimizer.step()
+        return loss
+
+    def _update_target_critic(self) -> None:
+        with torch.no_grad():
+            for target_parameter, parameter in zip(
+                self.target_critic.parameters(), self.critic.parameters(), strict=True
+            ):
+                target_parameter.lerp_(parameter, self.config.tau)
+
+    def pretrain_critic(self, batch: dict[str, torch.Tensor]) -> float:
+        loss = self._update_critic(batch)
+        self._update_target_critic()
+        return float(loss.detach())
+
+    def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+        state = batch["state"]
+        critic_loss = self._update_critic(batch)
 
         self.critic.requires_grad_(False)
         policy_action, log_probability = self.actor.sample(state)
@@ -139,11 +163,7 @@ class SACAgent:
         alpha_loss.backward()
         self.alpha_optimizer.step()
 
-        with torch.no_grad():
-            for target_parameter, parameter in zip(
-                self.target_critic.parameters(), self.critic.parameters(), strict=True
-            ):
-                target_parameter.lerp_(parameter, self.config.tau)
+        self._update_target_critic()
 
         return {
             "critic_loss": float(critic_loss.detach()),

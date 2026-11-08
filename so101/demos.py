@@ -1,0 +1,319 @@
+"""Shared simulation/real demonstration format and scripted MuJoCo collector."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from agent.goal import GoalSpec
+from agent.replay import GoalEpisode
+from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
+
+DEMO_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True, slots=True)
+class DemoEpisode:
+    observations: NDArray
+    achieved_goals: NDArray
+    desired_goal: NDArray
+    actions: NDArray
+    rewards: NDArray
+    terminated: NDArray
+    metadata: dict[str, Any]
+
+    def validate(self, spec: GoalSpec = SO101_GOAL_SPEC) -> None:
+        expected = {
+            "observations": (spec.horizon + 1, spec.observation_dim),
+            "achieved_goals": (spec.horizon + 1, spec.goal_dim),
+            "desired_goal": (spec.goal_dim,),
+            "actions": (spec.horizon, spec.action_dim),
+            "rewards": (spec.horizon,),
+            "terminated": (spec.horizon,),
+        }
+        for name, shape in expected.items():
+            if np.asarray(getattr(self, name)).shape != shape:
+                raise ValueError(f"{name} must have shape {shape}")
+        if self.metadata.get("source") not in ("sim", "real"):
+            raise ValueError("demo metadata source must be sim or real")
+
+    def goal_episode(self) -> GoalEpisode:
+        self.validate()
+        return GoalEpisode(
+            np.asarray(self.observations, dtype=np.float32),
+            np.asarray(self.achieved_goals, dtype=np.float32),
+            np.asarray(self.desired_goal, dtype=np.float32),
+            np.asarray(self.actions, dtype=np.float32),
+            np.asarray(self.terminated, dtype=np.float32),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DemoDataset:
+    episodes: tuple[DemoEpisode, ...]
+
+    def __post_init__(self) -> None:
+        if not self.episodes:
+            raise ValueError("demo dataset cannot be empty")
+        for episode in self.episodes:
+            episode.validate()
+
+    def save(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            path,
+            schema_version=np.array(DEMO_SCHEMA_VERSION, dtype=np.int64),
+            observations=np.stack([episode.observations for episode in self.episodes]),
+            achieved_goals=np.stack([episode.achieved_goals for episode in self.episodes]),
+            desired_goals=np.stack([episode.desired_goal for episode in self.episodes]),
+            actions=np.stack([episode.actions for episode in self.episodes]),
+            rewards=np.stack([episode.rewards for episode in self.episodes]),
+            terminated=np.stack([episode.terminated for episode in self.episodes]),
+            metadata_json=np.array(
+                json.dumps([episode.metadata for episode in self.episodes], sort_keys=True)
+            ),
+        )
+
+    @classmethod
+    def load(cls, path: str | Path) -> "DemoDataset":
+        with np.load(path, allow_pickle=False) as payload:
+            if int(payload["schema_version"]) != DEMO_SCHEMA_VERSION:
+                raise ValueError("unsupported demo dataset schema")
+            metadata = json.loads(str(payload["metadata_json"]))
+            arrays = {name: payload[name] for name in payload.files if name != "metadata_json"}
+        count = len(arrays["observations"])
+        if len(metadata) != count:
+            raise ValueError("demo metadata count does not match episode arrays")
+        episodes = tuple(
+            DemoEpisode(
+                arrays["observations"][index],
+                arrays["achieved_goals"][index],
+                arrays["desired_goals"][index],
+                arrays["actions"][index],
+                arrays["rewards"][index],
+                arrays["terminated"][index],
+                metadata[index],
+            )
+            for index in range(count)
+        )
+        return cls(episodes)
+
+    @property
+    def goal_episodes(self) -> tuple[GoalEpisode, ...]:
+        return tuple(episode.goal_episode() for episode in self.episodes)
+
+
+class ScriptedDemonstrator:
+    """Closed-loop waypoint demonstrator using the exact normalized policy action."""
+
+    def __init__(self, env: SO101GoalEnv, final_tolerance_m: float = 0.01):
+        self.env = env
+        self.final_tolerance_m = final_tolerance_m
+        self.observations: list[NDArray] = []
+        self.achieved_goals: list[NDArray] = []
+        self.actions: list[NDArray] = []
+        self.rewards: list[float] = []
+        self.terminated: list[float] = []
+        self.phase_steps: dict[str, int] = {}
+        self.safety_interventions = 0
+        self.failure_reason = ""
+        self.last_observation: dict[str, NDArray] | None = None
+        self.last_info: dict[str, Any] = {}
+
+    def _record_initial(self, observation: dict[str, NDArray]) -> None:
+        self.observations = [observation["observation"].copy()]
+        self.achieved_goals = [observation["achieved_goal"].copy()]
+        self.actions, self.rewards, self.terminated = [], [], []
+        self.phase_steps, self.safety_interventions = {}, 0
+        self.failure_reason = ""
+        self.last_observation = observation
+
+    def _action(self, target: NDArray, gripper: float) -> NDArray:
+        if self.last_observation is None:
+            raise RuntimeError("demonstrator must be reset")
+        gripper_xyz = self.last_observation["observation"][:3]
+        xyz = np.clip(
+            (np.asarray(target) - gripper_xyz) / self.env.max_cartesian_delta_m,
+            -1.0,
+            1.0,
+        )
+        return np.append(xyz, gripper).astype(np.float32)
+
+    def _step(self, action: NDArray, phase: str) -> None:
+        observation, reward, terminated, _, info = self.env.step(action)
+        self.actions.append(action.copy())
+        self.rewards.append(float(reward))
+        self.terminated.append(float(terminated))
+        self.observations.append(observation["observation"].copy())
+        self.achieved_goals.append(observation["achieved_goal"].copy())
+        self.phase_steps[phase] = self.phase_steps.get(phase, 0) + 1
+        self.safety_interventions += int(info["safety_intervened"])
+        self.last_observation, self.last_info = observation, info
+
+    def _move(
+        self,
+        phase: str,
+        target: NDArray | Callable[[], NDArray],
+        gripper: float,
+        maximum_steps: int,
+        tolerance_m: float = 0.003,
+        stable_steps: int = 2,
+        reached: Callable[[], bool] | None = None,
+    ) -> bool:
+        stable = 0
+        for _ in range(maximum_steps):
+            waypoint = target() if callable(target) else target
+            self._step(self._action(waypoint, gripper), phase)
+            within_tolerance = (
+                reached()
+                if reached is not None
+                else np.linalg.norm(self.last_observation["observation"][:3] - waypoint)
+                <= tolerance_m
+            )
+            stable = stable + 1 if within_tolerance else 0
+            if stable >= stable_steps:
+                return True
+            if len(self.actions) >= self.env.goal_spec.horizon:
+                return False
+        return False
+
+    def _dwell(self, phase: str, target: NDArray, gripper: float, steps: int) -> bool:
+        for _ in range(steps):
+            if len(self.actions) >= self.env.goal_spec.horizon:
+                return False
+            self._step(self._action(target, gripper), phase)
+        return True
+
+    def _fail(self, reason: str) -> None:
+        self.failure_reason = reason
+
+    def collect(self, seed: int) -> DemoEpisode | None:
+        observation, reset_info = self.env.reset(seed=seed)
+        self._record_initial(observation)
+        cube_start = observation["achieved_goal"].astype(np.float64)
+        goal = observation["desired_goal"].astype(np.float64)
+        table_goal = bool(goal[2] <= self.env.task.table_goal_height_m + 1e-6)
+
+        pregrasp = cube_start + [0.0, 0.0, 0.06]
+        grasp = cube_start + [0.0, 0.0, 0.005]
+        if not self._move("pregrasp", pregrasp, 1.0, 55, tolerance_m=0.005, stable_steps=1):
+            self._fail("pregrasp")
+            return None
+        if not self._move("descend", grasp, 1.0, 40, tolerance_m=0.003, stable_steps=1):
+            self._fail("descend")
+            return None
+        grasp_position = self.last_observation["observation"][:3].copy()
+        if not self._dwell("close", grasp_position, -1.0, 20):
+            self._fail("close_horizon")
+            return None
+        if not self.last_info["cube_gripper_contact"]:
+            self._fail("grasp_contact")
+            return None
+
+        lift = grasp_position + [0.0, 0.0, 0.08]
+        self._move("lift", lift, -1.0, 40, tolerance_m=0.005, stable_steps=1)
+        if self.last_info["max_cube_height_m"] < 0.06:
+            self._fail("lift_height")
+            return None
+
+        cube = self.last_observation["achieved_goal"].astype(np.float64)
+        transit_height = max(0.10, float(cube[2]), float(goal[2]))
+        transit_cube = np.array([goal[0], goal[1], transit_height])
+
+        def transit_gripper() -> NDArray:
+            cube_error = transit_cube - self.last_observation["achieved_goal"]
+            return self.last_observation["observation"][:3] + cube_error
+
+        if not self._move(
+            "transport",
+            transit_gripper,
+            -1.0,
+            65,
+            tolerance_m=0.006,
+            stable_steps=1,
+            reached=lambda: bool(
+                np.linalg.norm(self.last_observation["achieved_goal"] - transit_cube) <= 0.015
+            ),
+        ):
+            self._fail("transport")
+            return None
+
+        def goal_gripper() -> NDArray:
+            cube_error = goal - self.last_observation["achieved_goal"]
+            return self.last_observation["observation"][:3] + cube_error
+
+        if not self._move(
+            "place",
+            goal_gripper,
+            -1.0,
+            45,
+            stable_steps=1,
+            reached=lambda: bool(
+                np.linalg.norm(self.last_observation["achieved_goal"] - goal) <= 0.008
+            ),
+        ):
+            self._fail("place")
+            return None
+
+        if table_goal:
+            release_position = self.last_observation["observation"][:3].copy()
+            if not self._dwell("release", release_position, 1.0, 16):
+                self._fail("release_horizon")
+                return None
+            retreat = release_position + [0.0, 0.0, 0.05]
+            self._move("retreat", retreat, 1.0, 18, tolerance_m=0.007, stable_steps=1)
+
+        final_history: list[float] = []
+        while len(self.actions) < self.env.goal_spec.horizon:
+            if table_goal:
+                target = self.last_observation["observation"][:3]
+                gripper = 1.0
+            else:
+                target = goal_gripper()
+                gripper = -1.0
+            self._step(self._action(target, gripper), "hold")
+            final_history.append(
+                float(np.linalg.norm(self.last_observation["achieved_goal"] - goal))
+            )
+
+        final_error = float(np.linalg.norm(self.last_observation["achieved_goal"] - goal))
+        stable_error = max(final_history[-10:] or [final_error])
+        released = float(self.last_observation["observation"][19]) > 80.0
+        success = (
+            final_error <= self.final_tolerance_m
+            and stable_error <= self.final_tolerance_m
+            and (released if table_goal else self.last_info["cube_gripper_contact"])
+        )
+        if not success or self.safety_interventions:
+            self._fail("final_validation" if not success else "safety_intervention")
+            return None
+
+        episode = DemoEpisode(
+            np.asarray(self.observations, dtype=np.float32),
+            np.asarray(self.achieved_goals, dtype=np.float32),
+            goal.astype(np.float32),
+            np.asarray(self.actions, dtype=np.float32),
+            np.asarray(self.rewards, dtype=np.float32),
+            np.asarray(self.terminated, dtype=np.float32),
+            {
+                "source": "sim",
+                "seed": seed,
+                "success": True,
+                "table_goal": table_goal,
+                "final_error_m": final_error,
+                "max_cube_height_m": float(self.last_info["max_cube_height_m"]),
+                "phase_steps": self.phase_steps,
+                "safety_interventions": self.safety_interventions,
+                "reset_cube_xyz_m": np.asarray(
+                    reset_info["cube_position_true_m"], dtype=float
+                ).tolist(),
+                "goal_xyz_m": goal.tolist(),
+            },
+        )
+        episode.validate()
+        return episode

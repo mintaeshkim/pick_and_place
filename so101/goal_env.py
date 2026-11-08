@@ -17,7 +17,7 @@ SO101_GOAL_SPEC = GoalSpec(
     observation_dim=25,
     goal_dim=3,
     action_dim=4,
-    horizon=125,
+    horizon=250,
     success_radius=0.05,
 )
 

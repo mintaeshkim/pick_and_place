@@ -8,6 +8,7 @@ import torch
 
 from agent.sac import SACAgent, SACConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
+from so101.demos import DemoDataset
 from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
 
 
@@ -15,6 +16,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--demos", type=Path)
     parser.add_argument("--steps", type=int, default=1_000_000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -24,13 +26,23 @@ def main() -> None:
     parser.add_argument("--replay-capacity", type=int, default=1_000_000)
     parser.add_argument("--future-k", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--random-steps", type=int, default=10_000)
+    parser.add_argument("--random-steps", type=int)
     parser.add_argument("--update-after", type=int, default=1_000)
     parser.add_argument("--updates-per-step", type=int, default=1)
     parser.add_argument("--checkpoint-interval", type=int, default=100_000)
     parser.add_argument("--evaluation-interval", type=int, default=50_000)
     parser.add_argument("--evaluation-episodes", type=int, default=100)
+    parser.add_argument("--bc-updates", type=int, default=10_000)
+    parser.add_argument("--demo-her-updates", type=int, default=10_000)
+    parser.add_argument("--demo-fraction-start", type=float, default=0.5)
+    parser.add_argument("--demo-fraction-end", type=float, default=0.1)
+    parser.add_argument("--demo-fraction-decay-steps", type=int, default=250_000)
     args = parser.parse_args()
+
+    dataset = DemoDataset.load(args.demos) if args.demos else None
+    random_steps = (
+        args.random_steps if args.random_steps is not None else (0 if dataset else 10_000)
+    )
 
     if (args.run_dir / "progress.csv").exists() and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
@@ -62,12 +74,17 @@ def main() -> None:
         replay_capacity=args.replay_capacity,
         future_k=args.future_k,
         batch_size=args.batch_size,
-        random_steps=args.random_steps,
+        random_steps=random_steps,
         update_after=args.update_after,
         updates_per_step=args.updates_per_step,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_interval=args.evaluation_interval,
         evaluation_episodes=args.evaluation_episodes,
+        bc_updates=args.bc_updates if dataset else 0,
+        demo_her_updates=args.demo_her_updates if dataset else 0,
+        demo_fraction_start=args.demo_fraction_start if dataset else 0.0,
+        demo_fraction_end=args.demo_fraction_end if dataset else 0.0,
+        demo_fraction_decay_steps=args.demo_fraction_decay_steps,
         seed=args.seed,
     )
     try:
@@ -79,6 +96,7 @@ def main() -> None:
             args.run_dir,
             config,
             args.resume,
+            dataset.goal_episodes if dataset else (),
         )
         print(f"Saved {checkpoint}")
     finally:

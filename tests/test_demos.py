@@ -1,0 +1,46 @@
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from agent.sac import SACAgent, SACConfig
+from so101.demos import DemoDataset, ScriptedDemonstrator
+from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
+
+
+def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None:
+    env = SO101GoalEnv()
+    episode = ScriptedDemonstrator(env).collect(seed=1)
+    env.close()
+
+    assert episode is not None
+    assert episode.metadata["final_error_m"] <= 0.01
+    path = tmp_path / "demos.npz"
+    real_episode = replace(episode, metadata={**episode.metadata, "source": "real"})
+    DemoDataset((episode, real_episode)).save(path)
+    restored = DemoDataset.load(path)
+
+    assert [item.metadata["source"] for item in restored.episodes] == ["sim", "real"]
+    np.testing.assert_allclose(restored.episodes[0].actions, episode.actions)
+    assert restored.goal_episodes[0].actions.shape == (
+        SO101_GOAL_SPEC.horizon,
+        SO101_GOAL_SPEC.action_dim,
+    )
+
+
+def test_behavior_cloning_reduces_demo_action_error() -> None:
+    torch.manual_seed(0)
+    agent = SACAgent(6, 2, SACConfig(hidden_dims=(32, 32)))
+    state = torch.randn(64, 6)
+    action = torch.tanh(state[:, :2])
+    batch = {"state": state, "action": action}
+
+    with torch.no_grad():
+        initial = torch.nn.functional.mse_loss(agent.actor.deterministic(state), action)
+    for _ in range(200):
+        agent.behavior_clone(batch)
+    with torch.no_grad():
+        final = torch.nn.functional.mse_loss(agent.actor.deterministic(state), action)
+
+    assert final < initial * 0.2

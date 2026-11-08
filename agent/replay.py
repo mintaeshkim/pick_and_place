@@ -73,15 +73,21 @@ class FutureGoalReplayBuffer:
         self.position = (index + 1) % self.max_episodes
         self.episodes = min(self.episodes + 1, self.max_episodes)
 
-    def sample(self, batch_size: int, device: torch.device) -> dict[str, torch.Tensor]:
+    def sample(
+        self,
+        batch_size: int,
+        device: torch.device,
+        relabel: bool = True,
+    ) -> dict[str, torch.Tensor]:
         if self.episodes == 0:
             raise ValueError("cannot sample an empty replay buffer")
         episode = self.rng.integers(self.episodes, size=batch_size)
         timestep = self.rng.integers(self.horizon, size=batch_size)
         goal = self.desired_goals[episode].copy()
-        hindsight = self.rng.random(batch_size) < self.future_probability
-        future = self.rng.integers(timestep + 1, self.horizon + 1)
-        goal[hindsight] = self.achieved_goals[episode[hindsight], future[hindsight]]
+        if relabel:
+            hindsight = self.rng.random(batch_size) < self.future_probability
+            future = self.rng.integers(timestep + 1, self.horizon + 1)
+            goal[hindsight] = self.achieved_goals[episode[hindsight], future[hindsight]]
 
         next_achieved = self.achieved_goals[episode, timestep + 1]
         reward = np.where(
