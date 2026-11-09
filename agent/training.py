@@ -14,6 +14,7 @@ import torch
 
 from agent.goal import GoalNormalizer, GoalSpec
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
+from agent.rlpd import RLPDAgent
 from agent.sac import SACAgent
 
 
@@ -50,6 +51,37 @@ class _CSVLogger:
             writer.writerow({field: row.get(field, "") for field in self.fields})
 
 
+def sample_goal_batch(
+    replay: FutureGoalReplayBuffer,
+    demo_replay: FutureGoalReplayBuffer | None,
+    batch_size: int,
+    demo_fraction: float,
+    utd_ratio: int,
+    device: torch.device,
+) -> dict[str, torch.Tensor]:
+    """Keep the source ratio in every UTD minibatch; HER runs inside each replay."""
+    demo_count = round(batch_size * demo_fraction) if demo_replay is not None else 0
+    sources = ((replay, batch_size - demo_count), (demo_replay, demo_count))
+    parts = [
+        source.sample(count * utd_ratio, device)
+        for source, count in sources
+        if source is not None and count
+    ]
+    return {
+        key: torch.cat(
+            [part[key].reshape(utd_ratio, -1, *part[key].shape[1:]) for part in parts], dim=1
+        ).flatten(0, 1)
+        for key in parts[0]
+    }
+
+
+def _lift_streak(info: dict[str, Any], streak: int) -> int:
+    """Optional SO-101 telemetry: contact and cube center above 60 mm."""
+    cube = info.get("cube_position_true_m")
+    lifted = cube is not None and info.get("cube_gripper_contact", False) and cube[2] >= 0.06
+    return streak + 1 if lifted else 0
+
+
 def evaluate_goal_env(
     env: gym.Env,
     agent: SACAgent,
@@ -57,26 +89,34 @@ def evaluate_goal_env(
     episodes: int,
     seed: int,
 ) -> dict[str, float]:
-    successes, distances, returns = [], [], []
+    successes, distances, returns, lifts = [], [], [], []
     for episode in range(episodes):
         observation, _ = env.reset(seed=seed + episode)
         episode_return = 0.0
+        streak = longest = 0
         terminated = truncated = False
         while not (terminated or truncated):
             action = agent.act(normalizer.state(observation), deterministic=True)
             observation, reward, terminated, truncated, info = env.step(action)
             episode_return += float(reward)
+            streak = _lift_streak(info, streak)
+            longest = max(longest, streak)
         successes.append(float(info["is_success"]))
         distances.append(
             float(np.linalg.norm(observation["achieved_goal"] - observation["desired_goal"]))
         )
         returns.append(episode_return)
-    return {
+        if "cube_gripper_contact" in info:
+            lifts.append(float(longest >= 5))
+    result = {
         "episodes": float(episodes),
         "success_rate": float(np.mean(successes)),
         "mean_final_distance_m": float(np.mean(distances)),
         "mean_return": float(np.mean(returns)),
     }
+    if lifts:
+        result["lift_success_rate"] = float(np.mean(lifts))
+    return result
 
 
 def _save_checkpoint(
@@ -89,18 +129,22 @@ def _save_checkpoint(
     episode: int,
     rng: np.random.Generator,
     stage: str = "online",
+    demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> None:
     payload = {
         "schema_version": 1,
         "stage": stage,
+        "agent_type": type(agent).__name__,
         "step": step,
         "episode": episode,
         "config": asdict(config),
         "sac_config": asdict(agent.config),
+        "agent_config": asdict(agent.config),
         "agent": agent.state_dict(),
         "replay": replay.state_dict(),
         "normalizer": normalizer.state_dict(),
         "rng": rng.bit_generator.state,
+        "demo_rng": demo_replay.rng.bit_generator.state if demo_replay is not None else None,
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
     }
@@ -115,16 +159,21 @@ def _load_checkpoint(
     replay: FutureGoalReplayBuffer,
     normalizer: GoalNormalizer,
     rng: np.random.Generator,
+    demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
     if payload.get("schema_version") != 1:
         raise ValueError("unsupported goal-training checkpoint schema")
     if payload.get("stage", "online") != "online":
         raise ValueError("--resume requires an online checkpoint; BC validation cannot be skipped")
+    if payload.get("agent_type", "SACAgent") != type(agent).__name__:
+        raise ValueError("checkpoint agent type does not match the requested algorithm")
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     normalizer.load_state_dict(payload["normalizer"])
     rng.bit_generator.state = payload["rng"]
+    if demo_replay is not None and payload.get("demo_rng") is not None:
+        demo_replay.rng.bit_generator.state = payload["demo_rng"]
     torch.set_rng_state(payload["torch_rng"].cpu())
     if torch.cuda.is_available() and payload.get("cuda_rng") is not None:
         torch.cuda.set_rng_state_all([state.cpu() for state in payload["cuda_rng"]])
@@ -143,12 +192,15 @@ def train_goal_agent(
     validate_bc: Callable[[SACAgent, GoalNormalizer], dict[str, Any]] | None = None,
 ) -> Path:
     config = config or GoalTrainingConfig()
+    is_rlpd = isinstance(agent, RLPDAgent)
     counts = (
         config.total_steps,
         config.replay_capacity,
         config.batch_size,
         config.updates_per_step,
         config.evaluation_episodes,
+        config.checkpoint_interval,
+        config.evaluation_interval,
     )
     nonnegative = (
         config.random_steps,
@@ -163,6 +215,16 @@ def train_goal_agent(
     fractions = (config.demo_fraction_start, config.demo_fraction_end)
     if not all(0.0 <= fraction <= 1.0 for fraction in fractions):
         raise ValueError("demo fractions must be between zero and one")
+    if is_rlpd and (
+        config.bc_updates
+        or config.demo_her_updates
+        or fractions != (0.5, 0.5)
+        or config.updates_per_step != 1
+        or config.batch_size % 2
+    ):
+        raise ValueError(
+            "RLPD requires no pretraining, fixed 50:50 data, and one actor update per step"
+        )
     uses_demos = config.bc_updates or config.demo_her_updates or max(fractions) > 0
     if uses_demos and not demonstrations:
         raise ValueError("demo warm start requires demonstrations")
@@ -208,7 +270,7 @@ def train_goal_agent(
         torch.cuda.manual_seed_all(config.seed)
     step = episode_index = 0
     if resume is not None:
-        step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng)
+        step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng, demo_replay)
     elif demo_replay is not None:
         for demonstration in demonstrations:
             normalizer.update(
@@ -276,6 +338,7 @@ def train_goal_agent(
                 episode_index,
                 rng,
                 stage=stage,
+                demo_replay=demo_replay,
             )
             if stage == "bc":
                 assert validate_bc is not None
@@ -307,12 +370,26 @@ def train_goal_agent(
             "actor_loss",
             "alpha",
             "mean_q",
+            "mean_data_q",
+            "mean_target_q",
+            "mean_log_probability",
             "demo_fraction",
+            "critic_updates",
+            "actor_updates",
+            "lifted_with_contact",
+            "max_cube_height_m",
         ],
     )
     evaluations = _CSVLogger(
         run_dir / "evaluation.csv",
-        ["step", "episodes", "success_rate", "mean_final_distance_m", "mean_return"],
+        [
+            "step",
+            "episodes",
+            "success_rate",
+            "lift_success_rate",
+            "mean_final_distance_m",
+            "mean_return",
+        ],
     )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval
@@ -322,6 +399,30 @@ def train_goal_agent(
     best_success_rate = -1.0
     if best_evaluation_path.exists():
         best_success_rate = float(json.loads(best_evaluation_path.read_text())["success_rate"])
+    (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
+    if is_rlpd and resume is None:
+        _save_checkpoint(
+            checkpoint,
+            agent,
+            replay,
+            normalizer,
+            config,
+            step,
+            episode_index,
+            rng,
+            demo_replay=demo_replay,
+        )
+
+    def update_agent() -> dict[str, float]:
+        batch = sample_goal_batch(
+            replay,
+            demo_replay,
+            config.batch_size,
+            demo_fraction,
+            agent.config.utd_ratio if is_rlpd else 1,
+            agent.device,
+        )
+        return agent.update(normalizer.normalize_batch(batch))
 
     while step < config.total_steps:
         observation, _ = env.reset(seed=config.seed + episode_index)
@@ -332,6 +433,12 @@ def train_goal_agent(
         episode_return = 0.0
         started = time.perf_counter()
         info: dict[str, Any] = {}
+        metrics = []
+        streak = longest_lift = 0
+        decay = min(step / max(config.demo_fraction_decay_steps, 1), 1.0)
+        demo_fraction = config.demo_fraction_start + decay * (
+            config.demo_fraction_end - config.demo_fraction_start
+        )
 
         for _ in range(spec.horizon):
             state = normalizer.state(observation)
@@ -347,6 +454,10 @@ def train_goal_agent(
             terminated_flags.append(terminated)
             episode_return += float(reward)
             step += 1
+            streak = _lift_streak(info, streak)
+            longest_lift = max(longest_lift, streak)
+            if is_rlpd and replay.size >= max(config.update_after, config.batch_size):
+                metrics.append(update_agent())
             if terminated or truncated:
                 break
 
@@ -363,27 +474,13 @@ def train_goal_agent(
         )
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
 
-        metrics = []
-        demo_fraction = 0.0
-        if replay.size >= max(config.update_after, config.batch_size):
+        if not is_rlpd and replay.size >= max(config.update_after, config.batch_size):
             decay = min(step / max(config.demo_fraction_decay_steps, 1), 1.0)
             demo_fraction = config.demo_fraction_start + decay * (
                 config.demo_fraction_end - config.demo_fraction_start
             )
             for _ in range(spec.horizon * config.updates_per_step):
-                demo_count = (
-                    min(config.batch_size, round(config.batch_size * demo_fraction))
-                    if demo_replay is not None
-                    else 0
-                )
-                online_count = config.batch_size - demo_count
-                batches = []
-                if online_count:
-                    batches.append(replay.sample(online_count, agent.device))
-                if demo_count and demo_replay is not None:
-                    batches.append(demo_replay.sample(demo_count, agent.device))
-                batch = {key: torch.cat([part[key] for part in batches]) for key in batches[0]}
-                metrics.append(agent.update(normalizer.normalize_batch(batch)))
+                metrics.append(update_agent())
         averaged = (
             {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
             if metrics
@@ -402,10 +499,30 @@ def train_goal_agent(
                 ),
                 "steps_per_second": spec.horizon / elapsed,
                 "demo_fraction": demo_fraction,
+                "critic_updates": agent.critic_updates if is_rlpd else "",
+                "actor_updates": agent.actor_updates if is_rlpd else "",
+                "lifted_with_contact": (
+                    int(longest_lift >= 5) if "cube_gripper_contact" in info else ""
+                ),
+                "max_cube_height_m": info.get("max_cube_height_m", ""),
                 **averaged,
             }
         )
         episode_index += 1
+
+        if step >= next_checkpoint or step >= config.total_steps:
+            _save_checkpoint(
+                checkpoint,
+                agent,
+                replay,
+                normalizer,
+                config,
+                step,
+                episode_index,
+                rng,
+                demo_replay=demo_replay,
+            )
+            next_checkpoint += config.checkpoint_interval
 
         if step >= next_evaluation or step >= config.total_steps:
             evaluation = {
@@ -430,15 +547,9 @@ def train_goal_agent(
                     step,
                     episode_index,
                     rng,
+                    demo_replay=demo_replay,
                 )
                 best_evaluation_path.write_text(json.dumps(evaluation, indent=2) + "\n")
             next_evaluation += config.evaluation_interval
 
-        if step >= next_checkpoint or step >= config.total_steps:
-            _save_checkpoint(
-                checkpoint, agent, replay, normalizer, config, step, episode_index, rng
-            )
-            next_checkpoint += config.checkpoint_interval
-
-    (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
     return checkpoint

@@ -1,14 +1,14 @@
 # SO-101 Pick and Place
 
-Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. The current experiment
-uses state observations, direct joint deltas, and native MuJoCo position actuators. Fetch
-is retained as the algorithm check.
+Goal-conditioned RLPD with future-goal HER for SO-101 manipulation. The current experiment
+starts online RL from scratch with 50 successful demonstrations, state observations, direct
+joint deltas, and native MuJoCo position actuators. Fetch is retained as the SAC algorithm check.
 
 ## Control path
 
 ```text
 25-D state + 3-D goal
--> SAC -> five joint deltas + absolute gripper opening
+-> actor -> five joint deltas + absolute gripper opening
 -> q_cmd = clip(q_measured + delta_q, joint_min, joint_max)
 -> command latency -> native MuJoCo position actuators
 ```
@@ -36,7 +36,7 @@ The earlier Cartesian controller and `SO101FetchParityEnv` remain available for 
 ## Repository
 
 ```text
-agent/              SAC, goal normalization, replay, and shared training
+agent/              SAC, RLPD, goal normalization, replay, and shared training
 fetch/              official Fetch environment adapter
 so101/              Fetch-parity and deployment-oriented SO-101 environments
 scripts/             executable training, evaluation, and calibration entry points
@@ -68,35 +68,37 @@ On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
 
 ## Training
 
-Collect 50 verified simulation demonstrations (25 table goals and 25 air goals), then train
-BC, validate closed-loop grasp/lift, and warm-start the critic with demo-HER before full-reset
-online SAC+HER:
+The current GC-RLPD+HER run uses the existing 50 verified demonstrations (25 table goals,
+25 air goals). Actor and critics start randomly; there is no BC or offline critic pretraining.
+To regenerate the data and start a 50k experiment:
 
 ```bash
 MUJOCO_GL=egl python scripts/collect_sim_demos.py \
   --output data/so101_sim_demos_native_pd_50.npz \
   --episodes 50
 
-MUJOCO_GL=egl python scripts/train_so101_sac.py \
-  --run-dir runs/so101-native-pd-distribution-bc-seed0 \
+MUJOCO_GL=egl python scripts/train_so101_rlpd.py \
+  --run-dir runs/so101-rlpd-her-native-pd-seed0-50k \
   --demos data/so101_sim_demos_native_pd_50.npz \
-  --steps 1000000 \
+  --steps 50000 \
   --seed 0
 ```
 
-BC maximizes demo likelihood under the same tanh-Gaussian distribution used by SAC, learning
-both the mean and variance. Exact ±1 labels are treated as ±0.999 during BC so their inverse
-tanh is finite (a 0.05-point gripper-opening difference). The recorded data and actuator action
-mapping retain their existing units.
+Every critic minibatch contains 128 demo and 128 online transitions. Both buffers apply
+future-goal HER with `k=4`. Ten independent LayerNorm critics learn with 20 critic updates per
+online step, then one actor and temperature update. Targets use the minimum of two randomly
+selected target critics; the actor uses the ensemble mean. Critics are batched for GPU training.
+This follows [RLPD](https://github.com/ikostrikov/rlpd) with goal conditioning and HER added.
+The GC adaptation retains the previous actor, discount 0.98, initial temperature 0.2, target
+entropy -6, and entropy term in the critic backup.
 
-After BC, both deterministic and stochastic policies must lift the cube in at least 80% of
-20 held-out full-reset episodes. A lift requires cube center height ≥60 mm and gripper contact
-for at least 0.2 seconds; merely reaching a nearby table goal does not count. Training-seed
-rollouts are also reported when simulation demo seeds are available. Inspect `bc_evaluation.json`
-for per-episode outcomes. A failed gate saves `bc_checkpoint.pt` and stops before any critic
-updates or online collection. Pretraining checkpoints cannot bypass the gate through `--resume`.
-`pretraining.csv` records loss, sampled-action error, log probability, latent mean, and log std.
-The gate defaults can be set with `--bc-evaluation-episodes` and `--bc-min-lift-rate`.
+The first 5,000 simulation steps fill online replay with random actions, without gradient
+updates. Subsequently, updates run during each rollout using completed online episodes for
+HER future goals. Every episode starts from a full reset. Checkpoints and evaluations are
+saved every 5k steps, with 100 fixed evaluation seeds. `progress.csv` records Q, target Q,
+temperature, exact update counts, and contact-confirmed lift. A lift requires cube center
+height ≥60 mm with gripper contact for at least five steps (0.2 seconds). Goal-position success
+is reported separately in `evaluation.csv`. Checkpoints retain replay and sampling RNG states.
 
 The demonstrator uses the acceleration-continuous IK revision only as an offline data generator.
 It executes the same 6-D joint actions as the policy and records the resulting transitions. No IK
@@ -108,9 +110,10 @@ remain readable, but cannot be passed to the new 6-D trainer.
 The compressed dataset schema is shared by simulation and real collection: fixed-horizon
 observations, achieved and desired goals, normalized actions, rewards, termination flags, and
 per-episode JSON metadata with `source` set to `sim` or `real`. Demo transitions remain in a
-separate replay buffer and are sampled with future-goal HER. Their batch fraction decays from
-0.5 to 0.1 over the first 250k online steps; every online episode still starts from a normal full
-reset with a new cube and goal position.
+separate replay buffer and retain a fixed 50% batch share throughout RLPD training.
+
+The earlier BC-gated SAC diagnostic remains in `scripts/train_so101_sac.py`; it is not used
+by the RLPD entry point. Official Fetch and older SO-101 SAC experiments remain available below.
 
 Earlier SO-101 Fetch-shaped diagnostic:
 
@@ -139,9 +142,9 @@ MUJOCO_GL=egl python scripts/train_fetch_sac.py \
   --seed 0
 ```
 
-Fetch and the new SO-101 run share the same SAC implementation, running normalization, sparse
-goal reward, and sample-time future HER with `k=4`. Their controller and horizon intentionally
-differ because SO-101 training uses actions the physical arm can execute.
+Fetch uses SAC; the current SO-101 run uses its RLPD extension. Both share running normalization,
+sparse goal reward, and sample-time future HER with `k=4`. Their controller and horizon
+intentionally differ because SO-101 training uses actions the physical arm can execute.
 
 Evaluate an exported SO-101 policy with the fixed 20-task suite:
 

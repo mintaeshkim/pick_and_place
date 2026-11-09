@@ -86,7 +86,7 @@ class SACAgent:
         self.state_dim, self.action_dim = state_dim, action_dim
         self.device = torch.device(device)
         self.actor = Actor(state_dim, action_dim, self.config).to(self.device)
-        self.critic = TwinCritic(state_dim, action_dim, self.config.hidden_dims).to(self.device)
+        self.critic = self._make_critic().to(self.device)
         self.target_critic = copy.deepcopy(self.critic).requires_grad_(False)
         self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=self.config.actor_lr)
         self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=self.config.critic_lr)
@@ -100,6 +100,12 @@ class SACAgent:
         self.target_entropy = (
             -float(action_dim) if self.config.target_entropy is None else self.config.target_entropy
         )
+
+    def _make_critic(self) -> nn.Module:
+        return TwinCritic(self.state_dim, self.action_dim, self.config.hidden_dims)
+
+    def _policy_q(self, state: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
+        return torch.minimum(*self.critic(state, action))
 
     @property
     def alpha(self) -> torch.Tensor:
@@ -156,13 +162,11 @@ class SACAgent:
         self._update_target_critic()
         return float(loss.detach())
 
-    def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+    def _update_actor(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
         state = batch["state"]
-        critic_loss = self._update_critic(batch)
-
         self.critic.requires_grad_(False)
         policy_action, log_probability = self.actor.sample(state)
-        policy_q = torch.minimum(*self.critic(state, policy_action))
+        policy_q = self._policy_q(state, policy_action)
         actor_loss = (self.alpha.detach() * log_probability - policy_q).mean()
         self.actor_optimizer.zero_grad(set_to_none=True)
         actor_loss.backward()
@@ -174,15 +178,19 @@ class SACAgent:
         alpha_loss.backward()
         self.alpha_optimizer.step()
 
-        self._update_target_critic()
-
         return {
-            "critic_loss": float(critic_loss.detach()),
             "actor_loss": float(actor_loss.detach()),
             "alpha_loss": float(alpha_loss.detach()),
             "alpha": float(self.alpha.detach()),
             "mean_q": float(policy_q.detach().mean()),
+            "mean_log_probability": float(log_probability.detach().mean()),
         }
+
+    def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+        critic_loss = self._update_critic(batch)
+        metrics = self._update_actor(batch)
+        self._update_target_critic()
+        return {"critic_loss": float(critic_loss.detach()), **metrics}
 
     def state_dict(self) -> dict[str, object]:
         return {
