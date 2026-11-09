@@ -261,6 +261,11 @@ def train_goal_agent(
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval
     checkpoint = run_dir / "checkpoint.pt"
+    best_checkpoint = run_dir / "best_checkpoint.pt"
+    best_evaluation_path = run_dir / "best_evaluation.json"
+    best_success_rate = -1.0
+    if best_evaluation_path.exists():
+        best_success_rate = float(json.loads(best_evaluation_path.read_text())["success_rate"])
 
     while step < config.total_steps:
         observation, _ = env.reset(seed=config.seed + episode_index)
@@ -347,18 +352,30 @@ def train_goal_agent(
         episode_index += 1
 
         if step >= next_evaluation or step >= config.total_steps:
-            evaluations.write(
-                {
-                    "step": step,
-                    **evaluate_goal_env(
-                        evaluation_env,
-                        agent,
-                        normalizer,
-                        config.evaluation_episodes,
-                        config.seed + 1_000_000,
-                    ),
-                }
-            )
+            evaluation = {
+                "step": step,
+                **evaluate_goal_env(
+                    evaluation_env,
+                    agent,
+                    normalizer,
+                    config.evaluation_episodes,
+                    config.seed + 1_000_000,
+                ),
+            }
+            evaluations.write(evaluation)
+            if evaluation["success_rate"] > best_success_rate:
+                best_success_rate = evaluation["success_rate"]
+                _save_checkpoint(
+                    best_checkpoint,
+                    agent,
+                    replay,
+                    normalizer,
+                    config,
+                    step,
+                    episode_index,
+                    rng,
+                )
+                best_evaluation_path.write_text(json.dumps(evaluation, indent=2) + "\n")
             next_evaluation += config.evaluation_interval
 
         if step >= next_checkpoint or step >= config.total_steps:
