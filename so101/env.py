@@ -10,7 +10,7 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101.config import ControlConfig, ResetConfig, TaskConfig, VisionConfig
+from so101.config import ControlConfig, ResetConfig, ServoConfig, TaskConfig, VisionConfig
 from so101.contracts import (
     ARM_JOINTS,
     CartesianAction,
@@ -20,6 +20,7 @@ from so101.contracts import (
 )
 from so101.control import JointCommand, JointTarget
 from so101.controller import CartesianController
+from so101.servo import PositionServo
 from so101.vision import CameraCalibration, ColorCubeEstimator
 
 ASSETS = Path(__file__).parent / "assets"
@@ -39,7 +40,12 @@ def build_model() -> mujoco.MjModel:
 
 class _World:
     def __init__(
-        self, control: ControlConfig, height: int, width: int, render_enabled: bool = True
+        self,
+        control: ControlConfig,
+        servo: ServoConfig,
+        height: int,
+        width: int,
+        render_enabled: bool = True,
     ):
         self.model = build_model()
         self.substeps = max(1, round(1 / (control.fps * self.model.opt.timestep)))
@@ -50,10 +56,12 @@ class _World:
         )
         self.height, self.width = height, width
 
-        self.qadr = np.array([self.model.joint(name).qposadr[0] for name in ALL_JOINTS])
-        self.dadr = np.array([self.model.joint(name).dofadr[0] for name in ARM_JOINTS])
+        self.joints = np.array([self.model.joint(name).id for name in ALL_JOINTS])
+        self.qadr = self.model.jnt_qposadr[self.joints]
+        self.dadr = self.model.jnt_dofadr[self.joints]
+        self.position_low, self.position_high = self.model.jnt_range[self.joints].T.copy()
         self.actuators = np.array([self.model.actuator(name).id for name in ALL_JOINTS])
-        self.ctrl_low, self.ctrl_high = self.model.actuator_ctrlrange[self.actuators].T.copy()
+        self.servo = PositionServo(servo, self.model.opt.timestep)
         self.cube_body = self.model.body("cube").id
         self.cube_geom = self.model.geom("cube_geom").id
         self.cube_qadr = self.model.joint("cube_free").qposadr[0]
@@ -90,17 +98,19 @@ class _World:
     ) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
-        self.data.ctrl[self.actuators] = self.data.qpos[self.qadr]
+        self.data.ctrl[self.actuators] = 0.0
         self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [*cube_position, 1, 0, 0, 0]
         self.model.site_pos[self.goal_site] = goal_xyz
         mujoco.mj_forward(self.model, self.data)
-        if settle_steps:
-            mujoco.mj_step(self.model, self.data, nstep=self.substeps * settle_steps)
-        initial_control = self.data.ctrl[self.actuators].copy()
+        initial_goal = self.data.qpos[self.qadr].copy()
+        self.servo.reset(initial_goal)
         self.command_queues = [
             deque([float(value)] * delay)
-            for value, delay in zip(initial_control, self.command_delay_steps, strict=True)
+            for value, delay in zip(initial_goal, self.command_delay_steps, strict=True)
         ]
+        if settle_steps:
+            for _ in range(self.substeps * settle_steps):
+                self._servo_step()
 
     def grasp_center(self, joint_state: NDArray) -> NDArray:
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
@@ -109,22 +119,27 @@ class _World:
 
     def to_mujoco(self, joint_state: NDArray) -> NDArray:
         values = np.deg2rad(np.asarray(joint_state, dtype=np.float64))
-        values[5] = self.ctrl_low[5] + joint_state[5] / 100.0 * (
-            self.ctrl_high[5] - self.ctrl_low[5]
+        values[5] = self.position_low[5] + joint_state[5] / 100.0 * (
+            self.position_high[5] - self.position_low[5]
         )
-        return np.clip(values, self.ctrl_low, self.ctrl_high)
+        return np.clip(values, self.position_low, self.position_high)
 
     def joint_state(self) -> NDArray:
         values = np.rad2deg(self.data.qpos[self.qadr])
         values[5] = (
-            (self.data.qpos[self.qadr[5]] - self.ctrl_low[5])
-            / (self.ctrl_high[5] - self.ctrl_low[5])
+            (self.data.qpos[self.qadr[5]] - self.position_low[5])
+            / (self.position_high[5] - self.position_low[5])
             * 100.0
         )
         return values.astype(np.float32)
 
     def joint_velocity(self) -> NDArray:
-        return np.rad2deg(self.data.qvel[self.dadr]).astype(np.float32)
+        return np.rad2deg(self.data.qvel[self.dadr[:5]]).astype(np.float32)
+
+    def _servo_step(self) -> None:
+        torque = self.servo.step(self.data.qpos[self.qadr], self.data.qvel[self.dadr])
+        self.data.ctrl[self.actuators] = torque
+        mujoco.mj_step(self.model, self.data)
 
     def apply(self, command: JointTarget | JointCommand) -> None:
         target = np.append(command.joint_target_deg, command.gripper_target)
@@ -133,8 +148,9 @@ class _World:
         for index, (queue, value) in enumerate(zip(self.command_queues, desired, strict=True)):
             queue.append(float(value))
             delayed[index] = queue.popleft()
-        self.data.ctrl[self.actuators] = delayed
-        mujoco.mj_step(self.model, self.data, nstep=self.substeps)
+        self.servo.set_goal(delayed)
+        for _ in range(self.substeps):
+            self._servo_step()
 
     def render(self) -> NDArray:
         if self.renderer is None:
@@ -192,6 +208,7 @@ class PickAndPlaceEnv(gym.Env):
         self,
         task: TaskConfig | None = None,
         control: ControlConfig | None = None,
+        servo: ServoConfig | None = None,
         vision: VisionConfig | None = None,
         reset_config: ResetConfig | None = None,
         image_size: tuple[int, int] = (480, 640),
@@ -201,6 +218,7 @@ class PickAndPlaceEnv(gym.Env):
         super().__init__()
         task = task or TaskConfig()
         control = control or ControlConfig()
+        servo = servo or ServoConfig()
         vision = vision or VisionConfig()
         reset_config = reset_config or ResetConfig()
         if task.fps != control.fps:
@@ -211,11 +229,12 @@ class PickAndPlaceEnv(gym.Env):
             raise ValueError("air goal probability must be between zero and one")
         if task.air_goal_height_m[0] > task.air_goal_height_m[1]:
             raise ValueError("air goal heights must be ordered")
-        self.task, self.control_config = task, control
+        self.task, self.control_config, self.servo_config = task, control, servo
         self.set_reset_distribution(reset_config)
         self.observation_source, self.include_pixels = observation_source, include_pixels
         self.world = _World(
             control,
+            servo,
             *image_size,
             render_enabled=observation_source == "vision" or include_pixels,
         )
@@ -412,6 +431,10 @@ class PickAndPlaceEnv(gym.Env):
                     "ik_joint_action": self.last_ik_action.as_vector(),
                     "measured_joint_deg": self.last_measured_joint_deg,
                     "joint_target_deg": self.last_command.joint_target_deg,
+                    "servo_reference_deg": np.rad2deg(
+                        self.world.servo.reference_position[:5]
+                    ).astype(np.float32),
+                    "servo_torque_nm": self.world.servo.last_torque.copy().astype(np.float32),
                     "ik_position_error_m": self.last_ik_position_error_m,
                     "ik_joint_scale": self.last_ik_joint_scale,
                     "safety_intervened": self.last_command.limited,

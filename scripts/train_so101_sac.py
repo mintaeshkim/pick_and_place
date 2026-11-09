@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import torch
@@ -9,7 +10,7 @@ import torch
 from agent.sac import SACAgent, SACConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
 from so101.demos import DemoDataset
-from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
+from so101.goal_env import SO101_GOAL_SPEC, SO101_SERVO, SO101GoalEnv
 
 
 def main() -> None:
@@ -51,6 +52,7 @@ def main() -> None:
         json.dumps(
             {
                 "environment": "SO101GoalEnv",
+                "servo_config": asdict(SO101_SERVO),
                 **{
                     key: str(value) if isinstance(value, Path) else value
                     for key, value in vars(args).items()

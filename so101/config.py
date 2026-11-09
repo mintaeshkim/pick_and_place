@@ -59,6 +59,19 @@ class ControlConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ServoConfig:
+    """Provisional STS3215 response model; replace these values after system ID."""
+
+    # The inner servo must be faster than the deployment-side command limits.
+    max_velocity_deg_s: tuple[float, ...] = (300.0,) * 6
+    max_acceleration_deg_s2: tuple[float, ...] = (1200.0,) * 6
+    profile_frequency_hz: float = 15.0
+    kp_nm_rad: tuple[float, ...] = (200.0, 200.0, 200.0, 200.0, 200.0, 80.0)
+    kd_nm_s_rad: tuple[float, ...] = (4.2, 4.2, 4.2, 4.2, 4.2, 2.4)
+    max_torque_nm: tuple[float, ...] = (2.94, 2.94, 2.94, 2.94, 2.94, 2.94)
+
+
+@dataclass(frozen=True, slots=True)
 class VisionConfig:
     cube_size_m: float = 0.03
     red_hue_low: tuple[int, int] = (0, 10)

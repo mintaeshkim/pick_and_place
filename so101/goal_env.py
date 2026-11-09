@@ -8,7 +8,7 @@ from gymnasium import spaces
 from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
-from so101.config import ControlConfig, TaskConfig
+from so101.config import ControlConfig, ServoConfig, TaskConfig
 from so101.contracts import Observation
 from so101.env import PickAndPlaceEnv
 from so101.normalization import PolicyCodec
@@ -36,6 +36,7 @@ SO101_CONTROL = ControlConfig(
     joint_command_latency_s=(1 / SO101_TASK.fps,) * 5,
     gripper_command_latency_s=2 / SO101_TASK.fps,
 )
+SO101_SERVO = ServoConfig()
 
 
 class GoalObservationEncoder:
@@ -87,6 +88,7 @@ class SO101GoalEnv(gym.Env):
         image_size: tuple[int, int] = (120, 160),
         task: TaskConfig = SO101_TASK,
         control: ControlConfig = SO101_CONTROL,
+        servo: ServoConfig = SO101_SERVO,
     ):
         super().__init__()
         if task.fps != control.fps:
@@ -100,11 +102,12 @@ class SO101GoalEnv(gym.Env):
         self.base = PickAndPlaceEnv(
             task=task,
             control=control,
+            servo=servo,
             image_size=image_size,
             observation_source=observation_source,
             include_pixels=False,
         )
-        self.task, self.control_config = task, control
+        self.task, self.control_config, self.servo_config = task, control, servo
         self.codec = PolicyCodec(task, control)
         self.max_cartesian_delta_m = self.codec.max_cartesian_delta_m
         self.action_space = spaces.Box(-1.0, 1.0, (self.goal_spec.action_dim,), np.float32)

@@ -105,7 +105,8 @@ def test_full_reset_controller_can_grasp_and_lift_without_safety_blocking() -> N
     move(cube + [0, 0, 0.06], 1.0, 35)
     move(cube + [0, 0, 0.005], 1.0, 30)
     move(env.base.world.gripper_position, -1.0, 20)
-    info = move(env.base.world.gripper_position + [0, 0, 0.08], -1.0, 40)
+    # The sampled servo reaches the goal through a finite-bandwidth internal profile.
+    info = move(env.base.world.gripper_position + [0, 0, 0.08], -1.0, 50)
 
     assert info["max_cube_height_m"] > 0.08
     assert info["cube_gripper_contact"]
