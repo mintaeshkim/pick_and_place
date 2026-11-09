@@ -170,6 +170,68 @@ motion limits with measured values before physical policy execution.
 The camera, policy inference, rate limits, FK check, and robot control run locally on the M1 Mac.
 The GPU server is used only for training.
 
+### D435i connection check
+
+Use a fixed overhead camera about 60–70 cm above the table and a fixed oblique camera about
+50–70 cm from the work area, looking down at about 45 degrees. Both should cover the tabletop
+and the full 20 cm lift volume. Attach cameras by serial number after identifying their views.
+
+Install the official `pyrealsense2` SDK separately from the robot driver. On Linux, use
+`python -m pip install pyrealsense2`. On Apple Silicon, the tested version is librealsense
+`v2.59.1`, built outside this repository into the existing `so101` conda environment:
+
+```bash
+conda activate so101
+brew install cmake libusb pkg-config
+git clone --depth 1 --branch v2.59.1 https://github.com/realsenseai/librealsense.git \
+  "$HOME/.cache/so101/librealsense-v2.59.1"
+cmake -S "$HOME/.cache/so101/librealsense-v2.59.1" \
+  -B "$HOME/.cache/so101/librealsense-v2.59.1/build" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
+  -DFORCE_RSUSB_BACKEND=ON -DBUILD_PYTHON_BINDINGS=ON \
+  -DPYTHON_EXECUTABLE="$CONDA_PREFIX/bin/python" \
+  -DPython_EXECUTABLE="$CONDA_PREFIX/bin/python" \
+  -DPYTHON_INSTALL_DIR="$CONDA_PREFIX/lib/python3.12/site-packages/pyrealsense2" \
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF \
+  -DBUILD_GRAPHICAL_EXAMPLES=OFF -DBUILD_GLSL_EXTENSIONS=OFF \
+  -DBUILD_WITH_DDS=OFF -DCHECK_FOR_UPDATES=OFF -DENABLE_STATS=OFF \
+  -DBUILD_ROSBAG2=OFF -DBUILD_RS2_ALL=OFF
+cmake --build "$HOME/.cache/so101/librealsense-v2.59.1/build" --parallel 6
+cmake --install "$HOME/.cache/so101/librealsense-v2.59.1/build"
+```
+
+See the [official macOS SDK instructions](https://github.com/realsenseai/librealsense/blob/master/doc/installation_osx.md).
+macOS USB access can require sudo; the current SDK does not support RealSense Viewer on macOS.
+Use the headless connection check below. It never sends robot commands or changes firmware.
+
+```bash
+python scripts/check_realsense.py --list
+python scripts/check_realsense.py --output data/cameras/check_001 --seconds 15
+# With USB 2 cables, explicitly request the lower-bandwidth supported profile:
+python scripts/check_realsense.py --usb2 --output data/cameras/check_usb2_001 --seconds 15
+```
+
+The USB 3 profile is RGB 1280×720 at 30 fps plus depth 848×480 at 30 fps. The USB 2 profile is
+RGB 640×480 at 30 fps plus depth 640×480 at 15 fps. USB 2 is sufficient for calibration and
+initial slow experiments; its lower depth rate must be accounted for before evaluating fast
+motion. The script does not silently downgrade a USB 3 request. If device access fails on
+macOS, rerun the command with `sudo` and the absolute path to the conda Python executable.
+
+Capture runs each camera independently for the same host time window after two seconds of
+warmup. Each serial-number subdirectory contains `frames.csv`, the final RGB image `color.png`,
+unmodified 16-bit `depth_raw.png`, and `depth_preview.png` (0.15–1.0 m visualization).
+`session.json` stores actual capture rates, repeated/missing frame IDs, valid-depth fraction,
+SDK/firmware versions, USB link type, and factory intrinsics/extrinsics/depth scale. Missing frame
+IDs can reflect SDK frame matching or acquisition loss; they do not establish USB packet loss.
+
+Read start/end timestamps use host monotonic ns. Color/depth timestamps and their clock domains
+are logged separately; timestamps in different device clock domains cannot be compared directly.
+Raw depth is in its native camera coordinates, **not aligned to RGB**, even if image dimensions
+match. This connection test uses default exposure settings and does not synchronize cameras.
+After checking both views and frame rates, set exposure/white balance and calibrate each fixed
+camera to the common table frame before estimating cube positions.
+
 ### Single-joint system identification
 
 Activate `so101` and install the hardware extra above. Start with one clear, calibrated pose and
