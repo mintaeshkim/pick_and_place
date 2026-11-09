@@ -31,8 +31,8 @@
     <default class="sts3215">
       <geom contype="0" conaffinity="0"/>
       <joint damping="0.60" frictionloss="0.052" armature="0.028"/>
-      <!-- Torque is supplied by the sampled position-servo model in servo.py. -->
-      <motor ctrllimited="true" ctrlrange="-2.94 2.94" forcerange="-2.94 2.94"/>
+      <!-- Original SO-101 MuJoCo position actuator. -->
+      <position kp="998.22" kv="2.731" forcerange="-2.94 2.94"/>
     </default>
 
     <default class="backlash">
@@ -249,11 +249,11 @@
   </worldbody>
 
   <actuator>
-    <motor class="sts3215" name="shoulder_pan" joint="shoulder_pan"/>
-    <motor class="sts3215" name="shoulder_lift" joint="shoulder_lift"/>
-    <motor class="sts3215" name="elbow_flex" joint="elbow_flex"/>
-    <motor class="sts3215" name="wrist_flex" joint="wrist_flex"/>
-    <motor class="sts3215" name="wrist_roll" joint="wrist_roll"/>
-    <motor class="sts3215" name="gripper" joint="gripper"/>
+    <position class="sts3215" name="shoulder_pan" joint="shoulder_pan" ctrlrange="-1.91986 1.91986"/>
+    <position class="sts3215" name="shoulder_lift" joint="shoulder_lift" ctrlrange="-1.74533 1.74533"/>
+    <position class="sts3215" name="elbow_flex" joint="elbow_flex" ctrlrange="-1.69 1.69"/>
+    <position class="sts3215" name="wrist_flex" joint="wrist_flex" ctrlrange="-1.65806 1.65806"/>
+    <position class="sts3215" name="wrist_roll" joint="wrist_roll" ctrlrange="-2.74385 2.84121"/>
+    <position class="sts3215" name="gripper" joint="gripper" ctrlrange="-0.17453 1.74533"/>
   </actuator>
 </mujoco>

@@ -34,6 +34,7 @@ class ResetConfig:
 @dataclass(frozen=True, slots=True)
 class ControlConfig:
     fps: int = 30
+    max_joint_delta_rad: tuple[float, ...] = (0.1,) * 5
     max_cartesian_velocity_m_s: tuple[float, float, float] = (0.20, 0.20, 0.20)
     ik_damping: float = 0.01
     ik_iterations: int = 24

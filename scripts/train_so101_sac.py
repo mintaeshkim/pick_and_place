@@ -1,4 +1,4 @@
-"""Train SAC+HER through the controller used for SO-101 deployment."""
+"""Train state-based SAC+HER with direct joint deltas and position actuators."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ import torch
 from agent.sac import SACAgent, SACConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
 from so101.demos import DemoDataset
-from so101.goal_env import SO101_GOAL_SPEC, SO101_SERVO, SO101GoalEnv
+from so101.goal_env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK, SO101GoalEnv
 
 
 def main() -> None:
@@ -41,6 +41,9 @@ def main() -> None:
     args = parser.parse_args()
 
     dataset = DemoDataset.load(args.demos) if args.demos else None
+    if dataset:
+        for episode in dataset.episodes:
+            episode.validate(SO101_GOAL_SPEC)
     random_steps = (
         args.random_steps if args.random_steps is not None else (0 if dataset else 10_000)
     )
@@ -52,7 +55,11 @@ def main() -> None:
         json.dumps(
             {
                 "environment": "SO101GoalEnv",
-                "servo_config": asdict(SO101_SERVO),
+                "action_mode": "joint_delta_measured+absolute_gripper",
+                "actuator": "mujoco_position",
+                "control_config": asdict(SO101_CONTROL),
+                "task_config": asdict(SO101_TASK),
+                "goal_spec": asdict(SO101_GOAL_SPEC),
                 **{
                     key: str(value) if isinstance(value, Path) else value
                     for key, value in vars(args).items()

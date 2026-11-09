@@ -10,7 +10,7 @@ import numpy as np
 from gymnasium import spaces
 from numpy.typing import NDArray
 
-from so101.config import ControlConfig, ResetConfig, ServoConfig, TaskConfig, VisionConfig
+from so101.config import ControlConfig, ResetConfig, TaskConfig, VisionConfig
 from so101.contracts import (
     ARM_JOINTS,
     CartesianAction,
@@ -18,9 +18,8 @@ from so101.contracts import (
     JointAction,
     Observation,
 )
-from so101.control import JointCommand, JointTarget
+from so101.control import JointCommand, JointTarget, direct_joint_target
 from so101.controller import CartesianController
-from so101.servo import PositionServo
 from so101.vision import CameraCalibration, ColorCubeEstimator
 
 ASSETS = Path(__file__).parent / "assets"
@@ -29,6 +28,7 @@ ALL_JOINTS = (*ARM_JOINTS, "gripper")
 RESET_STAGES = ("grasped", "grasp_ready", "pregrasp", "full")
 ResetStage = Literal["grasped", "grasp_ready", "pregrasp", "full"]
 ObservationSource = Literal["vision", "oracle"]
+ActionMode = Literal["cartesian", "joint"]
 
 
 def build_model() -> mujoco.MjModel:
@@ -42,7 +42,6 @@ class _World:
     def __init__(
         self,
         control: ControlConfig,
-        servo: ServoConfig,
         height: int,
         width: int,
         render_enabled: bool = True,
@@ -59,9 +58,10 @@ class _World:
         self.joints = np.array([self.model.joint(name).id for name in ALL_JOINTS])
         self.qadr = self.model.jnt_qposadr[self.joints]
         self.dadr = self.model.jnt_dofadr[self.joints]
-        self.position_low, self.position_high = self.model.jnt_range[self.joints].T.copy()
         self.actuators = np.array([self.model.actuator(name).id for name in ALL_JOINTS])
-        self.servo = PositionServo(servo, self.model.opt.timestep)
+        self.position_low, self.position_high = self.model.actuator_ctrlrange[
+            self.actuators
+        ].T.copy()
         self.cube_body = self.model.body("cube").id
         self.cube_geom = self.model.geom("cube_geom").id
         self.cube_qadr = self.model.joint("cube_free").qposadr[0]
@@ -98,19 +98,18 @@ class _World:
     ) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
-        self.data.ctrl[self.actuators] = 0.0
+        self.data.ctrl[self.actuators] = self.data.qpos[self.qadr]
         self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [*cube_position, 1, 0, 0, 0]
         self.model.site_pos[self.goal_site] = goal_xyz
         mujoco.mj_forward(self.model, self.data)
         initial_goal = self.data.qpos[self.qadr].copy()
-        self.servo.reset(initial_goal)
+        self.data.ctrl[self.actuators] = initial_goal
         self.command_queues = [
             deque([float(value)] * delay)
             for value, delay in zip(initial_goal, self.command_delay_steps, strict=True)
         ]
         if settle_steps:
-            for _ in range(self.substeps * settle_steps):
-                self._servo_step()
+            mujoco.mj_step(self.model, self.data, nstep=self.substeps * settle_steps)
 
     def grasp_center(self, joint_state: NDArray) -> NDArray:
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
@@ -136,11 +135,6 @@ class _World:
     def joint_velocity(self) -> NDArray:
         return np.rad2deg(self.data.qvel[self.dadr[:5]]).astype(np.float32)
 
-    def _servo_step(self) -> None:
-        torque = self.servo.step(self.data.qpos[self.qadr], self.data.qvel[self.dadr])
-        self.data.ctrl[self.actuators] = torque
-        mujoco.mj_step(self.model, self.data)
-
     def apply(self, command: JointTarget | JointCommand) -> None:
         target = np.append(command.joint_target_deg, command.gripper_target)
         desired = self.to_mujoco(target)
@@ -148,9 +142,8 @@ class _World:
         for index, (queue, value) in enumerate(zip(self.command_queues, desired, strict=True)):
             queue.append(float(value))
             delayed[index] = queue.popleft()
-        self.servo.set_goal(delayed)
-        for _ in range(self.substeps):
-            self._servo_step()
+        self.data.ctrl[self.actuators] = delayed
+        mujoco.mj_step(self.model, self.data, nstep=self.substeps)
 
     def render(self) -> NDArray:
         if self.renderer is None:
@@ -208,17 +201,16 @@ class PickAndPlaceEnv(gym.Env):
         self,
         task: TaskConfig | None = None,
         control: ControlConfig | None = None,
-        servo: ServoConfig | None = None,
         vision: VisionConfig | None = None,
         reset_config: ResetConfig | None = None,
         image_size: tuple[int, int] = (480, 640),
         observation_source: ObservationSource = "vision",
         include_pixels: bool = True,
+        action_mode: ActionMode = "cartesian",
     ):
         super().__init__()
         task = task or TaskConfig()
         control = control or ControlConfig()
-        servo = servo or ServoConfig()
         vision = vision or VisionConfig()
         reset_config = reset_config or ResetConfig()
         if task.fps != control.fps:
@@ -229,28 +221,35 @@ class PickAndPlaceEnv(gym.Env):
             raise ValueError("air goal probability must be between zero and one")
         if task.air_goal_height_m[0] > task.air_goal_height_m[1]:
             raise ValueError("air goal heights must be ordered")
-        self.task, self.control_config, self.servo_config = task, control, servo
+        if action_mode not in ("cartesian", "joint"):
+            raise ValueError(f"unknown action mode: {action_mode}")
+        self.task, self.control_config, self.action_mode = task, control, action_mode
         self.set_reset_distribution(reset_config)
         self.observation_source, self.include_pixels = observation_source, include_pixels
         self.world = _World(
             control,
-            servo,
             *image_size,
             render_enabled=observation_source == "vision" or include_pixels,
         )
         self.estimator = ColorCubeEstimator(vision)
-        self.controller = CartesianController(self.world.model, control)
+        self.controller = (
+            CartesianController(self.world.model, control) if action_mode == "cartesian" else None
+        )
         self.goal_xyz = np.zeros(3)
         self.reset_stage: ResetStage = "full"
         self.steps = 0
         self.max_cube_height_m = 0.0
-        self.last_command: JointCommand | None = None
+        self.last_command: JointTarget | JointCommand | None = None
         self.last_ik_position_error_m = 0.0
         self.last_ik_joint_scale = 1.0
-        self.last_requested_action: CartesianAction | None = None
+        self.last_requested_action: CartesianAction | JointAction | None = None
         self.last_ik_action: JointAction | None = None
 
-        max_delta = np.asarray(control.max_cartesian_velocity_m_s) / control.fps
+        max_delta = (
+            np.asarray(control.max_cartesian_velocity_m_s) / control.fps
+            if action_mode == "cartesian"
+            else np.rad2deg(control.max_joint_delta_rad)
+        )
         self.action_space = spaces.Box(
             np.append(-max_delta, control.gripper_min).astype(np.float32),
             np.append(max_delta, control.gripper_max).astype(np.float32),
@@ -428,24 +427,28 @@ class PickAndPlaceEnv(gym.Env):
             info.update(
                 {
                     "requested_action": self.last_requested_action.as_vector(),
-                    "ik_joint_action": self.last_ik_action.as_vector(),
                     "measured_joint_deg": self.last_measured_joint_deg,
                     "joint_target_deg": self.last_command.joint_target_deg,
-                    "servo_reference_deg": np.rad2deg(
-                        self.world.servo.reference_position[:5]
-                    ).astype(np.float32),
-                    "servo_torque_nm": self.world.servo.last_torque.copy().astype(np.float32),
-                    "ik_position_error_m": self.last_ik_position_error_m,
-                    "ik_joint_scale": self.last_ik_joint_scale,
-                    "safety_intervened": self.last_command.limited,
-                    "joint_limited": self.last_command.joint_limited,
-                    "fk_limited": self.last_command.fk_limited,
-                    "safety_scale": self.last_command.safety_scale,
+                    "gripper_target": self.last_command.gripper_target,
+                    "actuator_target_rad": self.world.data.ctrl[self.world.actuators].copy(),
+                    "actuator_force_nm": self.world.data.actuator_force[
+                        self.world.actuators
+                    ].copy(),
                     "executed_cartesian_delta_m": (
                         self.world.gripper_position - self.last_gripper_position_m
                     ).astype(np.float32),
                 }
             )
+            if isinstance(self.last_command, JointCommand):
+                info.update(
+                    ik_joint_action=self.last_ik_action.as_vector(),
+                    ik_position_error_m=self.last_ik_position_error_m,
+                    ik_joint_scale=self.last_ik_joint_scale,
+                    safety_intervened=self.last_command.limited,
+                    joint_limited=self.last_command.joint_limited,
+                    fk_limited=self.last_command.fk_limited,
+                    safety_scale=self.last_command.safety_scale,
+                )
         return info
 
     def reset(
@@ -456,7 +459,8 @@ class PickAndPlaceEnv(gym.Env):
             options or {}
         )
         self.world.reset(cube, self.goal_xyz, joints, settle_steps)
-        self.controller.reset()
+        if self.controller is not None:
+            self.controller.reset()
         self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
         self.last_command = None
@@ -467,16 +471,23 @@ class PickAndPlaceEnv(gym.Env):
         return observation_dict, self._info(observation)
 
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
-        parsed = CartesianAction.from_array(action)
+        parsed = (
+            CartesianAction.from_array(action)
+            if self.action_mode == "cartesian"
+            else JointAction.from_array(action)
+        )
         measured = self.world.joint_state()
         self.last_measured_joint_deg = measured[:5].copy()
         self.last_gripper_position_m = self.world.gripper_position
         self.last_requested_action = parsed
-        result = self.controller.command(measured, parsed)
-        self.last_ik_action = result.ik_action
-        self.last_command = result.command
-        self.last_ik_position_error_m = result.ik_position_error_m
-        self.last_ik_joint_scale = result.ik_joint_scale
+        if self.controller is not None:
+            result = self.controller.command(measured, parsed)
+            self.last_ik_action = result.ik_action
+            self.last_command = result.command
+            self.last_ik_position_error_m = result.ik_position_error_m
+            self.last_ik_joint_scale = result.ik_joint_scale
+        else:
+            self.last_command = direct_joint_target(measured[:5], parsed, self.control_config)
         self.world.apply(self.last_command)
         self.steps += 1
 

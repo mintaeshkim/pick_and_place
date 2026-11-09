@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +11,10 @@ from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
+from so101.contracts import CartesianAction
 from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
+from so101.kinematics import MujocoIK
+from so101.normalization import ActionBoundsError
 
 DEMO_SCHEMA_VERSION = 1
 
@@ -26,7 +29,12 @@ class DemoEpisode:
     terminated: NDArray
     metadata: dict[str, Any]
 
-    def validate(self, spec: GoalSpec = SO101_GOAL_SPEC) -> None:
+    def validate(self, spec: GoalSpec | None = None) -> None:
+        # Old Cartesian datasets remain readable, but training checks its exact spec.
+        if spec is None:
+            spec = replace(SO101_GOAL_SPEC, action_dim=self.actions.shape[-1])
+        if spec.action_dim not in (4, 6):
+            raise ValueError("demo action must be Cartesian (4D) or joint (6D)")
         expected = {
             "observations": (spec.horizon + 1, spec.observation_dim),
             "achieved_goals": (spec.horizon + 1, spec.goal_dim),
@@ -36,8 +44,13 @@ class DemoEpisode:
             "terminated": (spec.horizon,),
         }
         for name, shape in expected.items():
-            if np.asarray(getattr(self, name)).shape != shape:
+            value = np.asarray(getattr(self, name))
+            if value.shape != shape:
                 raise ValueError(f"{name} must have shape {shape}")
+            if not np.all(np.isfinite(value)):
+                raise ValueError(f"{name} must contain finite values")
+        if np.max(np.abs(self.actions)) > 1.0 + 1e-5:
+            raise ValueError("demo actions must be normalized to [-1, 1]")
         if self.metadata.get("source") not in ("sim", "real"):
             raise ValueError("demo metadata source must be sim or real")
 
@@ -61,6 +74,8 @@ class DemoDataset:
             raise ValueError("demo dataset cannot be empty")
         for episode in self.episodes:
             episode.validate()
+        if len({episode.actions.shape[-1] for episode in self.episodes}) != 1:
+            raise ValueError("cannot mix Cartesian and joint demonstrations")
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
@@ -109,10 +124,13 @@ class DemoDataset:
 
 
 class ScriptedDemonstrator:
-    """Closed-loop waypoint demonstrator using the exact normalized policy action."""
+    """Use smooth IK only to collect demos; the learning environment executes joint deltas."""
 
     def __init__(self, env: SO101GoalEnv, final_tolerance_m: float = 0.01):
         self.env = env
+        if env.base.action_mode != "joint":
+            raise ValueError("collect demonstrations in the joint-action environment")
+        self.ik = MujocoIK(env.base.world.model, env.control_config)
         self.final_tolerance_m = final_tolerance_m
         self.observations: list[NDArray] = []
         self.achieved_goals: list[NDArray] = []
@@ -120,7 +138,6 @@ class ScriptedDemonstrator:
         self.rewards: list[float] = []
         self.terminated: list[float] = []
         self.phase_steps: dict[str, int] = {}
-        self.safety_interventions = 0
         self.failure_reason = ""
         self.last_observation: dict[str, NDArray] | None = None
         self.last_info: dict[str, Any] = {}
@@ -129,20 +146,33 @@ class ScriptedDemonstrator:
         self.observations = [observation["observation"].copy()]
         self.achieved_goals = [observation["achieved_goal"].copy()]
         self.actions, self.rewards, self.terminated = [], [], []
-        self.phase_steps, self.safety_interventions = {}, 0
+        self.phase_steps = {}
         self.failure_reason = ""
         self.last_observation = observation
+        self.ik.reset()
+
+    def _joint_action(self, action: CartesianAction) -> NDArray:
+        measured = self.env.base.world.joint_state().astype(np.float64)
+        joint = self.ik.solve(
+            measured[:5], float(measured[5]), action.delta_position_m, action.gripper_target
+        )
+        self.ik.commit(measured[:5] + joint.delta_q_deg)
+        return self.env.codec.encode_action(joint)
 
     def _action(self, target: NDArray, gripper: float) -> NDArray:
         if self.last_observation is None:
             raise RuntimeError("demonstrator must be reset")
         gripper_xyz = self.last_observation["observation"][:3]
-        xyz = np.clip(
-            (np.asarray(target) - gripper_xyz) / self.env.max_cartesian_delta_m,
-            -1.0,
-            1.0,
+        delta = np.clip(
+            np.asarray(target) - gripper_xyz,
+            -self.env.max_cartesian_delta_m,
+            self.env.max_cartesian_delta_m,
         )
-        return np.append(xyz, gripper).astype(np.float32)
+        control = self.env.control_config
+        opening = control.gripper_min + 0.5 * (gripper + 1.0) * (
+            control.gripper_max - control.gripper_min
+        )
+        return self._joint_action(CartesianAction(delta, opening))
 
     def _step(self, action: NDArray, phase: str) -> None:
         observation, reward, terminated, _, info = self.env.step(action)
@@ -152,7 +182,6 @@ class ScriptedDemonstrator:
         self.observations.append(observation["observation"].copy())
         self.achieved_goals.append(observation["achieved_goal"].copy())
         self.phase_steps[phase] = self.phase_steps.get(phase, 0) + 1
-        self.safety_interventions += int(info["safety_intervened"])
         self.last_observation, self.last_info = observation, info
 
     def _move(
@@ -193,6 +222,13 @@ class ScriptedDemonstrator:
         self.failure_reason = reason
 
     def collect(self, seed: int) -> DemoEpisode | None:
+        try:
+            return self._collect(seed)
+        except ActionBoundsError:
+            self._fail("action_bounds")
+            return None
+
+    def _collect(self, seed: int) -> DemoEpisode | None:
         observation, reset_info = self.env.reset(seed=seed)
         self._record_initial(observation)
         cube_start = observation["achieved_goal"].astype(np.float64)
@@ -268,7 +304,6 @@ class ScriptedDemonstrator:
             retreat = release_position + [0.0, 0.0, 0.05]
             self._move("retreat", retreat, 1.0, 18, tolerance_m=0.007, stable_steps=1)
 
-        final_history: list[float] = []
         while len(self.actions) < self.env.goal_spec.horizon:
             if table_goal:
                 target = self.last_observation["observation"][:3]
@@ -277,20 +312,19 @@ class ScriptedDemonstrator:
                 target = goal_gripper()
                 gripper = -1.0
             self._step(self._action(target, gripper), "hold")
-            final_history.append(
-                float(np.linalg.norm(self.last_observation["achieved_goal"] - goal))
-            )
 
         final_error = float(np.linalg.norm(self.last_observation["achieved_goal"] - goal))
-        stable_error = max(final_history[-10:] or [final_error])
+        stable_error = float(
+            np.max(np.linalg.norm(np.asarray(self.achieved_goals[-10:]) - goal, axis=1))
+        )
         released = float(self.last_observation["observation"][19]) > 80.0
         success = (
             final_error <= self.final_tolerance_m
             and stable_error <= self.final_tolerance_m
             and (released if table_goal else self.last_info["cube_gripper_contact"])
         )
-        if not success or self.safety_interventions:
-            self._fail("final_validation" if not success else "safety_intervention")
+        if not success:
+            self._fail("final_validation")
             return None
 
         episode = DemoEpisode(
@@ -302,13 +336,17 @@ class ScriptedDemonstrator:
             np.asarray(self.terminated, dtype=np.float32),
             {
                 "source": "sim",
+                "action_mode": "joint_delta_measured+absolute_gripper",
+                "actuator": "mujoco_position",
+                "demonstrator": "acceleration_continuous_ik",
+                "control_fps": self.env.task.fps,
+                "max_joint_delta_rad": list(self.env.control_config.max_joint_delta_rad),
                 "seed": seed,
                 "success": True,
                 "table_goal": table_goal,
                 "final_error_m": final_error,
                 "max_cube_height_m": float(self.last_info["max_cube_height_m"]),
                 "phase_steps": self.phase_steps,
-                "safety_interventions": self.safety_interventions,
                 "reset_cube_xyz_m": np.asarray(
                     reset_info["cube_position_true_m"], dtype=float
                 ).tolist(),

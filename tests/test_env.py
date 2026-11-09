@@ -54,13 +54,13 @@ def test_simulator_applies_measured_command_latency() -> None:
     control = ControlConfig(joint_command_latency_s=(delay,) * 5)
     env = PickAndPlaceEnv(control=control, image_size=(120, 160))
     env.reset(seed=1)
-    initial_goal = env.world.servo.goal.copy()
+    initial_goal = env.world.data.ctrl[env.world.actuators].copy()
     action = np.array([0, 0.005, 0, 30], dtype=np.float32)
 
     env.step(action)
-    np.testing.assert_allclose(env.world.servo.goal, initial_goal)
+    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_goal)
     env.step(action)
-    np.testing.assert_allclose(env.world.servo.goal, initial_goal)
+    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_goal)
     env.step(action)
-    assert env.world.servo.goal[0] != initial_goal[0]
+    assert env.world.data.ctrl[env.world.actuators][0] != initial_goal[0]
     env.close()

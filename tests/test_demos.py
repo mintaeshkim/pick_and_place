@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from agent.sac import SACAgent, SACConfig
@@ -13,7 +14,7 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
     env = SO101GoalEnv()
     demonstrator = ScriptedDemonstrator(env)
     episode = None
-    for seed in range(3):
+    for seed in range(10):
         episode = demonstrator.collect(seed)
         if episode is not None:
             break
@@ -32,6 +33,17 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
         SO101_GOAL_SPEC.horizon,
         SO101_GOAL_SPEC.action_dim,
     )
+    assert episode.metadata["action_mode"] == "joint_delta_measured+absolute_gripper"
+    old_action_episode = replace(episode, actions=episode.actions[:, :4])
+    with pytest.raises(ValueError, match="actions must have shape"):
+        old_action_episode.validate(SO101_GOAL_SPEC)
+
+    replay_env = SO101GoalEnv()
+    replay_env.reset(seed=episode.metadata["seed"])
+    for step, action in enumerate(episode.actions):
+        observation, _, _, _, _ = replay_env.step(action)
+        np.testing.assert_allclose(observation["observation"], episode.observations[step + 1])
+    replay_env.close()
 
 
 def test_behavior_cloning_reduces_demo_action_error() -> None:

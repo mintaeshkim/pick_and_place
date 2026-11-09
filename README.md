@@ -1,35 +1,35 @@
 # SO-101 Pick and Place
 
-Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. Fetch is retained as
-the algorithm check; SO-101 training now uses the same controller and observable quantities that
-can run on the real arm.
+Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. The current experiment
+uses state observations, direct joint deltas, and the original MuJoCo position actuators. Fetch
+is retained as the algorithm check.
 
 ## Control path
 
 ```text
-camera/encoders + calibrated FK + goal
--> SAC -> normalized xyz delta + absolute gripper opening
--> iterative posture-constrained IK
--> joint velocity/acceleration limits
--> FK table/workspace check
--> MuJoCo or SO-101
+25-D state + 3-D goal
+-> SAC -> five joint deltas + absolute gripper opening
+-> q_cmd = clip(q_measured + delta_q, joint_min, joint_max)
+-> command latency -> original MuJoCo position actuators
 ```
 
-`SO101GoalEnv` runs at 25 Hz for 250 steps (10 seconds). Its normalized xyz action is limited to the configured
-physical speed (4 mm per step with the provisional 0.10 m/s limit), and its provisional model has
-one command-cycle of arm latency and two cycles of gripper latency. The 25-D observation contains
-gripper xyz, cube xyz, their relative position and finite-difference velocity, measured joints and
-joint velocities, measured gripper opening, and cube detection state. It deliberately excludes
-oracle-only object rotation and angular velocity.
+`SO101GoalEnv` runs at 25 Hz for 250 steps (10 seconds). Each normalized arm action maps to a
+target offset of at most 0.1 rad (5.73 degrees) from the measured angle. The sixth action sets
+absolute gripper opening in [0, 100]. Target offsets do not impose a physical velocity limit.
+There is no IK, FK shield, rate filter, or custom servo in the policy execution path. The original
+position actuators use kp=998.22, kv=2.731, and a 2.94 Nm force limit.
 
-The IK prioritizes xyz, prefers a top-down grasp posture where reachable, and keeps wrist roll near
-the base-pan compensation. Joint position and per-step velocity bounds are part of the IK action
-parameterization rather than a post-policy rate filter. The FK check uses 3 mm clearance for arm
-links and 0.5 mm for fingers so a valid table grasp is not rejected. These paths are shared by
-simulation and deployment. Replace the provisional motion and latency values with hardware
-measurements before physical rollout.
+The model retains one command-cycle of arm latency and two cycles of gripper latency. The 25-D
+observation contains gripper xyz, cube xyz, their relative position and finite-difference velocity,
+measured joints and joint velocities, measured gripper opening, and cube detection state. It
+deliberately excludes oracle-only object rotation and angular velocity.
 
-`SO101FetchParityEnv` remains as the earlier 50-step Fetch-shaped diagnostic baseline.
+The reward remains sparse (-1 outside a 50 mm goal radius, 0 inside), with future HER and full
+resets. Half the goals are on the table and half are airborne. Vision can replace the cube state
+estimate later without changing this observation or action contract. Hardware deployment and
+domain randomization follow after this state-based experiment.
+
+The earlier Cartesian controller and `SO101FetchParityEnv` remain available for old diagnostics.
 
 ## Repository
 
@@ -43,7 +43,7 @@ tests/               unit and end-to-end smoke tests
 ```
 
 `fetch/` and `so101/` do not import each other. Their parity runs use the same code in `agent/`,
-so the robot model and reachable reset bounds are the meaningful experimental differences.
+so the same agent can be used with each environment's observation and action contract.
 
 ## Setup
 
@@ -71,15 +71,22 @@ the actor with behavior cloning and the critic with demo-HER before full-reset o
 
 ```bash
 MUJOCO_GL=egl python scripts/collect_sim_demos.py \
-  --output data/so101_sim_demos_50.npz \
+  --output data/so101_sim_demos_joint_50.npz \
   --episodes 50
 
 MUJOCO_GL=egl python scripts/train_so101_sac.py \
-  --run-dir runs/so101-demo-sac-her-seed0 \
-  --demos data/so101_sim_demos_50.npz \
+  --run-dir runs/so101-joint-demo-sac-her-seed0 \
+  --demos data/so101_sim_demos_joint_50.npz \
   --steps 1000000 \
   --seed 0
 ```
+
+The demonstrator uses the acceleration-continuous IK revision only as an offline data generator.
+It executes the same 6-D joint actions as the policy and records the resulting transitions. No IK
+is used by online training or evaluation. Each retained demonstration lifts the cube and stays
+within 10 mm of its goal for the final ten frames; table goals also require an open gripper.
+Unrepresentable commands and unsuccessful episodes are rejected. Old 4-D Cartesian datasets
+remain readable, but cannot be passed to the new 6-D trainer.
 
 The compressed dataset schema is shared by simulation and real collection: fixed-horizon
 observations, achieved and desired goals, normalized actions, rewards, termination flags, and

@@ -128,7 +128,7 @@ class CartesianAction:
 
 @dataclass(frozen=True, slots=True)
 class JointAction:
-    """Internal IK output: five joint deltas and an absolute gripper target."""
+    """Five joint deltas in degrees and an absolute gripper opening target."""
 
     delta_q_deg: NDArray
     gripper_target: float

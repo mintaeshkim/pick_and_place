@@ -19,7 +19,7 @@ class JointTarget:
 def direct_joint_target(
     q_measured_deg: NDArray, action: JointAction, config: ControlConfig
 ) -> JointTarget:
-    """Turn an IK delta into a bounded position target without filtering it."""
+    """Add joint deltas to measured angles, retaining only joint position bounds."""
     target = np.clip(
         np.asarray(q_measured_deg) + action.delta_q_deg,
         config.joint_min_deg,

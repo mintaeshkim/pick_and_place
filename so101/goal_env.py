@@ -1,5 +1,6 @@
-"""Deployment-compatible SO-101 goal environment for online SAC+HER."""
+"""State-based SO-101 SAC+HER with direct joint delta actions."""
 
+from dataclasses import replace
 from typing import Any, ClassVar
 
 import gymnasium as gym
@@ -8,18 +9,19 @@ from gymnasium import spaces
 from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
-from so101.config import ControlConfig, ServoConfig, TaskConfig
+from so101.config import ControlConfig, TaskConfig
 from so101.contracts import Observation
-from so101.env import PickAndPlaceEnv
-from so101.normalization import PolicyCodec
+from so101.env import ActionMode, PickAndPlaceEnv
+from so101.normalization import JointPolicyCodec, PolicyCodec
 
 SO101_GOAL_SPEC = GoalSpec(
     observation_dim=25,
     goal_dim=3,
-    action_dim=4,
+    action_dim=6,
     horizon=250,
     success_radius=0.05,
 )
+SO101_CARTESIAN_SPEC = replace(SO101_GOAL_SPEC, action_dim=4)
 
 SO101_TASK = TaskConfig(
     fps=25,
@@ -36,7 +38,6 @@ SO101_CONTROL = ControlConfig(
     joint_command_latency_s=(1 / SO101_TASK.fps,) * 5,
     gripper_command_latency_s=2 / SO101_TASK.fps,
 )
-SO101_SERVO = ServoConfig()
 
 
 class GoalObservationEncoder:
@@ -88,7 +89,7 @@ class SO101GoalEnv(gym.Env):
         image_size: tuple[int, int] = (120, 160),
         task: TaskConfig = SO101_TASK,
         control: ControlConfig = SO101_CONTROL,
-        servo: ServoConfig = SO101_SERVO,
+        action_mode: ActionMode = "joint",
     ):
         super().__init__()
         if task.fps != control.fps:
@@ -98,18 +99,20 @@ class SO101GoalEnv(gym.Env):
         if task.success_radius_m != SO101_GOAL_SPEC.success_radius:
             raise ValueError("task success radius must match the goal replay contract")
 
-        self.goal_spec = SO101_GOAL_SPEC
+        self.goal_spec = SO101_GOAL_SPEC if action_mode == "joint" else SO101_CARTESIAN_SPEC
         self.base = PickAndPlaceEnv(
             task=task,
             control=control,
-            servo=servo,
             image_size=image_size,
             observation_source=observation_source,
             include_pixels=False,
+            action_mode=action_mode,
         )
-        self.task, self.control_config, self.servo_config = task, control, servo
-        self.codec = PolicyCodec(task, control)
-        self.max_cartesian_delta_m = self.codec.max_cartesian_delta_m
+        self.task, self.control_config = task, control
+        self.codec = (
+            JointPolicyCodec(control) if action_mode == "joint" else PolicyCodec(task, control)
+        )
+        self.max_cartesian_delta_m = np.asarray(control.max_cartesian_velocity_m_s) / control.fps
         self.action_space = spaces.Box(-1.0, 1.0, (self.goal_spec.action_dim,), np.float32)
         self.observation_space = spaces.Dict(
             {
