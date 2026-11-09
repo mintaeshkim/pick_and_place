@@ -169,3 +169,57 @@ motion limits with measured values before physical policy execution.
 
 The camera, policy inference, rate limits, FK check, and robot control run locally on the M1 Mac.
 The GPU server is used only for training.
+
+### Single-joint system identification
+
+Activate `so101` and install the hardware extra above. Start with one clear, calibrated pose and
+one joint. The default plan repeats -1° and +1° five times, relative to the same initial measured
+pose. Each trial holds the baseline, applies the step, then returns to baseline. Other joints and
+the gripper hold their initial targets. Durations round up to whole command periods.
+
+```bash
+# Inspect the plan without connecting to hardware.
+python scripts/measure_servo_response.py --joint shoulder_pan --step-deg 1 --repeats 5
+
+# Collect after replacing the port and the existing LeRobot calibration ID.
+python scripts/measure_servo_response.py \
+  --port /dev/tty.usbmodemXXXX --robot-id YOUR_CALIBRATED_ID \
+  --joint shoulder_pan --step-deg 1 --repeats 5 \
+  --command-hz 25 --sample-hz 100 \
+  --output data/sysid/pan_pose1 --execute
+
+# Reanalyze any saved session without connecting to the arm.
+python scripts/measure_servo_response.py --analyze data/sysid/pan_pose1
+```
+
+`--output` is a new or empty directory. The existing `--execute` + `MOVE` gate remains. Joint
+limits and FK checks reject all unsafe planned paths before sending any motion command. There
+is no command smoothing or IK in this measurement. If the arm does not return within 0.5° of
+its measured baseline, acquisition stops before the next trial. Read/write failures and Ctrl-C
+preserve the partial log. On exit, torque stays enabled and the last target is held; support the
+arm before switching off power. If interrupted during a step, it stays at that target.
+
+Commands are scheduled at 25 Hz and feedback polls at a target of 100 Hz. One loop serializes
+all bus operations. Slow I/O skips stale slots instead of sending catch-up bursts. Actual rates,
+interval jitter, deadline lateness, and skipped slots are measured rather than assumed. After
+checking the 1° responses, use `--step-deg 1 3 5` or repeat at other poses with new output folders.
+
+Each session contains:
+
+- `session.json`: initial pose, planned/completed trials, calibration, driver configuration,
+  package version, units, and completion/error status. Driver settings are configuration
+  snapshots, not independent register measurements.
+- `events.csv`: every read/write's scheduled, start, and end monotonic timestamps (integer ns),
+  requested and driver-returned setpoints, all six measured positions, last command event ID,
+  lateness, skipped slots, and errors. Arm angles use degrees; gripper opening uses 0–100.
+- `trials.csv` and `analysis.json`: per-trial metrics and median/p95 grouped by amplitude and sign.
+- `responses.png`: repeated target and feedback trajectories overlaid, with step transmission
+  starting at time zero. Use `--no-plot` to analyze without matplotlib.
+
+Analysis reports t10, t90, 10–90% rise time, settling time, overshoot, baseline noise, and steady
+position error/gain. Settling requires the response to remain within max(5% of the step, 0.1°)
+for at least 0.2 s. Missing crossings/settling are null. Incomplete trials are excluded explicitly.
+Timestamps bound host driver calls: write completion is not a servo acknowledgement, and read
+midpoints are not device sample timestamps. In particular, t10 includes servo dynamics and
+feedback timing; it is not pure communication delay. Small-step responses do not identify
+physical speed/acceleration limits. This script does not automatically alter simulation parameters.

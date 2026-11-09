@@ -13,6 +13,8 @@ from so101.contracts import ARM_JOINTS
 
 @dataclass(frozen=True, slots=True)
 class ResponseMetrics:
+    """Legacy summary: onset_latency_s is t10, not a pure transport delay."""
+
     onset_latency_s: float
     rise_time_s: float
     settle_time_s: float
