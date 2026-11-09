@@ -1,5 +1,4 @@
 import csv
-import threading
 
 import cv2
 import numpy as np
@@ -8,81 +7,142 @@ import pytest
 from scripts import check_realsense
 
 
-def test_capture_summary_counts_repeated_and_missed_frames_separately():
+def test_summary_uses_full_window_and_distinguishes_missing_repeated_and_reset_frames():
     rows = [
         {
-            "read_end_ns": t * 1_000_000_000,
-            "color_frame": color,
-            "depth_frame": depth,
-            "depth_valid_fraction": 0.75,
+            "frame_number": number,
+            "callback_start_ns": t * 1_000_000_000,
+            "callback_end_ns": t * 1_000_000_000 + 1000,
+            "device_timestamp_ms": t * 1000.0,
+            "timestamp_domain": "hardware_clock",
         }
-        for t, color, depth in zip(range(4), (10, 11, 11, 14), (20, 21, 22, 23), strict=True)
+        for t, number in enumerate((10, 11, 11, 14))
     ]
-    summary = check_realsense.summarize(rows)
-    assert summary["framesets_hz"] == 1
-    assert summary["color_repeats"] == 1
-    assert summary["color_missed_frame_ids"] == 2
-    assert summary["color_unique_hz"] == pytest.approx(2 / 3)
-    assert summary["depth_unique_hz"] == 1
-    rows[-1]["depth_frame"] = 1
-    assert check_realsense.summarize(rows)["depth_counter_resets"] == 1
+    summary = check_realsense.summarize(rows, 4)
+    assert summary["unique_frames"] == 3
+    assert summary["unique_hz"] == 0.75
+    assert summary["repeats"] == 1
+    assert summary["missed_frame_ids"] == 2
+    assert summary["device_counter_hz"] == pytest.approx(4 / 3)
+    # Quiet periods at the beginning/end count against full-window throughput.
+    assert check_realsense.summarize(rows[:2], 15)["unique_hz"] == pytest.approx(2 / 15)
+    rows[-1]["frame_number"] = 1
+    reset = check_realsense.summarize(rows, 4)
+    assert reset["counter_resets"] == 1
+    assert reset["unique_frames"] == 3
+    assert "device_counter_hz" not in reset
 
 
-def test_capture_preserves_raw_depth_and_integer_host_timestamps(tmp_path, monkeypatch):
+def test_callback_filters_warmup_and_end_and_preserves_integer_timestamps():
     clock = [10_000_000_001]
-    depth = np.array([[0, 500], [1000, 65535]], dtype=np.uint16)
+    window = []
+    capture = check_realsense.StreamCapture("color", window, clock=lambda: clock[0])
 
     class Frame:
-        def __init__(self, number, pixels):
-            self.number, self.pixels = number, pixels
-
-        def get_data(self):
-            return self.pixels
-
         def get_frame_number(self):
-            return self.number
+            return 7
 
         def get_timestamp(self):
-            return clock[0] / 1e6
+            return 123.4
 
         def get_frame_timestamp_domain(self):
             return "hardware_clock"
 
-    class Frames:
-        def __init__(self, number):
-            self.number = number
+    capture(Frame())
+    assert not capture.rows
+    window[:] = [clock[0] + 1, clock[0] + 100]
+    capture(Frame())
+    assert not capture.rows
+    clock[0] += 1
+    frame = Frame()
+    capture(frame)
+    assert capture.rows[0]["callback_start_ns"] == 10_000_000_002
+    assert capture.rows[0]["frame_number"] == 7
+    assert capture.latest is frame
+    clock[0] = window[1]
+    capture(Frame())
+    assert len(capture.rows) == 1
 
-        def get_color_frame(self):
-            return Frame(self.number, np.full((2, 2, 3), 128, dtype=np.uint8))
 
-        def get_depth_frame(self):
-            return Frame(self.number, depth)
+def test_callback_errors_are_reported_to_the_main_thread():
+    class BrokenFrame:
+        def get_frame_number(self):
+            raise RuntimeError("device disconnected")
 
-    class Pipeline:
-        number = 0
+    capture = check_realsense.StreamCapture("depth", [0, 2], clock=lambda: 1)
+    capture(BrokenFrame())
+    assert capture.error == "RuntimeError: device disconnected"
+    assert not capture.rows
 
-        def wait_for_frames(self, timeout_ms):
-            clock[0] += 50_000_000
-            self.number += 1
-            return Frames(self.number)
 
-    monkeypatch.setattr(check_realsense.time, "perf_counter_ns", lambda: clock[0])
-    start = clock[0]
-    summary = check_realsense.record(
-        Pipeline(), tmp_path, start, start + 200_000_000, threading.Event(), 0.001
-    )
-    assert summary["framesets"] == 3
-    assert summary["framesets_hz"] == 20
-    assert summary["depth_valid_fraction_mean"] == 0.75
-    np.testing.assert_array_equal(cv2.imread(str(tmp_path / "depth_raw.png"), -1), depth)
+def test_empty_capture_reports_zero_throughput():
+    summary = check_realsense.summarize([], 15)
+    assert summary["received_frames"] == 0
+    assert summary["unique_hz"] == 0
+    assert "device_counter_hz" not in summary
+
+
+def test_native_sdk_callbacks_capture_30_and_60_hz_independently(tmp_path):
+    """Use real SDK software sensors, without a USB device or administrator access."""
+    rs = pytest.importorskip("pyrealsense2")
+    device = rs.software_device()
+    start_ns = 10_000_000_001
+    clock = [start_ns]
+    window = [start_ns, start_ns + 1_000_000_000]
+    captures, sensors, profiles, pixels = {}, {}, {}, {}
+    try:
+        for uid, (kind, settings) in enumerate(check_realsense.PROFILES["usb2-lowres"].items()):
+            width, height, fps, pixel_format = settings
+            sensor = device.add_sensor(kind)
+            stream = rs.video_stream()
+            stream.type, stream.fmt = getattr(rs.stream, kind), getattr(rs.format, pixel_format)
+            stream.uid, stream.width, stream.height, stream.fps = uid, width, height, fps
+            stream.bpp = 3 if kind == "color" else 2
+            profile = sensor.add_video_stream(stream).as_video_stream_profile()
+            _, selected = check_realsense.find_stream(rs, device, kind, settings)
+            assert selected.fps() == fps
+            with pytest.raises(ValueError, match="unsupported"):
+                check_realsense.find_stream(
+                    rs, device, kind, [width + 1, height, fps, pixel_format]
+                )
+            sensor.open(profile)
+            capture = check_realsense.StreamCapture(kind, window, clock=lambda: clock[0])
+            sensor.start(capture)
+            captures[kind], sensors[kind], profiles[kind] = capture, sensor, profile
+            pixels[kind] = (
+                np.full((height, width, 3), 128, dtype=np.uint8)
+                if kind == "color"
+                else np.full((height, width), 500, dtype=np.uint16)
+            )
+        pixels["depth"][0, 0] = 0
+        pixels["depth"][0, 1] = 65535
+        for tick in range(60):
+            clock[0] = start_ns + round(tick * 1e9 / 60)
+            for kind in ("color", "depth"):
+                if kind == "color" and tick % 2:
+                    continue
+                frame = rs.software_video_frame()
+                frame.pixels = pixels[kind].data
+                frame.bpp = 3 if kind == "color" else 2
+                frame.stride = pixels[kind].shape[1] * frame.bpp
+                frame.profile = profiles[kind]
+                frame.frame_number = tick // 2 + 1 if kind == "color" else tick + 1
+                frame.timestamp = tick * 1000 / 60
+                frame.domain = rs.timestamp_domain.hardware_clock
+                sensors[kind].on_video_frame(frame)
+    finally:
+        for sensor in sensors.values():
+            sensor.stop()
+            sensor.close()
+    report = check_realsense.save_capture(tmp_path, captures, 1.0, 0.001)
+    assert report["color"]["unique_hz"] == 30
+    assert report["depth"]["unique_hz"] == 60
+    assert report["depth"]["missed_frame_ids"] == 0
+    assert report["color"]["missed_frame_ids"] == 0
     with (tmp_path / "frames.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
-    assert int(rows[0]["read_start_ns"]) == start
-    assert int(rows[0]["read_end_ns"]) == start + 50_000_000
-    assert (tmp_path / "color.png").is_file()
+    assert len(rows) == 90
+    assert int(rows[0]["callback_start_ns"]) == start_ns
+    np.testing.assert_array_equal(cv2.imread(str(tmp_path / "depth_raw.png"), -1), pixels["depth"])
+    assert cv2.imread(str(tmp_path / "color.png")).shape == (240, 424, 3)
     assert (tmp_path / "depth_preview.png").is_file()
-
-
-def test_empty_capture_does_not_report_success():
-    with pytest.raises(RuntimeError, match="fewer than two"):
-        check_realsense.summarize([])

@@ -210,23 +210,41 @@ python scripts/check_realsense.py --list
 python scripts/check_realsense.py --output data/cameras/check_001 --seconds 15
 # With USB 2 cables, explicitly request the lower-bandwidth supported profile:
 python scripts/check_realsense.py --usb2 --output data/cameras/check_usb2_001 --seconds 15
+# Lower resolution, faster depth on USB 2:
+python scripts/check_realsense.py --usb2-lowres \
+  --output data/cameras/check_usb2_lowres_001 --seconds 15
 ```
 
-The USB 3 profile is RGB 1280×720 at 30 fps plus depth 848×480 at 30 fps. The USB 2 profile is
-RGB 640×480 at 30 fps plus depth 640×480 at 15 fps. USB 2 is sufficient for calibration and
-initial slow experiments; its lower depth rate must be accounted for before evaluating fast
-motion. The script does not silently downgrade a USB 3 request. If device access fails on
-macOS, rerun the command with `sudo` and the absolute path to the conda Python executable.
+| Option | RGB | Depth |
+|---|---|---|
+| default (USB 3) | 1280×720, 30 fps | 848×480, 30 fps |
+| `--usb2` | 640×480, 30 fps | 640×480, 15 fps |
+| `--usb2-lowres` | 424×240, 30 fps | 480×270, 60 fps |
 
-Capture runs each camera independently for the same host time window after two seconds of
+The two USB 2 flags are mutually exclusive. These are requested rates, not measured results.
+Exact profiles are checked on each camera before streaming; unsupported settings fail without
+fallback. The lower-resolution mode needs a new position-accuracy check for the 3 cm cube.
+The script does not silently downgrade a USB 3 request. If device access fails on macOS, rerun
+with `sudo` and the absolute path to the conda Python executable.
+
+Capture now uses **independent sensor callbacks** for all four streams, without SDK RGB-D
+frameset matching. Callbacks only keep timing/ID metadata and one last frame; images and logs
+are written after acquisition. All streams use the same host time window after two seconds of
 warmup. Each serial-number subdirectory contains `frames.csv`, the final RGB image `color.png`,
 unmodified 16-bit `depth_raw.png`, and `depth_preview.png` (0.15–1.0 m visualization).
-`session.json` stores actual capture rates, repeated/missing frame IDs, valid-depth fraction,
-SDK/firmware versions, USB link type, and factory intrinsics/extrinsics/depth scale. Missing frame
-IDs can reflect SDK frame matching or acquisition loss; they do not establish USB packet loss.
 
-Read start/end timestamps use host monotonic ns. Color/depth timestamps and their clock domains
-are logged separately; timestamps in different device clock domains cannot be compared directly.
+`session.json` schema version 2 stores separate `capture.color` and `capture.depth` summaries.
+`unique_hz` is distinct received-frame count divided by the full measurement window, including
+any quiet periods. `device_counter_hz` is an inference from device timestamps and frame IDs,
+not received FPS. Summaries include repeats, counter gaps/resets, callback interval median/p95/max,
+callback overhead, and the final depth image's valid-pixel fraction. Gaps do not identify the
+cause of acquisition loss. SDK/firmware versions, USB link type, and factory calibration are saved.
+Existing schema version 1 logs are preserved and still describe the earlier frameset receiver.
+
+Each CSV row is one stream callback with a `stream` label, frame ID, device timestamp/domain,
+and host callback start/end timestamps (integer ns). Host callback times are not exposure times;
+timestamps in different device clock domains cannot be compared directly. Ctrl-C and acquisition
+errors save the partial logs and status during cleanup; a forced kill cannot run that cleanup.
 Raw depth is in its native camera coordinates, **not aligned to RGB**, even if image dimensions
 match. This connection test uses default exposure settings and does not synchronize cameras.
 After checking both views and frame rates, set exposure/white balance and calibrate each fixed
