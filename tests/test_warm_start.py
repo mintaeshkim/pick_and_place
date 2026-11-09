@@ -136,3 +136,20 @@ def test_critic_cannot_start_before_bc_validation(tmp_path: Path, passed: bool) 
                 resume=tmp_path / "bc_checkpoint.pt",
             )
     assert calls == ["validated"]
+
+
+def test_demo_her_cannot_skip_bc_validation(tmp_path: Path) -> None:
+    spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=6)
+    env = LiftEnv()
+    agent = SACAgent(3, 1, SACConfig(hidden_dims=(8,)))
+    episode = GoalEpisode(
+        np.zeros((7, 2), np.float32),
+        np.zeros((7, 1), np.float32),
+        np.zeros(1, np.float32),
+        np.zeros((6, 1), np.float32),
+        np.zeros(6, np.float32),
+    )
+    config = GoalTrainingConfig(total_steps=6, demo_her_updates=1)
+    with pytest.raises(ValueError, match="grasp/lift validation first"):
+        train_goal_agent(env, env, agent, spec, tmp_path, config, demonstrations=[episode])
+    assert not agent.critic_optimizer.state

@@ -168,6 +168,8 @@ def train_goal_agent(
         raise ValueError("demo warm start requires demonstrations")
     if config.bc_updates and validate_bc is None:
         raise ValueError("BC warm start requires a closed-loop rollout validator")
+    if resume is None and config.demo_her_updates and not config.bc_updates:
+        raise ValueError("demo-HER warm start requires BC and grasp/lift validation first")
     if config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
     if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
