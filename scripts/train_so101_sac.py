@@ -51,12 +51,20 @@ def main() -> None:
     if (args.run_dir / "progress.csv").exists() and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
     args.run_dir.mkdir(parents=True, exist_ok=True)
+    env = SO101GoalEnv(observation_source=args.source)
+    evaluation_env = SO101GoalEnv(observation_source=args.eval_source)
+    world = env.base.world
     (args.run_dir / "run_config.json").write_text(
         json.dumps(
             {
                 "environment": "SO101GoalEnv",
                 "action_mode": "joint_delta_measured+absolute_gripper",
                 "actuator": "mujoco_position",
+                "actuator_parameters": {
+                    "kp": world.model.actuator_gainprm[world.actuators, 0].tolist(),
+                    "kv": (-world.model.actuator_biasprm[world.actuators, 2]).tolist(),
+                    "force_range_nm": world.model.actuator_forcerange[world.actuators].tolist(),
+                },
                 "control_config": asdict(SO101_CONTROL),
                 "task_config": asdict(SO101_TASK),
                 "goal_spec": asdict(SO101_GOAL_SPEC),
@@ -70,8 +78,6 @@ def main() -> None:
         + "\n"
     )
 
-    env = SO101GoalEnv(observation_source=args.source)
-    evaluation_env = SO101GoalEnv(observation_source=args.eval_source)
     agent = SACAgent(
         SO101_GOAL_SPEC.state_dim,
         SO101_GOAL_SPEC.action_dim,

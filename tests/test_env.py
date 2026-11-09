@@ -64,3 +64,21 @@ def test_simulator_applies_measured_command_latency() -> None:
     env.step(action)
     assert env.world.data.ctrl[env.world.actuators][0] != initial_goal[0]
     env.close()
+
+
+def test_native_position_actuator_tracks_a_slow_ramp_without_reversing() -> None:
+    env = PickAndPlaceEnv(observation_source="oracle", include_pixels=False, action_mode="joint")
+    env.reset(seed=0)
+    world = env.world
+    initial = world.data.ctrl[world.actuators].copy()
+    velocities = []
+    for step in range(40):
+        world.data.ctrl[world.actuators] = initial
+        world.data.ctrl[world.actuators[0]] += np.deg2rad(0.1 * (step + 1))
+        for _ in range(world.substeps):
+            mujoco.mj_step(world.model, world.data)
+            velocities.append(np.rad2deg(world.data.qvel[world.dadr[0]]))
+    settled = np.asarray(velocities)[10 * world.substeps :]
+    assert np.min(settled) > 0.0
+    assert np.std(settled) < 1.0
+    env.close()

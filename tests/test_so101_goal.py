@@ -87,7 +87,7 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
     env.close()
 
 
-def test_joint_targets_keep_position_bounds_and_use_original_actuators() -> None:
+def test_joint_targets_keep_position_bounds_and_use_native_position_actuators() -> None:
     env = SO101GoalEnv()
     env.reset(seed=0)
     world = env.base.world
@@ -95,9 +95,9 @@ def test_joint_targets_keep_position_bounds_and_use_original_actuators() -> None
     _, _, _, _, info = env.step(np.ones(6, np.float32))
 
     np.testing.assert_allclose(info["joint_target_deg"], SO101_CONTROL.joint_max_deg)
-    np.testing.assert_allclose(world.model.actuator_gainprm[world.actuators, 0], 998.22)
-    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 1], -998.22)
-    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 2], -2.731)
+    np.testing.assert_allclose(world.model.actuator_gainprm[world.actuators, 0], 250)
+    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 1], -250)
+    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 2], -5)
     assert not hasattr(world, "servo")
     env.close()
 

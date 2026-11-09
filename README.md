@@ -1,7 +1,7 @@
 # SO-101 Pick and Place
 
 Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. The current experiment
-uses state observations, direct joint deltas, and the original MuJoCo position actuators. Fetch
+uses state observations, direct joint deltas, and native MuJoCo position actuators. Fetch
 is retained as the algorithm check.
 
 ## Control path
@@ -10,14 +10,16 @@ is retained as the algorithm check.
 25-D state + 3-D goal
 -> SAC -> five joint deltas + absolute gripper opening
 -> q_cmd = clip(q_measured + delta_q, joint_min, joint_max)
--> command latency -> original MuJoCo position actuators
+-> command latency -> native MuJoCo position actuators
 ```
 
 `SO101GoalEnv` runs at 25 Hz for 250 steps (10 seconds). Each normalized arm action maps to a
 target offset of at most 0.1 rad (5.73 degrees) from the measured angle. The sixth action sets
 absolute gripper opening in [0, 100]. Target offsets do not impose a physical velocity limit.
-There is no IK, FK shield, rate filter, or custom servo in the policy execution path. The original
-position actuators use kp=998.22, kv=2.731, and a 2.94 Nm force limit.
+There is no IK, FK shield, rate filter, or custom servo in the policy execution path. The native
+position actuators use kp=250, kv=5, and a 2.94 Nm force limit. Only the native PD gains are
+tuned: commands are held for each control interval, without interpolation or another motion
+profile. These are simulation gains, not identified hardware parameters.
 
 The model retains one command-cycle of arm latency and two cycles of gripper latency. The 25-D
 observation contains gripper xyz, cube xyz, their relative position and finite-difference velocity,
@@ -71,12 +73,12 @@ the actor with behavior cloning and the critic with demo-HER before full-reset o
 
 ```bash
 MUJOCO_GL=egl python scripts/collect_sim_demos.py \
-  --output data/so101_sim_demos_joint_50.npz \
+  --output data/so101_sim_demos_native_pd_50.npz \
   --episodes 50
 
 MUJOCO_GL=egl python scripts/train_so101_sac.py \
-  --run-dir runs/so101-joint-demo-sac-her-seed0 \
-  --demos data/so101_sim_demos_joint_50.npz \
+  --run-dir runs/so101-native-pd-demo-sac-her-seed0 \
+  --demos data/so101_sim_demos_native_pd_50.npz \
   --steps 1000000 \
   --seed 0
 ```

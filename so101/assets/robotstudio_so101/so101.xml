@@ -31,8 +31,8 @@
     <default class="sts3215">
       <geom contype="0" conaffinity="0"/>
       <joint damping="0.60" frictionloss="0.052" armature="0.028"/>
-      <!-- Original SO-101 MuJoCo position actuator. -->
-      <position kp="998.22" kv="2.731" forcerange="-2.94 2.94"/>
+      <!-- Native position PD, tuned for damped tracking of 25 Hz joint targets. -->
+      <position kp="250" kv="5" forcerange="-2.94 2.94"/>
     </default>
 
     <default class="backlash">

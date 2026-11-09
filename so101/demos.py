@@ -338,6 +338,12 @@ class ScriptedDemonstrator:
                 "source": "sim",
                 "action_mode": "joint_delta_measured+absolute_gripper",
                 "actuator": "mujoco_position",
+                "actuator_kp": self.env.base.world.model.actuator_gainprm[
+                    self.env.base.world.actuators, 0
+                ].tolist(),
+                "actuator_kv": (
+                    -self.env.base.world.model.actuator_biasprm[self.env.base.world.actuators, 2]
+                ).tolist(),
                 "demonstrator": "acceleration_continuous_ik",
                 "control_fps": self.env.task.fps,
                 "max_joint_delta_rad": list(self.env.control_config.max_joint_delta_rad),
