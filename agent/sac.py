@@ -22,6 +22,11 @@ class SACConfig:
     target_entropy: float | None = None
     log_std_min: float = -5.0
     log_std_max: float = 2.0
+    bc_action_epsilon: float = 1e-3
+
+    def __post_init__(self) -> None:
+        if not 0 < self.bc_action_epsilon < 1:
+            raise ValueError("BC action epsilon must be between zero and one")
 
 
 def mlp(input_dim: int, hidden_dims: tuple[int, ...], output_dim: int) -> nn.Sequential:
@@ -44,10 +49,13 @@ class Actor(nn.Module):
         mean, log_std = self.network(state).chunk(2, dim=-1)
         return mean, log_std.clamp(self.log_std_min, self.log_std_max)
 
-    def sample(self, state: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def distribution(self, state: torch.Tensor) -> TransformedDistribution:
         mean, log_std = self(state)
         base = Independent(Normal(mean, log_std.exp()), 1)
-        distribution = TransformedDistribution(base, [TanhTransform(cache_size=1)])
+        return TransformedDistribution(base, [TanhTransform(cache_size=1)])
+
+    def sample(self, state: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        distribution = self.distribution(state)
         action = distribution.rsample()
         return action, distribution.log_prob(action).unsqueeze(-1)
 
@@ -106,7 +114,10 @@ class SACAgent:
         return action[0].cpu().numpy()
 
     def behavior_clone(self, batch: dict[str, torch.Tensor]) -> float:
-        loss = nn.functional.mse_loss(self.actor.deterministic(batch["state"]), batch["action"])
+        # Exact actuator endpoints have no finite inverse under tanh.
+        bound = 1.0 - self.config.bc_action_epsilon
+        action = batch["action"].clamp(-bound, bound)
+        loss = -self.actor.distribution(batch["state"]).log_prob(action).mean()
         self.actor_optimizer.zero_grad(set_to_none=True)
         loss.backward()
         self.actor_optimizer.step()

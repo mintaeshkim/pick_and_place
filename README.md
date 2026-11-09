@@ -68,8 +68,9 @@ On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
 
 ## Training
 
-Collect 50 verified simulation demonstrations (25 table goals and 25 air goals), then warm-start
-the actor with behavior cloning and the critic with demo-HER before full-reset online SAC+HER:
+Collect 50 verified simulation demonstrations (25 table goals and 25 air goals), then train
+BC, validate closed-loop grasp/lift, and warm-start the critic with demo-HER before full-reset
+online SAC+HER:
 
 ```bash
 MUJOCO_GL=egl python scripts/collect_sim_demos.py \
@@ -77,11 +78,25 @@ MUJOCO_GL=egl python scripts/collect_sim_demos.py \
   --episodes 50
 
 MUJOCO_GL=egl python scripts/train_so101_sac.py \
-  --run-dir runs/so101-native-pd-demo-sac-her-seed0 \
+  --run-dir runs/so101-native-pd-distribution-bc-seed0 \
   --demos data/so101_sim_demos_native_pd_50.npz \
   --steps 1000000 \
   --seed 0
 ```
+
+BC maximizes demo likelihood under the same tanh-Gaussian distribution used by SAC, learning
+both the mean and variance. Exact ±1 labels are treated as ±0.999 during BC so their inverse
+tanh is finite (a 0.05-point gripper-opening difference). The recorded data and actuator action
+mapping retain their existing units.
+
+After BC, both deterministic and stochastic policies must lift the cube in at least 80% of
+20 held-out full-reset episodes. A lift requires cube center height ≥60 mm and gripper contact
+for at least 0.2 seconds; merely reaching a nearby table goal does not count. Training-seed
+rollouts are also reported when simulation demo seeds are available. Inspect `bc_evaluation.json`
+for per-episode outcomes. A failed gate saves `bc_checkpoint.pt` and stops before any critic
+updates or online collection. Pretraining checkpoints cannot bypass the gate through `--resume`.
+`pretraining.csv` records loss, sampled-action error, log probability, latent mean, and log std.
+The gate defaults can be set with `--bc-evaluation-episodes` and `--bc-min-lift-rate`.
 
 The demonstrator uses the acceleration-continuous IK revision only as an offline data generator.
 It executes the same 6-D joint actions as the policy and records the resulting transitions. No IK

@@ -11,6 +11,7 @@ from agent.sac import SACAgent, SACConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
 from so101.demos import DemoDataset
 from so101.goal_env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK, SO101GoalEnv
+from so101.warm_start import evaluate_bc
 
 
 def main() -> None:
@@ -34,6 +35,9 @@ def main() -> None:
     parser.add_argument("--evaluation-interval", type=int, default=50_000)
     parser.add_argument("--evaluation-episodes", type=int, default=100)
     parser.add_argument("--bc-updates", type=int, default=10_000)
+    parser.add_argument("--bc-action-epsilon", type=float, default=1e-3)
+    parser.add_argument("--bc-evaluation-episodes", type=int, default=20)
+    parser.add_argument("--bc-min-lift-rate", type=float, default=0.8)
     parser.add_argument("--demo-her-updates", type=int, default=10_000)
     parser.add_argument("--demo-fraction-start", type=float, default=0.5)
     parser.add_argument("--demo-fraction-end", type=float, default=0.1)
@@ -48,7 +52,11 @@ def main() -> None:
         args.random_steps if args.random_steps is not None else (0 if dataset else 10_000)
     )
 
-    if (args.run_dir / "progress.csv").exists() and args.resume is None:
+    existing_run = any(
+        (args.run_dir / name).exists()
+        for name in ("run_config.json", "pretraining.csv", "progress.csv")
+    )
+    if existing_run and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
     args.run_dir.mkdir(parents=True, exist_ok=True)
     env = SO101GoalEnv(observation_source=args.source)
@@ -78,10 +86,11 @@ def main() -> None:
         + "\n"
     )
 
+    torch.manual_seed(args.seed)
     agent = SACAgent(
         SO101_GOAL_SPEC.state_dim,
         SO101_GOAL_SPEC.action_dim,
-        SACConfig(hidden_dims=tuple(args.hidden_dims)),
+        SACConfig(hidden_dims=tuple(args.hidden_dims), bc_action_epsilon=args.bc_action_epsilon),
         args.device,
     )
     config = GoalTrainingConfig(
@@ -102,6 +111,27 @@ def main() -> None:
         demo_fraction_decay_steps=args.demo_fraction_decay_steps,
         seed=args.seed,
     )
+
+    def validate_bc(agent, normalizer):
+        training_seeds = (
+            [
+                int(episode.metadata["seed"])
+                for episode in dataset.episodes
+                if episode.metadata.get("source") == "sim" and "seed" in episode.metadata
+            ]
+            if dataset
+            else []
+        )
+        return evaluate_bc(
+            evaluation_env,
+            agent,
+            normalizer,
+            training_seeds,
+            seed=args.seed + 2_000_000,
+            episodes=args.bc_evaluation_episodes,
+            min_lift_rate=args.bc_min_lift_rate,
+        )
+
     try:
         checkpoint = train_goal_agent(
             env,
@@ -112,6 +142,7 @@ def main() -> None:
             config,
             args.resume,
             dataset.goal_episodes if dataset else (),
+            validate_bc=validate_bc,
         )
         print(f"Saved {checkpoint}")
     finally:
