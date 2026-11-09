@@ -7,7 +7,11 @@ from so101.kinematics import MujocoIK
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
-    config = ControlConfig(fps=25, max_cartesian_velocity_m_s=(0.1, 0.1, 0.1))
+    config = ControlConfig(
+        fps=25,
+        max_cartesian_velocity_m_s=(0.1, 0.1, 0.1),
+        max_acceleration_deg_s2=(10_000,) * 5,
+    )
     ik = MujocoIK(build_model(), config)
     action = ik.solve(HOME[:5], HOME[5], np.array([0.004, -0.002, 0.003]), 50)
     target = HOME[:5] + action.delta_q_deg
@@ -17,6 +21,23 @@ def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
     assert target[1:4].sum() <= config.preferred_gripper_pitch_deg
     assert np.all(target >= config.joint_min_deg)
     assert np.all(target <= config.joint_max_deg)
+
+
+def test_ik_limits_consecutive_command_acceleration() -> None:
+    config = ControlConfig(fps=25)
+    ik = MujocoIK(build_model(), config)
+    first = ik.solve(HOME[:5], HOME[5], np.array([0.004, 0.0, 0.0]), 50)
+    first_target = HOME[:5] + first.delta_q_deg
+    first_velocity = (first_target - HOME[:5]) * config.fps
+    ik.commit(first_target)
+
+    second = ik.solve(HOME[:5], HOME[5], np.array([-0.004, 0.0, 0.0]), 50)
+    second_target = HOME[:5] + second.delta_q_deg
+    second_velocity = (second_target - first_target) * config.fps
+    acceleration_step = np.asarray(config.max_acceleration_deg_s2) / config.fps
+
+    assert np.all(np.abs(first_velocity) <= acceleration_step + 1e-6)
+    assert np.all(np.abs(second_velocity - first_velocity) <= acceleration_step + 1e-6)
 
 
 def test_goal_environment_uses_deployable_contract() -> None:
@@ -53,7 +74,7 @@ def test_goal_action_horizon_and_safety_are_shared_with_base_controller() -> Non
 def test_closed_loop_controller_reaches_a_deployment_workspace_target() -> None:
     env = SO101GoalEnv()
     env.reset(seed=3)
-    target = np.array([0.24, 0.0, 0.18])
+    target = np.array([0.26, 0.0, 0.18])
 
     for _ in range(100):
         error = target - env.base.world.gripper_position

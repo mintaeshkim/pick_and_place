@@ -114,6 +114,8 @@ class SafeJointController:
         q_measured_deg: NDArray,
         gripper_measured: float,
         action: JointAction,
+        previous_velocity_deg_s: NDArray | None = None,
+        previous_command_deg: NDArray | None = None,
     ) -> JointCommand:
         if self.rate_limit:
             candidate, gripper, joint_limited = self.limiter.propose(q_measured_deg, action)
@@ -122,10 +124,22 @@ class SafeJointController:
             candidate, gripper = direct.joint_target_deg, direct.gripper_target
             joint_limited = not np.allclose(candidate - q_measured_deg, action.delta_q_deg)
         delta = candidate - q_measured_deg
+        desired_velocity = (
+            (candidate - previous_command_deg) * self.config.fps
+            if previous_command_deg is not None
+            else delta * self.config.fps
+        )
         last_result = SafetyResult(False, "no safe command")
 
         for scale in np.linspace(1.0, 0.0, self.config.safety_scale_steps + 1):
-            target = q_measured_deg + scale * delta
+            if previous_velocity_deg_s is None or previous_command_deg is None:
+                target = q_measured_deg + scale * delta
+            else:
+                velocity = previous_velocity_deg_s + scale * (
+                    desired_velocity - previous_velocity_deg_s
+                )
+                target = previous_command_deg + velocity / self.config.fps
+                target = np.clip(target, self.config.joint_min_deg, self.config.joint_max_deg)
             result = self.checker.check_path(q_measured_deg, target, gripper_measured, gripper)
             last_result = result
             if result.safe:

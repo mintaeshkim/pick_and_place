@@ -32,6 +32,7 @@ class CartesianController:
         )
 
     def reset(self) -> None:
+        self.ik.reset()
         self.safety.reset()
 
     def command(self, measured: NDArray, action: CartesianAction) -> CartesianControlResult:
@@ -44,7 +45,14 @@ class CartesianController:
             action.delta_position_m,
             action.gripper_target,
         )
-        command = self.safety.command(measured[:5], float(measured[5]), ik_action)
+        command = self.safety.command(
+            measured[:5],
+            float(measured[5]),
+            ik_action,
+            self.ik.previous_velocity_deg_s,
+            self.ik.previous_command_deg,
+        )
+        self.ik.commit(command.joint_target_deg)
         return CartesianControlResult(
             ik_action,
             command,

@@ -36,10 +36,46 @@ class MujocoIK:
         self.reduced_jacobian = np.eye(5)
         self.last_position_error_m = float("inf")
         self.last_joint_scale = 1.0
+        self.previous_velocity_deg_s = np.zeros(5, dtype=np.float64)
+        self.previous_command_deg: NDArray | None = None
+
+    def reset(self) -> None:
+        self.previous_velocity_deg_s[:] = 0.0
+        self.previous_command_deg = None
+
+    def commit(self, q_command_deg: NDArray) -> None:
+        """Remember the velocity of the command that was actually sent."""
+        command = np.asarray(q_command_deg, dtype=np.float64)
+        if self.previous_command_deg is None:
+            self.previous_velocity_deg_s[:] = 0.0
+        else:
+            self.previous_velocity_deg_s = (command - self.previous_command_deg) * self.config.fps
+        self.previous_command_deg = command.copy()
 
     def _project(self, reduced: NDArray) -> NDArray:
         """Project one IK step into the per-joint position and velocity bounds."""
         return np.clip(np.asarray(reduced, dtype=np.float64), self.active_low, self.active_high)
+
+    @staticmethod
+    def _braking_speed(
+        distance_deg: NDArray,
+        acceleration_step_deg_s: NDArray,
+        dt: float,
+        velocity_limit_deg_s: NDArray,
+    ) -> NDArray:
+        """Largest discrete-time velocity that can stop inside a joint bound."""
+        low = np.zeros_like(distance_deg, dtype=np.float64)
+        high = velocity_limit_deg_s.copy()
+        for _ in range(24):
+            velocity = 0.5 * (low + high)
+            steps = np.ceil(velocity / acceleration_step_deg_s)
+            stopping_distance = dt * (
+                steps * velocity - acceleration_step_deg_s * steps * (steps - 1.0) / 2.0
+            )
+            fits = stopping_distance <= distance_deg
+            low = np.where(fits, velocity, low)
+            high = np.where(fits, high, velocity)
+        return low
 
     def _configuration(self, reduced: NDArray) -> NDArray:
         return self._project(reduced)
@@ -69,10 +105,39 @@ class MujocoIK:
         delta_position_m: NDArray,
         gripper_target: float,
     ) -> JointAction:
-        q_measured = np.deg2rad(np.asarray(q_deg, dtype=np.float64))
-        maximum_delta = np.deg2rad(np.asarray(self.config.max_velocity_deg_s) / self.config.fps)
-        self.active_low = np.maximum(self.joint_low, q_measured - maximum_delta)
-        self.active_high = np.minimum(self.joint_high, q_measured + maximum_delta)
+        q_measured_deg = np.asarray(q_deg, dtype=np.float64)
+        q_measured = np.deg2rad(q_measured_deg)
+        if self.previous_command_deg is None:
+            self.previous_command_deg = q_measured_deg.copy()
+        dt = 1.0 / self.config.fps
+        velocity_limit = np.asarray(self.config.max_velocity_deg_s)
+        acceleration_step = np.asarray(self.config.max_acceleration_deg_s2) * dt
+        velocity_low = np.maximum(-velocity_limit, self.previous_velocity_deg_s - acceleration_step)
+        velocity_high = np.minimum(velocity_limit, self.previous_velocity_deg_s + acceleration_step)
+        distance_low = np.maximum(self.previous_command_deg - self.config.joint_min_deg, 0)
+        distance_high = np.maximum(self.config.joint_max_deg - self.previous_command_deg, 0)
+        braking_low = -self._braking_speed(
+            distance_low,
+            acceleration_step,
+            dt,
+            velocity_limit,
+        )
+        braking_high = self._braking_speed(
+            distance_high,
+            acceleration_step,
+            dt,
+            velocity_limit,
+        )
+        velocity_low = np.maximum(velocity_low, braking_low)
+        velocity_high = np.minimum(velocity_high, braking_high)
+        active_low_deg = np.maximum(
+            self.config.joint_min_deg, self.previous_command_deg + velocity_low * dt
+        )
+        active_high_deg = np.minimum(
+            self.config.joint_max_deg, self.previous_command_deg + velocity_high * dt
+        )
+        self.active_low = np.deg2rad(active_low_deg)
+        self.active_high = np.deg2rad(active_high_deg)
         self._set_configuration(q_measured, gripper_opening)
         target = self.data.site_xpos[self.gripper_site] + np.asarray(
             delta_position_m, dtype=np.float64
