@@ -3,7 +3,6 @@ from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
-import pytest
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -159,8 +158,6 @@ def test_training_records_nonzero_control_costs_in_replay_and_checkpoint(tmp_pat
         checkpoint_interval=4,
         evaluation_interval=4,
         evaluation_episodes=1,
-        demo_fraction_start=0.5,
-        demo_fraction_end=0.5,
     )
     checkpoint = train_goal_agent(
         PenalizedEnv(),
@@ -188,8 +185,6 @@ def test_online_updates_happen_during_rollout_and_resume_restores_sampling(tmp_p
         checkpoint_interval=4,
         evaluation_interval=4,
         evaluation_episodes=1,
-        demo_fraction_start=0.5,
-        demo_fraction_end=0.5,
     )
     demo = episode(-2, 0)
     torch.manual_seed(0)
@@ -236,25 +231,3 @@ def test_online_updates_happen_during_rollout_and_resume_restores_sampling(tmp_p
                 value, getattr(continuous_agent, part).state_dict()[key], rtol=0, atol=0
             )
     torch.testing.assert_close(resumed_agent.log_alpha, continuous_agent.log_alpha, rtol=0, atol=0)
-
-
-@pytest.mark.parametrize("pretraining", ["bc_updates", "demo_her_updates"])
-def test_rlpd_rejects_pretraining(tmp_path, pretraining) -> None:
-    spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=4)
-    config = GoalTrainingConfig(
-        total_steps=4,
-        demo_fraction_start=0.5,
-        demo_fraction_end=0.5,
-        **{pretraining: 1},
-    )
-    agent = RLPDAgent(3, 1, RLPDConfig(hidden_dims=(8,), num_critics=3))
-    with pytest.raises(ValueError, match="no pretraining"):
-        train_goal_agent(
-            TinyGoalEnv(),
-            TinyGoalEnv(),
-            agent,
-            spec,
-            tmp_path,
-            config,
-            demonstrations=[episode(-2, 0)],
-        )

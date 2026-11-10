@@ -4,13 +4,13 @@ import cv2
 import numpy as np
 import pytest
 
-from so101.camera_calibration import (
+from envs.so101.camera_calibration import (
     calibrate_intrinsics,
     estimate_table_calibration,
     find_checkerboard,
     table_from_board,
 )
-from so101.vision import CameraCalibration
+from envs.so101.vision import CameraCalibration
 
 
 def checkerboard_image(pattern: tuple[int, int], square: int = 50) -> np.ndarray:

@@ -18,14 +18,14 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.3", "ruff>=0.8"]
 hardware = ["lerobot[feetech]>=0.7,<0.8", "matplotlib>=3.9"]
-sysid = ["scipy>=1.14,<2", "matplotlib>=3.9"]
 train = ["torch>=2.4", "gymnasium-robotics==1.4.2"]
 
-[tool.setuptools]
-packages = ["agent", "fetch", "so101"]
+[tool.setuptools.packages.find]
+include = ["agent", "agent.*", "envs", "envs.*"]
+namespaces = false
 
 [tool.setuptools.package-data]
-so101 = [
+"envs.so101" = [
   "assets/*.xml",
   "assets/textures/*.png",
   "assets/robotstudio_so101/*.xml",

@@ -3,9 +3,9 @@
 import argparse
 from pathlib import Path
 
-from so101.config import ControlConfig
-from so101.contracts import ARM_JOINTS
-from so101.sysid import StepConfig, analyze_session, collect_session
+from envs.so101.config import ControlConfig
+from envs.so101.contracts import ARM_JOINTS
+from envs.so101.sysid import StepConfig, analyze_session, collect_session
 
 
 def main() -> None:
@@ -65,9 +65,9 @@ def main() -> None:
     if args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
         parser.error("--output must be a new or empty directory")
 
-    from so101.env import build_model
-    from so101.hardware import LeRobotSO101
-    from so101.kinematics import MujocoPathChecker
+    from envs.so101.env import build_model
+    from envs.so101.hardware import LeRobotSO101
+    from envs.so101.kinematics import MujocoPathChecker
 
     checker = MujocoPathChecker(build_model(), ControlConfig(fps=config.command_hz))
 

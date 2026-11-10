@@ -8,7 +8,7 @@ import torch
 
 from agent.sac import SACAgent, SACConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
-from fetch import FETCH_SPEC, make_fetch_env
+from envs.fetch import FETCH_SPEC, make_fetch_env
 
 
 def main() -> None:

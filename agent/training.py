@@ -3,7 +3,7 @@
 import csv
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -30,11 +30,6 @@ class GoalTrainingConfig:
     checkpoint_interval: int = 100_000
     evaluation_interval: int = 50_000
     evaluation_episodes: int = 100
-    bc_updates: int = 0
-    demo_her_updates: int = 0
-    demo_fraction_start: float = 0.0
-    demo_fraction_end: float = 0.0
-    demo_fraction_decay_steps: int = 250_000
     seed: int = 0
 
 
@@ -132,12 +127,11 @@ def _save_checkpoint(
     step: int,
     episode: int,
     rng: np.random.Generator,
-    stage: str = "online",
     demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> None:
     payload = {
         "schema_version": 1,
-        "stage": stage,
+        "stage": "online",
         "agent_type": type(agent).__name__,
         "step": step,
         "episode": episode,
@@ -169,7 +163,7 @@ def _load_checkpoint(
     if payload.get("schema_version") != 1:
         raise ValueError("unsupported goal-training checkpoint schema")
     if payload.get("stage", "online") != "online":
-        raise ValueError("--resume requires an online checkpoint; BC validation cannot be skipped")
+        raise ValueError("--resume requires an online checkpoint")
     if payload.get("agent_type", "SACAgent") != type(agent).__name__:
         raise ValueError("checkpoint agent type does not match the requested algorithm")
     agent.load_state_dict(payload["agent"])
@@ -193,7 +187,6 @@ def train_goal_agent(
     config: GoalTrainingConfig | None = None,
     resume: str | Path | None = None,
     demonstrations: Sequence[GoalEpisode] = (),
-    validate_bc: Callable[[SACAgent, GoalNormalizer], dict[str, Any]] | None = None,
 ) -> Path:
     config = config or GoalTrainingConfig()
     is_rlpd = isinstance(agent, RLPDAgent)
@@ -206,36 +199,15 @@ def train_goal_agent(
         config.checkpoint_interval,
         config.evaluation_interval,
     )
-    nonnegative = (
-        config.random_steps,
-        config.update_after,
-        config.future_k,
-        config.bc_updates,
-        config.demo_her_updates,
-        config.demo_fraction_decay_steps,
-    )
-    if min(counts) < 1 or min(nonnegative) < 0:
+    if min(counts) < 1 or min(config.random_steps, config.update_after, config.future_k) < 0:
         raise ValueError("goal-training counts are invalid")
-    fractions = (config.demo_fraction_start, config.demo_fraction_end)
-    if not all(0.0 <= fraction <= 1.0 for fraction in fractions):
-        raise ValueError("demo fractions must be between zero and one")
-    if is_rlpd and (
-        config.bc_updates
-        or config.demo_her_updates
-        or fractions != (0.5, 0.5)
-        or config.updates_per_step != 1
-        or config.batch_size % 2
-    ):
+    if is_rlpd and (not demonstrations or config.updates_per_step != 1 or config.batch_size % 2):
         raise ValueError(
-            "RLPD requires no pretraining, fixed 50:50 data, and one actor update per step"
+            "RLPD requires demonstrations, an even batch, and one actor update per step"
         )
-    uses_demos = config.bc_updates or config.demo_her_updates or max(fractions) > 0
-    if uses_demos and not demonstrations:
-        raise ValueError("demo warm start requires demonstrations")
-    if config.bc_updates and validate_bc is None:
-        raise ValueError("BC warm start requires a closed-loop rollout validator")
-    if resume is None and config.demo_her_updates and not config.bc_updates:
-        raise ValueError("demo-HER warm start requires BC and grasp/lift validation first")
+    if demonstrations and not is_rlpd:
+        raise ValueError("demonstrations require RLPD")
+    demo_fraction = 0.5 if is_rlpd else 0.0
     if config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
     if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
@@ -282,83 +254,6 @@ def train_goal_agent(
                 demonstration.achieved_goals,
                 demonstration.desired_goal,
             )
-
-        pretraining: dict[str, Any] = {"demonstrations": len(demonstrations)}
-        log = _CSVLogger(
-            run_dir / "pretraining.csv",
-            [
-                "stage",
-                "update",
-                "loss",
-                "mean_log_probability",
-                "action_mse",
-                "sampled_action_mse",
-                "max_abs_latent_mean",
-                "mean_log_std",
-            ],
-        )
-        for stage, updates in (("bc", config.bc_updates), ("demo_her", config.demo_her_updates)):
-            if not updates:
-                continue
-            pretraining["stage"] = stage
-            losses = []
-            for update in range(1, updates + 1):
-                batch = normalizer.normalize_batch(
-                    demo_replay.sample(config.batch_size, agent.device, relabel=stage != "bc")
-                )
-                loss = (
-                    agent.behavior_clone(batch) if stage == "bc" else agent.pretrain_critic(batch)
-                )
-                losses.append(loss)
-                if update == 1 or update % 250 == 0 or update == updates:
-                    devices = [agent.device.index or 0] if agent.device.type == "cuda" else []
-                    with torch.random.fork_rng(devices=devices), torch.no_grad():
-                        mean, log_std = agent.actor(batch["state"])
-                        action, logp = agent.actor.sample(batch["state"])
-                        metrics = {
-                            "mean_log_probability": float(logp.mean()),
-                            "action_mse": float((mean.tanh() - batch["action"]).square().mean()),
-                            "sampled_action_mse": float((action - batch["action"]).square().mean()),
-                            "max_abs_latent_mean": float(mean.abs().max()),
-                            "mean_log_std": float(log_std.mean()),
-                        }
-                    log.write({"stage": stage, "update": update, "loss": loss, **metrics})
-            prefix = "bc" if stage == "bc" else "critic"
-            pretraining.update(
-                {
-                    f"{stage}_updates": updates,
-                    f"{prefix}_loss_first": losses[0],
-                    f"{prefix}_loss_last": losses[-1],
-                    f"{stage}_policy": metrics,
-                }
-            )
-            _save_checkpoint(
-                run_dir / f"{stage}_checkpoint.pt",
-                agent,
-                replay,
-                normalizer,
-                config,
-                step,
-                episode_index,
-                rng,
-                stage=stage,
-                demo_replay=demo_replay,
-            )
-            if stage == "bc":
-                assert validate_bc is not None
-                devices = [agent.device.index or 0] if agent.device.type == "cuda" else []
-                with torch.random.fork_rng(devices=devices):
-                    validation = validate_bc(agent, normalizer)
-                pretraining["bc_validation"] = validation
-                (run_dir / "bc_evaluation.json").write_text(json.dumps(validation, indent=2) + "\n")
-                if not validation["passed"]:
-                    pretraining["stage"] = "bc_validation_failed"
-            (run_dir / "pretraining.json").write_text(json.dumps(pretraining, indent=2) + "\n")
-            if pretraining["stage"] == "bc_validation_failed":
-                raise RuntimeError(
-                    "BC grasp/lift validation failed; critic and online training were not started. "
-                    f"Inspect {run_dir / 'bc_evaluation.json'} and bc_checkpoint.pt."
-                )
 
     progress = _CSVLogger(
         run_dir / "progress.csv",
@@ -441,10 +336,6 @@ def train_goal_agent(
         info: dict[str, Any] = {}
         metrics = []
         streak = longest_lift = 0
-        decay = min(step / max(config.demo_fraction_decay_steps, 1), 1.0)
-        demo_fraction = config.demo_fraction_start + decay * (
-            config.demo_fraction_end - config.demo_fraction_start
-        )
 
         for _ in range(spec.horizon):
             state = normalizer.state(observation)
@@ -483,10 +374,6 @@ def train_goal_agent(
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
 
         if not is_rlpd and replay.size >= max(config.update_after, config.batch_size):
-            decay = min(step / max(config.demo_fraction_decay_steps, 1), 1.0)
-            demo_fraction = config.demo_fraction_start + decay * (
-                config.demo_fraction_end - config.demo_fraction_start
-            )
             for _ in range(spec.horizon * config.updates_per_step):
                 metrics.append(update_agent())
         averaged = (

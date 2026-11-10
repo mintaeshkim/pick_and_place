@@ -7,8 +7,8 @@ from pathlib import Path
 
 import torch
 
-from so101.config import ControlConfig
-from so101.goal_policy import GoalJointPolicy
+from envs.so101.config import ControlConfig
+from envs.so101.goal_policy import GoalJointPolicy
 
 
 def main():

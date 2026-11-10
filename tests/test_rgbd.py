@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from so101.contracts import CubeEstimate
-from so101.realsense import Packet, RealSenseRGBD, RGBDFrame
-from so101.rgbd import RGBDCubeEstimator, RGBDGeometry, RGBDResult, square_face
-from so101.rgbd_measurement import measure, packet_timing, summarize
-from so101.vision import CameraCalibration
+from envs.so101.contracts import CubeEstimate
+from envs.so101.realsense import Packet, RealSenseRGBD, RGBDFrame
+from envs.so101.rgbd import RGBDCubeEstimator, RGBDGeometry, RGBDResult, square_face
+from envs.so101.rgbd_measurement import measure, packet_timing, summarize
+from envs.so101.vision import CameraCalibration
 
 
 def camera_model():

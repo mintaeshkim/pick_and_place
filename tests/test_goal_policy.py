@@ -1,4 +1,4 @@
-from dataclasses import asdict, replace
+from dataclasses import asdict
 
 import numpy as np
 import pytest
@@ -6,15 +6,13 @@ import torch
 
 from agent.goal import GoalNormalizer
 from agent.rlpd import RLPDAgent, RLPDConfig
-from so101.goal_env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK
-from so101.goal_policy import GoalJointPolicy
+from envs.so101.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK
+from envs.so101.goal_policy import GoalJointPolicy
 
 
-@pytest.mark.parametrize("observation_dim", [25, SO101_GOAL_SPEC.observation_dim])
-def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(
-    tmp_path, observation_dim
-):
-    spec = replace(SO101_GOAL_SPEC, observation_dim=observation_dim)
+def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp_path):
+    spec = SO101_GOAL_SPEC
+    observation_dim = spec.observation_dim
     config = RLPDConfig(hidden_dims=(16, 16), num_critics=2, utd_ratio=1)
     learner = RLPDAgent(spec.state_dim, 6, config)
     normalizer = GoalNormalizer(spec)
@@ -30,14 +28,14 @@ def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(
         "normalizer": normalizer.state_dict(),
         "agent_config": asdict(config),
         "goal_spec": asdict(spec),
-        "reward_config": {"command_change_weight": 0.05 if observation_dim == 37 else 0.0},
+        "reward_config": {"command_change_weight": 0.05},
         "control_config": asdict(SO101_CONTROL),
         "task_config": asdict(SO101_TASK),
     }
     path = tmp_path / "actor.pt"
     torch.save(payload, path)
     policy = GoalJointPolicy.load(path)
-    assert policy.command_change_weight == (0.05 if observation_dim == 37 else 0.0)
+    assert policy.command_change_weight == 0.05
     for _ in range(10):
         observation = {
             "observation": rng.normal(3, 2, observation_dim).astype(np.float32),

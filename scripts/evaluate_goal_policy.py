@@ -1,4 +1,4 @@
-"""Evaluate an exported joint actor in simulation, with optional fitted native gains."""
+"""Evaluate an exported joint actor in simulation."""
 
 import argparse
 import json
@@ -9,16 +9,15 @@ import cv2
 import mujoco
 import torch
 
-from so101.actuator import apply_profile
-from so101.evaluation import evaluate_goal_policy as evaluate
-from so101.goal_env import SO101GoalEnv
-from so101.goal_policy import GoalJointPolicy
-from so101.kinematics import MujocoPathChecker
+from envs.so101.env import SO101GoalEnv
+from envs.so101.evaluation import evaluate_goal_policy as evaluate
+from envs.so101.goal_policy import GoalJointPolicy
+from envs.so101.kinematics import MujocoPathChecker
 
 
 def record_episode(policy, env, seed, scale, output):
     observation, _ = env.reset(seed=seed)
-    world = env.base.world
+    world = env.world
     checker = MujocoPathChecker(world.model, env.control_config)
     trace, rejected = [], 0
     writer = cv2.VideoWriter(
@@ -67,7 +66,6 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=1_000_000)
-    parser.add_argument("--actuator-profile", type=Path)
     parser.add_argument("--arm-action-scale", type=float, default=1.0)
     parser.add_argument("--record-seed", type=int)
     args = parser.parse_args()
@@ -81,17 +79,13 @@ def main():
     env = SO101GoalEnv(
         task=policy.task,
         control=policy.control,
-        command_history_steps=policy.command_history_steps,
         command_change_weight=policy.command_change_weight,
     )
     try:
-        if args.actuator_profile:
-            apply_profile(env.base.world.model, args.actuator_profile)
         result = evaluate(policy, env, args.episodes, args.seed, args.arm_action_scale)
         result.update(
             policy=str(args.policy.resolve()),
             training_step=policy.metadata["training_step"],
-            actuator_profile=str(args.actuator_profile) if args.actuator_profile else None,
             goal_spec=asdict(policy.spec),
         )
         if args.record_seed is not None:

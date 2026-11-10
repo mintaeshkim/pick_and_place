@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from so101.hardware import LeRobotSO101
-from so101.sysid import JOINTS, StepConfig, analyze_session, collect_session
+from envs.so101.hardware import LeRobotSO101
+from envs.so101.sysid import JOINTS, StepConfig, analyze_session, collect_session
 
 
 class Clock:

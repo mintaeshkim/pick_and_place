@@ -5,8 +5,8 @@ import pytest
 import torch
 
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
-from so101.evaluation import evaluate_goal_policy
-from so101.goal_env import SO101_TASK, SO101GoalEnv
+from envs.so101.env import SO101_TASK, SO101GoalEnv
+from envs.so101.evaluation import evaluate_goal_policy
 
 
 def make_env():
@@ -19,17 +19,19 @@ def test_25mm_goal_and_issued_command_cost_include_the_initial_hold_and_gripper(
     env = make_env()
     try:
         observation, _ = env.reset(seed=1)
-        initial = env.base.world.data.ctrl.copy()
-        assert env.goal_spec.success_radius == env.base.task.success_radius_m == 0.025
+        initial = env.world.data.ctrl.copy()
+        assert env.goal_spec.success_radius == env.task.success_radius_m == 0.025
         assert env.compute_reward([0.025, 0, 0], [0, 0, 0]) == 0
         assert env.compute_reward([0.02501, 0, 0], [0, 0, 0]) == -1
         # The initial gripper holding target is 30/100; preserve it while moving one arm target.
         observation, reward, _, _, info = env.step(np.array([1, 0, 0, 0, 0, -0.4]))
-        assert info["command_change_cost"] == pytest.approx(0.05, abs=1e-7)
-        assert reward == pytest.approx(info["goal_reward"] - 0.05, abs=1e-7)
+        step_deg = env.control_config.max_acceleration_deg_s2[0] / env.task.fps**2
+        expected_cost = 0.05 * (step_deg / env.command_change_scale[0]) ** 2
+        assert info["command_change_cost"] == pytest.approx(expected_cost)
+        assert reward == pytest.approx(info["goal_reward"] - expected_cost)
         assert info["reward_offset"] == -info["command_change_cost"]
         # Costs apply to issued targets even while the actuator still holds its delayed target.
-        np.testing.assert_array_equal(env.base.world.data.ctrl, initial)
+        np.testing.assert_array_equal(env.world.data.ctrl, initial)
         state = observation["observation"].copy()
         state[25:31] = state[31:37]
         state[9:14] += 20  # Measured tracking error is not a target-change penalty.
@@ -44,7 +46,7 @@ def test_25mm_goal_and_issued_command_cost_include_the_initial_hold_and_gripper(
 
 
 def test_command_cost_does_not_change_physics_or_goal_observations():
-    plain = SO101GoalEnv(task=replace(SO101_TASK, success_radius_m=0.025))
+    plain = SO101GoalEnv(command_change_weight=0.0)
     smooth = make_env()
     try:
         plain.reset(seed=11)
@@ -96,8 +98,8 @@ def test_evaluation_distinguishes_configured_25mm_success_from_50mm_proximity():
     class FixedDistanceEnv(SO101GoalEnv):
         def reset(self, **kwargs):
             obs, info = super().reset(**kwargs)
-            self.base.goal_xyz = self.base.world.cube_position + [0.03, 0, 0]
-            obs["desired_goal"] = self.base.goal_xyz.astype(np.float32)
+            self.goal_xyz = self.world.cube_position + [0.03, 0, 0]
+            obs["desired_goal"] = self.goal_xyz.astype(np.float32)
             return obs, info
 
     class HoldingPolicy:

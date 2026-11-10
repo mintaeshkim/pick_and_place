@@ -6,9 +6,9 @@ import time
 import numpy as np
 import pytest
 
+from envs.so101.realsense import PROFILES, Packet, RGBDFrame
+from envs.so101.rgbd import RGBDCubeEstimator, matrix
 from scripts import rgbd_camera
-from so101.realsense import PROFILES, Packet, RGBDFrame
-from so101.rgbd import RGBDCubeEstimator, matrix
 
 
 @pytest.mark.parametrize("fail", [False, True])

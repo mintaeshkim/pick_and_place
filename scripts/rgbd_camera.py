@@ -9,16 +9,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from so101.camera_calibration import (
+from envs.so101.camera_calibration import (
     IntrinsicCalibration,
     checkerboard_points,
     estimate_table_calibration,
     find_checkerboard,
 )
-from so101.realsense import PROFILES, RealSenseRGBD, save_snapshot
-from so101.rgbd import RGBDCubeEstimator, RGBDGeometry, matrix
-from so101.rgbd_measurement import measure, summarize
-from so101.vision import CameraCalibration
+from envs.so101.realsense import PROFILES, RealSenseRGBD, save_snapshot
+from envs.so101.rgbd import RGBDCubeEstimator, RGBDGeometry, matrix
+from envs.so101.rgbd_measurement import measure, summarize
+from envs.so101.vision import CameraCalibration
 
 
 def save_json(path, value):

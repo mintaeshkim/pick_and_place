@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import pytest
 
+from envs.so101.realsense import PROFILES
+from envs.so101.rgbd import matrix
 from scripts.rgbd_camera import calibrate, validate_camera
-from so101.realsense import PROFILES
-from so101.rgbd import matrix
 
 
 def board_image(pattern, intrinsic, square_m=0.0375):

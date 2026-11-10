@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from so101.demos import DemoDataset, ScriptedDemonstrator
-from so101.goal_env import SO101_COMMAND_CONTROL, SO101_CONTROL, SO101GoalEnv
+from envs.so101.demos import DemoDataset, ScriptedDemonstrator
+from envs.so101.env import SO101GoalEnv
 
 
 def main() -> None:
@@ -14,10 +14,9 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=50)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-attempts", type=int, default=1000)
-    parser.add_argument("--command-relative", action="store_true")
     args = parser.parse_args()
 
-    env = SO101GoalEnv(control=SO101_COMMAND_CONTROL if args.command_relative else SO101_CONTROL)
+    env = SO101GoalEnv()
     demonstrator = ScriptedDemonstrator(env)
     episodes = []
     table_target = args.episodes // 2

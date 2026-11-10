@@ -10,9 +10,8 @@ import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
-from so101.demos import DemoDataset
-from so101.goal_env import (
-    SO101_COMMAND_CONTROL,
+from envs.so101.demos import DemoDataset
+from envs.so101.env import (
     SO101_CONTROL,
     SO101_GOAL_SPEC,
     SO101_TASK,
@@ -41,17 +40,21 @@ def main() -> None:
     parser.add_argument("--evaluation-episodes", type=int, default=100)
     parser.add_argument("--success-radius", type=float, default=0.025)
     parser.add_argument("--command-change-weight", type=float, default=0.05)
-    parser.add_argument("--command-relative", action="store_true")
+    # Accept launch commands recorded before bounded joint actions became the default.
+    parser.add_argument(
+        "--command-relative", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS
+    )
     args = parser.parse_args()
 
     goal_spec = replace(SO101_GOAL_SPEC, success_radius=args.success_radius)
     task = replace(SO101_TASK, success_radius_m=args.success_radius)
-    control = SO101_COMMAND_CONTROL if args.command_relative else SO101_CONTROL
+    control = SO101_CONTROL
     control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
-        if previous.get("action_mode") != control.joint_action_mode or (
-            args.command_relative and previous.get("control_config") != control_metadata
+        if (
+            previous.get("action_mode") != control.joint_action_mode
+            or previous.get("control_config") != control_metadata
         ):
             parser.error("changed joint-command rule requires a fresh run, without --resume")
         if (
@@ -63,9 +66,10 @@ def main() -> None:
     dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
         episode.validate(goal_spec)
-        if episode.metadata.get("action_mode", SO101_CONTROL.joint_action_mode) != (
-            control.joint_action_mode
-        ) or (args.command_relative and episode.metadata.get("control_config") != control_metadata):
+        if (
+            episode.metadata.get("action_mode") != control.joint_action_mode
+            or episode.metadata.get("control_config") != control_metadata
+        ):
             parser.error("demonstrations must use the training run's joint-command rule")
     if (args.run_dir / "run_config.json").exists() and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
@@ -82,8 +86,6 @@ def main() -> None:
         checkpoint_interval=args.checkpoint_interval,
         evaluation_interval=args.evaluation_interval,
         evaluation_episodes=args.evaluation_episodes,
-        demo_fraction_start=0.5,
-        demo_fraction_end=0.5,
         seed=args.seed,
     )
     env = SO101GoalEnv(
@@ -99,7 +101,7 @@ def main() -> None:
         command_change_weight=args.command_change_weight,
     )
     try:
-        world = env.base.world
+        world = env.world
         (args.run_dir / "run_config.json").write_text(
             json.dumps(
                 {
