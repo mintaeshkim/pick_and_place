@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "joint_order": [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+    "gripper"
+  ],
+  "kp": [
+    7.953493718000489,
+    16.05400666041744,
+    16.167951509211317,
+    14.2395114702837,
+    8.711606279805533,
+    9.118436956277288
+  ],
+  "kv": [
+    0.37353471691890283,
+    42.94437920594115,
+    22.555271122965387,
+    3.213233092299542,
+    0.18426846664708016,
+    0.2682665637600338
+  ],
+  "fixed_command_delay_s": [
+    0.04,
+    0.04,
+    0.04,
+    0.04,
+    0.04,
+    0.08
+  ],
+  "heldout_balanced_rmse_rad_before": 0.021935591575056406,
+  "heldout_balanced_rmse_rad_after": 0.007965234880557963,
+  "status": "candidate_only; residual offsets and transient shape remain mismatched",
+  "fitting_traces": 30,
+  "validation_traces": 10,
+  "source": "Intern single-joint recordings, 2026-11-09; native position actuators, existing model inertia/friction/force limits"
+}

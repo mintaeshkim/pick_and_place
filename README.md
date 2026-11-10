@@ -115,6 +115,51 @@ separate replay buffer and retain a fixed 50% batch share throughout RLPD traini
 The earlier BC-gated SAC diagnostic remains in `scripts/train_so101_sac.py`; it is not used
 by the RLPD entry point. Official Fetch and older SO-101 SAC experiments remain available below.
 
+### Export and test a deployment candidate
+
+The current actor needs 25 state values plus a 3-D goal and the checkpoint's frozen
+normalization statistics. `so101/goal_policy.py` loads this contract on the CPU. The older
+history-based Cartesian `SACPolicy` artifact is a different format.
+
+```bash
+python scripts/export_goal_policy.py --checkpoint RUN/best_checkpoint.pt \
+  --output data/deployment/actor.pt
+python scripts/evaluate_goal_policy.py --policy data/deployment/actor.pt \
+  --output data/deployment/evaluation --episodes 100
+```
+
+Use `--arm-action-scale 0.2` to test smaller arm offsets at the same 25 Hz; gripper
+opening is unchanged. `--record-seed SEED` saves a video and an FK check of each proposed
+command without filtering the simulation actions. The report separates goal proximity,
+contact-confirmed lift, and released, stationary 10 mm table placement. These commands
+run simulation only; the live RGB-D-to-robot policy loop is not implemented yet.
+
+Real execution additionally needs verified joint/FK coordinates and camera-to-robot
+registration. A checkerboard-frame camera calibration cannot be used as robot coordinates.
+The real servo already has latency: do not add the simulated delay queues to hardware.
+
+### Fit native actuator gains offline
+
+```bash
+pip install -e '.[sysid]'
+python scripts/fit_actuator.py --data-root data/so101_sysid \
+  --output data/so101_sysid/native_pd_fit
+```
+
+The fitter replays the intern CSVs' actual quantized commands and timestamped feedback,
+including gradual returns, in the entire six-joint MuJoCo model. It fits positive native
+kp/kv values with bounded least squares, balancing joints in angular units. Diagnostic
+retests are held out where available; otherwise a recording or final trial pair is reserved.
+It preserves the existing assumed 40 ms arm / 80 ms gripper delays, inertias, passive damping,
+friction and torque limits. `--fit-friction` separately tests native joint friction too;
+neither mode adds a servo layer or changes hardware PID registers.
+
+`actuator_profile.json` and `validation.png` report full-trace and first-0.5-second errors.
+Reduced trajectory RMSE alone does not establish an accurate transient or steady response.
+The checked-in `configs/actuator_sysid_candidate.json` is a candidate from the initial
+recordings, not a replacement for the training defaults. Test it explicitly with
+`evaluate_goal_policy.py --actuator-profile PROFILE`; this does not adapt the actor.
+
 Earlier SO-101 Fetch-shaped diagnostic:
 
 ```bash
