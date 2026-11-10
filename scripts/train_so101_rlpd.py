@@ -3,7 +3,7 @@
 import argparse
 import hashlib
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import torch
@@ -33,11 +33,23 @@ def main() -> None:
     parser.add_argument("--checkpoint-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-episodes", type=int, default=100)
+    parser.add_argument("--success-radius", type=float, default=0.025)
+    parser.add_argument("--command-change-weight", type=float, default=0.05)
     args = parser.parse_args()
 
+    goal_spec = replace(SO101_GOAL_SPEC, success_radius=args.success_radius)
+    task = replace(SO101_TASK, success_radius_m=args.success_radius)
+    if args.resume:
+        previous = json.loads((args.resume.parent / "run_config.json").read_text())
+        if (
+            previous["goal_spec"]["success_radius"] != args.success_radius
+            or previous.get("reward_config", {}).get("command_change_weight", 0.0)
+            != args.command_change_weight
+        ):
+            parser.error("changed reward or success radius requires a fresh run, without --resume")
     dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
-        episode.validate(SO101_GOAL_SPEC)
+        episode.validate(goal_spec)
     if (args.run_dir / "run_config.json").exists() and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
     args.run_dir.mkdir(parents=True, exist_ok=True)
@@ -57,8 +69,14 @@ def main() -> None:
         demo_fraction_end=0.5,
         seed=args.seed,
     )
-    env = SO101GoalEnv(observation_source=args.source)
-    evaluation_env = SO101GoalEnv(observation_source=args.eval_source)
+    env = SO101GoalEnv(
+        observation_source=args.source, task=task, command_change_weight=args.command_change_weight
+    )
+    evaluation_env = SO101GoalEnv(
+        observation_source=args.eval_source,
+        task=task,
+        command_change_weight=args.command_change_weight,
+    )
     try:
         world = env.base.world
         (args.run_dir / "run_config.json").write_text(
@@ -68,6 +86,11 @@ def main() -> None:
                     "environment": "SO101GoalEnv",
                     "action_mode": "joint_delta_measured+absolute_gripper",
                     "command_history_steps": len(env.encoder.command_history),
+                    "reward_config": {
+                        "command_change_weight": args.command_change_weight,
+                        "command_change_scale": env.command_change_scale.tolist(),
+                        "definition": "goal_reward - weight * sum((issued_target_change / scale)**2)",
+                    },
                     "actuator": "mujoco_position",
                     "actuator_parameters": {
                         "kp": world.model.actuator_gainprm[world.actuators, 0].tolist(),
@@ -75,8 +98,8 @@ def main() -> None:
                         "force_range_nm": world.model.actuator_forcerange[world.actuators].tolist(),
                     },
                     "control_config": asdict(SO101_CONTROL),
-                    "task_config": asdict(SO101_TASK),
-                    "goal_spec": asdict(SO101_GOAL_SPEC),
+                    "task_config": asdict(task),
+                    "goal_spec": asdict(goal_spec),
                     "agent_config": asdict(agent_config),
                     "training_config": asdict(training_config),
                     "demonstrations": len(dataset.episodes),
@@ -92,18 +115,22 @@ def main() -> None:
         )
         torch.set_num_threads(1)
         torch.manual_seed(args.seed)
-        agent = RLPDAgent(
-            SO101_GOAL_SPEC.state_dim, SO101_GOAL_SPEC.action_dim, agent_config, args.device
-        )
+        agent = RLPDAgent(goal_spec.state_dim, goal_spec.action_dim, agent_config, args.device)
         checkpoint = train_goal_agent(
             env,
             evaluation_env,
             agent,
-            SO101_GOAL_SPEC,
+            goal_spec,
             args.run_dir,
             training_config,
             args.resume,
-            dataset.goal_episodes,
+            tuple(
+                replace(
+                    episode.goal_episode(),
+                    reward_offsets=-env.command_change_cost(episode.observations[1:]),
+                )
+                for episode in dataset.episodes
+            ),
         )
         print(f"Saved {checkpoint}", flush=True)
     finally:

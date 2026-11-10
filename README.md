@@ -27,13 +27,24 @@ velocity, measured joints and joint velocities, measured gripper opening, and cu
 The last 12 values contain the two most recently issued absolute commands, newest first: five
 joint targets in degrees and one gripper target in [0, 100] per command. Reset pads both entries
 with the initial holding command. These are issued targets before transport latency, not simulator
-feedback or future actions; they can be logged identically on hardware. No action-change cost,
-filter, or dynamics randomization is added.
+feedback or future actions; they can be logged identically on hardware. No command filter or
+dynamics randomization is added.
 
-The reward remains sparse (-1 outside a 50 mm goal radius, 0 inside), with future HER and full
-resets. Half the goals are on the table and half are airborne. Vision can replace the cube state
-estimate later without changing this observation or action contract. Hardware deployment and
-domain randomization follow after this state-based experiment.
+The RLPD entry point now uses a **25 mm goal radius** and an issued-command change cost:
+
+```text
+reward = (-1 if goal_distance > 0.025 else 0)
+         - 0.05 * sum(((issued_target - previous_issued_target) / scale)**2)
+scale  = [5.73 deg per arm joint, 50 gripper-opening units]
+```
+
+The exact arm scales come from the existing 0.1 rad action bounds. The cost uses the actual
+issued absolute targets, including joint-position clipping, before transport latency. Constant
+targets cost zero. Both online and demo replay retain this goal-independent cost when HER
+relabels goals; only the sparse position term is recomputed. Success itself remains a position
+test, independent of the cost. Half the goals are on the table and half are airborne, with full
+resets. Vision can replace the cube estimate later without changing observation or action shapes.
+Older policies retain their saved goal radius and reward settings during evaluation.
 
 The earlier Cartesian controller and `SO101FetchParityEnv` remain available for old diagnostics.
 
@@ -90,9 +101,10 @@ MUJOCO_GL=egl python scripts/collect_sim_demos.py \
   --episodes 50
 
 MUJOCO_GL=egl python scripts/train_so101_rlpd.py \
-  --run-dir runs/so101-rlpd-her-command-history-seed0-50k \
+  --run-dir runs/so101-rlpd-her-smooth25-seed0-50k \
   --demos data/so101_sim_demos_native_pd_history_50.npz \
   --steps 50000 \
+  --success-radius 0.025 --command-change-weight 0.05 \
   --seed 0
 ```
 
@@ -101,6 +113,9 @@ future-goal HER with `k=4`. Ten independent LayerNorm critics learn with 20 crit
 online step, then one actor and temperature update. Targets use the minimum of two randomly
 selected target critics; the actor uses the ensemble mean. Critics are batched for GPU training.
 This follows [RLPD](https://github.com/ikostrikov/rlpd) with goal conditioning and HER added.
+The same 50 demo trajectories are reused: command costs are reconstructed from their stored
+command-history observations, and replay recomputes their position rewards at the new radius.
+Changing the radius or command-cost weight requires a fresh run; `--resume` checks both values.
 The GC adaptation retains the previous actor, discount 0.98, initial temperature 0.2, target
 entropy -6, and entropy term in the critic backup.
 
@@ -108,7 +123,7 @@ The first 5,000 simulation steps fill online replay with random actions, without
 updates. Subsequently, updates run during each rollout using completed online episodes for
 HER future goals. Every episode starts from a full reset. Checkpoints and evaluations are
 saved every 5k steps, with 100 fixed evaluation seeds. `progress.csv` records Q, target Q,
-temperature, exact update counts, and contact-confirmed lift. A lift requires cube center
+temperature, exact update counts, the goal-independent reward offset, and contact-confirmed lift. A lift requires cube center
 height ≥60 mm with gripper contact for at least five steps (0.2 seconds). Goal-position success
 is reported separately in `evaluation.csv`. Checkpoints retain replay and sampling RNG states.
 

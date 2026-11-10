@@ -15,6 +15,7 @@ class GoalEpisode:
     desired_goal: NDArray
     actions: NDArray
     terminated: NDArray
+    reward_offsets: NDArray | None = None
 
 
 class FutureGoalReplayBuffer:
@@ -45,6 +46,7 @@ class FutureGoalReplayBuffer:
         self.desired_goals = np.empty((self.max_episodes, goal_dim), dtype=np.float32)
         self.actions = np.empty((self.max_episodes, horizon, action_dim), dtype=np.float32)
         self.terminated = np.empty((self.max_episodes, horizon, 1), dtype=np.float32)
+        self.reward_offsets = np.empty((self.max_episodes, horizon, 1), dtype=np.float32)
         self.position = self.episodes = 0
         self.rng = np.random.default_rng(seed)
 
@@ -63,6 +65,11 @@ class FutureGoalReplayBuffer:
         for name, shape in expected.items():
             if np.asarray(getattr(episode, name)).shape != shape:
                 raise ValueError(f"{name} must have shape {shape}")
+        offsets = episode.reward_offsets
+        if offsets is not None and (
+            np.asarray(offsets).shape != (self.horizon,) or not np.isfinite(offsets).all()
+        ):
+            raise ValueError("reward offsets must contain one finite value per transition")
 
         index = self.position
         self.observations[index] = episode.observations
@@ -70,6 +77,7 @@ class FutureGoalReplayBuffer:
         self.desired_goals[index] = episode.desired_goal
         self.actions[index] = episode.actions
         self.terminated[index, :, 0] = episode.terminated
+        self.reward_offsets[index, :, 0] = 0 if offsets is None else offsets
         self.position = (index + 1) % self.max_episodes
         self.episodes = min(self.episodes + 1, self.max_episodes)
 
@@ -93,6 +101,8 @@ class FutureGoalReplayBuffer:
         reward = np.where(
             np.linalg.norm(next_achieved - goal, axis=1) > self.success_radius, -1.0, 0.0
         )
+        # Only the goal reward is relabeled; recorded control costs stay with the transition.
+        reward += self.reward_offsets[episode, timestep, 0]
         arrays = {
             "state": np.concatenate((self.observations[episode, timestep], goal), axis=1),
             "action": self.actions[episode, timestep],
@@ -114,6 +124,7 @@ class FutureGoalReplayBuffer:
             "desired_goals": self.desired_goals[:count].copy(),
             "actions": self.actions[:count].copy(),
             "terminated": self.terminated[:count].copy(),
+            "reward_offsets": self.reward_offsets[:count].copy(),
             "position": self.position,
             "episodes": count,
             "rng": self.rng.bit_generator.state,
@@ -124,6 +135,8 @@ class FutureGoalReplayBuffer:
             raise ValueError("checkpoint replay horizon does not match")
         if int(payload["max_episodes"]) != self.max_episodes:
             raise ValueError("checkpoint replay capacity does not match")
+        if not np.isclose(payload["success_radius"], self.success_radius):
+            raise ValueError("checkpoint replay success radius does not match")
         count = int(payload["episodes"])
         if count > self.max_episodes:
             raise ValueError("checkpoint replay is larger than the buffer")
@@ -139,6 +152,10 @@ class FutureGoalReplayBuffer:
             if source.shape != target.shape:
                 raise ValueError(f"invalid replay array shape for {name}: {source.shape}")
             target[:] = source
+        offsets = np.asarray(payload.get("reward_offsets", np.zeros_like(self.terminated[:count])))
+        if offsets.shape != self.reward_offsets[:count].shape or not np.isfinite(offsets).all():
+            raise ValueError("invalid replay reward offsets")
+        self.reward_offsets[:count] = offsets
         self.position = int(payload["position"]) % self.max_episodes
         self.episodes = count
         self.rng.bit_generator.state = payload["rng"]

@@ -155,10 +155,13 @@ def evaluate_goal_policy(policy, env, episodes, seed, scale):
                 "cube_xyz_m": cube.tolist(),
                 "goal_xyz_m": goal.tolist(),
                 "air_goal": air,
-                "success_50mm": bool(info["is_success"]),
+                "success": bool(info["is_success"]),
+                "success_50mm": tail[-1][0] <= 0.05,
+                "success_25mm": tail[-1][0] <= 0.025,
                 "lift": lift,
                 "final_distance_m": tail[-1][0],
                 "lift_and_goal_50mm": lift and tail[-1][0] <= 0.05,
+                "lift_and_goal_25mm": lift and tail[-1][0] <= 0.025,
                 "lift_and_goal_10mm": lift and tail[-1][0] <= 0.01,
                 "released_table_10mm_0p5s": not air and lift and released_stable,
             }
@@ -167,9 +170,13 @@ def evaluate_goal_policy(policy, env, episodes, seed, scale):
         "episodes": episodes,
         "seed_start": seed,
         "arm_action_scale": scale,
+        "success_radius_m": env.goal_spec.success_radius,
+        "success_rate": float(np.mean([r["success"] for r in results])),
         "success_50mm": float(np.mean([r["success_50mm"] for r in results])),
+        "success_25mm": float(np.mean([r["success_25mm"] for r in results])),
         "lift_rate": float(np.mean([r["lift"] for r in results])),
         "lift_and_goal_50mm": float(np.mean([r["lift_and_goal_50mm"] for r in results])),
+        "lift_and_goal_25mm": float(np.mean([r["lift_and_goal_25mm"] for r in results])),
         "lift_and_goal_10mm": float(np.mean([r["lift_and_goal_10mm"] for r in results])),
     }
     for kind, name in ((True, "air"), (False, "table")):
@@ -179,9 +186,12 @@ def evaluate_goal_policy(policy, env, episodes, seed, scale):
             **{
                 key: float(np.mean([r[key] for r in group])) if group else None
                 for key in (
+                    "success",
                     "success_50mm",
+                    "success_25mm",
                     "lift",
                     "lift_and_goal_50mm",
+                    "lift_and_goal_25mm",
                     "lift_and_goal_10mm",
                     "released_table_10mm_0p5s",
                 )

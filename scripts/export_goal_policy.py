@@ -32,6 +32,7 @@ def main():
         "actor": source["agent"]["actor"],
         "normalizer": source["normalizer"],
         "agent_config": source["agent_config"],
+        "reward_config": configuration.get("reward_config", {"command_change_weight": 0.0}),
         **{
             key: configuration[key]
             for key in ("goal_spec", "control_config", "task_config", "actuator_parameters")

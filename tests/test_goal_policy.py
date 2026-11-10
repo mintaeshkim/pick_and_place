@@ -30,12 +30,14 @@ def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(
         "normalizer": normalizer.state_dict(),
         "agent_config": asdict(config),
         "goal_spec": asdict(spec),
+        "reward_config": {"command_change_weight": 0.05 if observation_dim == 37 else 0.0},
         "control_config": asdict(SO101_CONTROL),
         "task_config": asdict(SO101_TASK),
     }
     path = tmp_path / "actor.pt"
     torch.save(payload, path)
     policy = GoalJointPolicy.load(path)
+    assert policy.command_change_weight == (0.05 if observation_dim == 37 else 0.0)
     for _ in range(10):
         observation = {
             "observation": rng.normal(3, 2, observation_dim).astype(np.float32),

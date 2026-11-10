@@ -102,20 +102,26 @@ class SO101GoalEnv(gym.Env):
         control: ControlConfig = SO101_CONTROL,
         action_mode: ActionMode = "joint",
         command_history_steps: int = COMMAND_HISTORY_STEPS,
+        command_change_weight: float = 0.0,
     ):
         super().__init__()
         if task.fps != control.fps:
             raise ValueError("task and control fps must match")
         if round(task.episode_seconds * task.fps) != SO101_GOAL_SPEC.horizon:
             raise ValueError(f"task must use the {SO101_GOAL_SPEC.horizon}-step horizon")
-        if task.success_radius_m != SO101_GOAL_SPEC.success_radius:
-            raise ValueError("task success radius must match the goal replay contract")
+        if not np.isfinite(task.success_radius_m) or task.success_radius_m <= 0:
+            raise ValueError("success radius must be finite and positive")
         if command_history_steps not in (0, COMMAND_HISTORY_STEPS):
             raise ValueError("command history must contain zero or two issued commands")
+        if not np.isfinite(command_change_weight) or command_change_weight < 0:
+            raise ValueError("command-change weight must be finite and nonnegative")
+        if command_change_weight and command_history_steps != COMMAND_HISTORY_STEPS:
+            raise ValueError("command-change cost requires two issued-command observations")
 
         self.goal_spec = replace(
             SO101_GOAL_SPEC if action_mode == "joint" else SO101_CARTESIAN_SPEC,
             observation_dim=BASE_OBSERVATION_DIM + 6 * command_history_steps,
+            success_radius=task.success_radius_m,
         )
         self.base = PickAndPlaceEnv(
             task=task,
@@ -126,6 +132,10 @@ class SO101GoalEnv(gym.Env):
             action_mode=action_mode,
         )
         self.task, self.control_config = task, control
+        self.command_change_weight = command_change_weight
+        self.command_change_scale = np.r_[
+            np.rad2deg(control.max_joint_delta_rad), (control.gripper_max - control.gripper_min) / 2
+        ]
         self.codec = (
             JointPolicyCodec(control) if action_mode == "joint" else PolicyCodec(task, control)
         )
@@ -154,9 +164,22 @@ class SO101GoalEnv(gym.Env):
         }
 
     def compute_reward(self, achieved_goal: NDArray, desired_goal: NDArray) -> float | NDArray:
+        """Goal-dependent reward; transition-specific command costs are added separately."""
         distance = np.linalg.norm(np.asarray(achieved_goal) - np.asarray(desired_goal), axis=-1)
         reward = np.where(distance <= self.goal_spec.success_radius, 0.0, -1.0)
         return float(reward) if reward.ndim == 0 else reward.astype(np.float32)
+
+    def command_change_cost(self, observations: NDArray) -> float | NDArray:
+        """Normalized issued-target changes, observable without hidden actuator state."""
+        observations = np.asarray(observations, dtype=np.float64)
+        if not self.command_change_weight:
+            cost = np.zeros(observations.shape[:-1])
+        else:
+            change = (
+                observations[..., 25:31] - observations[..., 31:37]
+            ) / self.command_change_scale
+            cost = self.command_change_weight * np.sum(change**2, axis=-1)
+        return float(cost) if cost.ndim == 0 else cost.astype(np.float32)
 
     def reset(
         self,
@@ -178,7 +201,10 @@ class SO101GoalEnv(gym.Env):
         raw, _, terminated, truncated, info = self.base.step(raw_action)
         self.encoder.record_command(np.r_[info["joint_target_deg"], info["gripper_target"]])
         observation = self._observation(raw["state"])
-        reward = self.compute_reward(observation["achieved_goal"], observation["desired_goal"])
+        goal_reward = self.compute_reward(observation["achieved_goal"], observation["desired_goal"])
+        cost = self.command_change_cost(observation["observation"])
+        reward = goal_reward - cost
+        info.update(goal_reward=goal_reward, command_change_cost=cost, reward_offset=-cost)
         info["normalized_action"] = action.copy()
         info["raw_action"] = raw_action
         return observation, reward, terminated, truncated, info

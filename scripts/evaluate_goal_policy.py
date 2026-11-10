@@ -79,7 +79,10 @@ def main():
     torch.set_num_threads(1)
     policy = GoalJointPolicy.load(args.policy)
     env = SO101GoalEnv(
-        task=policy.task, control=policy.control, command_history_steps=policy.command_history_steps
+        task=policy.task,
+        control=policy.control,
+        command_history_steps=policy.command_history_steps,
+        command_change_weight=policy.command_change_weight,
     )
     try:
         if args.actuator_profile:

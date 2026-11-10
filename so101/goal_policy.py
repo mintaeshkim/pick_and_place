@@ -24,6 +24,9 @@ class GoalJointPolicy:
         ) or (self.spec.goal_dim, self.spec.action_dim) != (3, 6):
             raise ValueError("policy does not match the current SO-101 observation/action contract")
         self.command_history_steps = (self.spec.observation_dim - BASE_OBSERVATION_DIM) // 6
+        self.command_change_weight = payload.get("reward_config", {}).get(
+            "command_change_weight", 0.0
+        )
         self.control = ControlConfig(**payload["control_config"])
         self.task = TaskConfig(**payload["task_config"])
         names = {field.name for field in fields(SACConfig)}

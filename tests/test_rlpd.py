@@ -108,6 +108,17 @@ def test_every_utd_minibatch_is_half_demo_and_her_is_applied_to_both_sources() -
     torch.testing.assert_close(batch["action"][:, 0], batch["state"][:, 0] / 10)
 
 
+def test_demo_and_online_costs_survive_her_in_each_utd_minibatch():
+    replay = FutureGoalReplayBuffer(2, 1, 1, 4, 4, seed=0)
+    demos = FutureGoalReplayBuffer(2, 1, 1, 4, 4, seed=1)
+    replay.add_episode(replace(episode(2, 10), reward_offsets=np.full(4, -0.125)))
+    demos.add_episode(replace(episode(-2, 20), reward_offsets=np.full(4, -0.25)))
+    replay.future_probability = demos.future_probability = 1
+    batch = sample_goal_batch(replay, demos, 8, 0.5, 20, torch.device("cpu"))
+    expected = torch.tensor([-0.125] * 4 + [-0.25] * 4).expand(20, 8)
+    torch.testing.assert_close(batch["reward"].reshape(20, 8), expected)
+
+
 class TinyGoalEnv(gym.Env):
     def __init__(self):
         self.update_trace = []
@@ -129,6 +140,40 @@ class TinyGoalEnv(gym.Env):
         self.update_trace.append(self.agent.actor_updates if self.agent is not None else 0)
         self.steps += 1
         return self.observation(), -1.0, False, self.steps == 4, {"is_success": False}
+
+
+def test_training_records_nonzero_control_costs_in_replay_and_checkpoint(tmp_path):
+    class PenalizedEnv(TinyGoalEnv):
+        def step(self, action):
+            obs, reward, terminated, truncated, info = super().step(action)
+            return obs, reward - 0.25, terminated, truncated, dict(info, reward_offset=-0.25)
+
+    spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=4)
+    agent = RLPDAgent(3, 1, RLPDConfig(hidden_dims=(8,), num_critics=2, utd_ratio=1))
+    config = GoalTrainingConfig(
+        total_steps=8,
+        replay_capacity=16,
+        batch_size=4,
+        random_steps=4,
+        update_after=4,
+        checkpoint_interval=4,
+        evaluation_interval=4,
+        evaluation_episodes=1,
+        demo_fraction_start=0.5,
+        demo_fraction_end=0.5,
+    )
+    checkpoint = train_goal_agent(
+        PenalizedEnv(),
+        PenalizedEnv(),
+        agent,
+        spec,
+        tmp_path,
+        config,
+        demonstrations=[replace(episode(-2, 0), reward_offsets=np.full(4, -0.125))],
+    )
+    payload = torch.load(checkpoint, weights_only=False)
+    np.testing.assert_array_equal(payload["replay"]["reward_offsets"], np.full((2, 4, 1), -0.25))
+    assert agent.actor_updates == 4
 
 
 def test_online_updates_happen_during_rollout_and_resume_restores_sampling(tmp_path: Path) -> None:

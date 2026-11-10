@@ -89,16 +89,18 @@ def evaluate_goal_env(
     episodes: int,
     seed: int,
 ) -> dict[str, float]:
-    successes, distances, returns, lifts = [], [], [], []
+    successes, distances, returns, lifts, reward_offsets = [], [], [], [], []
     for episode in range(episodes):
         observation, _ = env.reset(seed=seed + episode)
         episode_return = 0.0
+        offset_sum = 0.0
         streak = longest = 0
         terminated = truncated = False
         while not (terminated or truncated):
             action = agent.act(normalizer.state(observation), deterministic=True)
             observation, reward, terminated, truncated, info = env.step(action)
             episode_return += float(reward)
+            offset_sum += float(info.get("reward_offset", 0.0))
             streak = _lift_streak(info, streak)
             longest = max(longest, streak)
         successes.append(float(info["is_success"]))
@@ -106,6 +108,7 @@ def evaluate_goal_env(
             float(np.linalg.norm(observation["achieved_goal"] - observation["desired_goal"]))
         )
         returns.append(episode_return)
+        reward_offsets.append(offset_sum)
         if "cube_gripper_contact" in info:
             lifts.append(float(longest >= 5))
     result = {
@@ -113,6 +116,7 @@ def evaluate_goal_env(
         "success_rate": float(np.mean(successes)),
         "mean_final_distance_m": float(np.mean(distances)),
         "mean_return": float(np.mean(returns)),
+        "mean_reward_offset_sum": float(np.mean(reward_offsets)),
     }
     if lifts:
         result["lift_success_rate"] = float(np.mean(lifts))
@@ -363,6 +367,7 @@ def train_goal_agent(
             "episode",
             "replay_size",
             "return",
+            "reward_offset_sum",
             "success",
             "final_distance_m",
             "steps_per_second",
@@ -389,6 +394,7 @@ def train_goal_agent(
             "lift_success_rate",
             "mean_final_distance_m",
             "mean_return",
+            "mean_reward_offset_sum",
         ],
     )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
@@ -429,7 +435,7 @@ def train_goal_agent(
         observations = [np.asarray(observation["observation"])]
         achieved_goals = [np.asarray(observation["achieved_goal"])]
         desired_goal = np.asarray(observation["desired_goal"], dtype=np.float32)
-        actions, terminated_flags = [], []
+        actions, terminated_flags, reward_offsets = [], [], []
         episode_return = 0.0
         started = time.perf_counter()
         info: dict[str, Any] = {}
@@ -452,6 +458,7 @@ def train_goal_agent(
             achieved_goals.append(np.asarray(observation["achieved_goal"]))
             actions.append(action)
             terminated_flags.append(terminated)
+            reward_offsets.append(float(info.get("reward_offset", 0.0)))
             episode_return += float(reward)
             step += 1
             streak = _lift_streak(info, streak)
@@ -470,6 +477,7 @@ def train_goal_agent(
                 desired_goal,
                 np.asarray(actions, dtype=np.float32),
                 np.asarray(terminated_flags, dtype=np.float32),
+                np.asarray(reward_offsets, dtype=np.float32),
             )
         )
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
@@ -493,6 +501,7 @@ def train_goal_agent(
                 "episode": episode_index,
                 "replay_size": replay.size,
                 "return": episode_return,
+                "reward_offset_sum": float(np.sum(reward_offsets)),
                 "success": float(info["is_success"]),
                 "final_distance_m": float(
                     np.linalg.norm(observation["achieved_goal"] - desired_goal)
