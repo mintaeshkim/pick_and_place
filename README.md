@@ -250,6 +250,81 @@ match. This connection test uses default exposure settings and does not synchron
 After checking both views and frame rates, set exposure/white balance and calibrate each fixed
 camera to the common table frame before estimating cube positions.
 
+### One-camera RGB-D coordinates
+
+`rgbd_camera.py` uses one serial-selected D435i and the measured USB 2 low-resolution profile.
+The default board pitch is 37.5 mm and the red cube side is 31.8 mm. Training settings are
+unchanged. The estimator returns the existing xyz/detected/confidence contract; confidence
+is a binary validity flag for an accepted geometric fit, not a calibrated probability.
+
+First fix the camera over the working volume, lay the checkerboard flat on the table, and
+capture its entire image. On macOS, use sudo with the absolute conda Python path if necessary:
+
+```bash
+python scripts/rgbd_camera.py capture --serial SERIAL --mode usb2-lowres \
+  --output data/cameras/rgbd_board_001
+```
+
+The snapshot stores paired native RGB/depth, factory calibration, frame IDs, timestamps and
+supported exposure metadata. `checkerboard.png` marks corner 0 and the board's column/row axes.
+Detection tries 8×8 internal corners, then 7×7 (an 8×8-square board). Inspect the marked origin;
+an unmarked checkerboard can be ambiguous under a 180-degree rotation.
+If the sector-based detector fails, a classic detector with subpixel refinement is tried;
+this also detects the recorded low-resolution blue-and-white board.
+
+For initial perception measurements, use `calibrate --board-frame` instead of
+`--origin-xy-m`: corner 0 is the origin, +x follows the red column arrow, and +z points
+above the printed plane. The resulting file records `reference_frame: checkerboard`;
+it has no measured registration to the robot base.
+
+Calibrate offline using the **physical table coordinates of that first inner corner**, its
+column-axis yaw, and printed-surface height. X/Y/YAW/HEIGHT below must be replaced by measured
+values. Use the robot mount as the table origin for deployment, as in simulation:
+
+```bash
+python scripts/rgbd_camera.py calibrate --snapshot data/cameras/rgbd_board_001 \
+  --square-mm 37.5 --cube-mm 31.8 --origin-xy-m X Y --yaw-deg YAW \
+  --board-height-mm HEIGHT --output data/cameras/rgbd_calibration.json
+```
+
+This uses SDK factory intrinsics and checkerboard PnP, reports reprojection error and a separate
+depth-versus-board-plane check, and saves the camera-to-table transform. It also generates
+`rgbd_calibration.points.csv`: nine known printed intersections, with cube-center height
+15.9 mm above the board. Add `--validation-heights-mm 0 50 100 150` only when those spacer
+heights are independently measured; elevated points use the center board intersection.
+
+```bash
+# Keep the red cube visible to measure 25 Hz estimation, without robot commands.
+python scripts/rgbd_camera.py benchmark --calibration data/cameras/rgbd_calibration.json \
+  --seconds 30 --output data/cameras/rgbd_benchmark_001
+
+# At each prompt, align the cube's bottom-face center over the named printed corner.
+python scripts/rgbd_camera.py accuracy --calibration data/cameras/rgbd_calibration.json \
+  --points data/cameras/rgbd_calibration.points.csv --seconds 2 \
+  --output data/cameras/rgbd_accuracy_001
+```
+
+Coordinates come from projecting native depth points into the RGB mask with factory
+intrinsics/extrinsics, fitting a visible square face, and moving half a cube side inward along
+its normal. Cube rotation is allowed. Too few points, incomplete/incorrect face dimensions,
+stale RGB (>100 ms) and excessive pairing skew (>25 ms) are rejected. Current geometric
+tolerances are 2.5 mm for plane inliers and 6 mm for face side lengths. No position smoothing
+or table-height substitution hides failed observations. Vectorized projection verifies the
+D435i's zero-distortion factory profiles; nonzero distortion fails explicitly.
+
+Each point saves raw observations and a paired snapshot. `session.json` reports per-frame
+position error, bias and jitter, missed 40 ms deadlines, repeated RGB/depth IDs, and **fresh valid
+xyz per second**. Position accuracy requires independently placed cube centers; manually
+aligning to printed corners has its own uncertainty and does not independently validate robot
+base registration. Camera movement or a stream-profile change requires recalibration.
+
+Timing includes snapshot copying, depth/RGB projection, segmentation and cube fitting, with
+stale schedule slots skipped. Host callback-to-xyz age is measured directly. SDK-reference and
+exposure-midpoint ages use SDK global clock mapping (and D435i metadata when supported); they
+are estimates, not an independently verified optical latency measurement. Hardware-clock
+timestamps are never subtracted from host epoch time. Negative SDK ages remain visible and
+are counted. The benchmark does not execute policy inference or send servo commands.
+
 ### Single-joint system identification
 
 Activate `so101` and install the hardware extra above. Start with one clear, calibrated pose and

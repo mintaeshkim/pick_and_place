@@ -31,6 +31,18 @@ def find_checkerboard(rgb: NDArray, pattern: tuple[int, int]) -> NDArray | None:
         pattern,
         flags=cv2.CALIB_CB_NORMALIZE_IMAGE,
     )
+    if not found:
+        found, corners = cv2.findChessboardCorners(
+            gray, pattern, flags=cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE
+        )
+        if found:
+            corners = cv2.cornerSubPix(
+                gray,
+                corners,
+                (3, 3),
+                (-1, -1),
+                (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001),
+            )
     return corners.reshape(-1, 2).astype(np.float32) if found else None
 
 

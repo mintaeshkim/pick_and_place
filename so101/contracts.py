@@ -23,7 +23,7 @@ def _vector(value: NDArray | list[float] | tuple[float, ...], size: int, name: s
 
 @dataclass(frozen=True, slots=True)
 class CubeEstimate:
-    """Cube center in the table frame, estimated from RGB only."""
+    """Cube center in the table frame, estimated from camera measurements."""
 
     position_m: NDArray
     detected: bool

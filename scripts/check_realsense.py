@@ -13,11 +13,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-PROFILES = {
-    "usb3": {"color": [1280, 720, 30, "rgb8"], "depth": [848, 480, 30, "z16"]},
-    "usb2": {"color": [640, 480, 30, "rgb8"], "depth": [640, 480, 15, "z16"]},
-    "usb2-lowres": {"color": [424, 240, 30, "rgb8"], "depth": [480, 270, 60, "z16"]},
-}
+from so101.realsense import PROFILES, find_stream, intrinsic
+
 FRAME_FIELDS = [
     "stream",
     "frame_number",
@@ -26,31 +23,6 @@ FRAME_FIELDS = [
     "callback_start_ns",
     "callback_end_ns",
 ]
-
-
-def intrinsic(stream):
-    value = stream.as_video_stream_profile().get_intrinsics()
-    return {key: getattr(value, key) for key in ("width", "height", "fx", "fy", "ppx", "ppy")} | {
-        "distortion_model": str(value.model),
-        "coefficients": list(value.coeffs),
-    }
-
-
-def find_stream(rs, device, kind, settings):
-    width, height, fps, pixel_format = settings
-    for sensor in device.query_sensors():
-        for profile in sensor.get_stream_profiles():
-            if (
-                profile.stream_type() != getattr(rs.stream, kind)
-                or profile.format() != getattr(rs.format, pixel_format)
-                or profile.fps() != fps
-                or not profile.is_video_stream_profile()
-            ):
-                continue
-            video = profile.as_video_stream_profile()
-            if (video.width(), video.height()) == (width, height):
-                return sensor, profile
-    raise ValueError(f"unsupported {kind} profile: {settings}; no fallback was applied")
 
 
 class StreamCapture:
