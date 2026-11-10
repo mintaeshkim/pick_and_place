@@ -1,0 +1,13 @@
+joint,direction,trials,observation_s,rise_reached_trials,rise_time_min_ms,rise_time_max_ms,overshoot_max_percent,settled_trials,settling_time_min_ms,settling_time_max_ms,mean_abs_final_window_error,error_unit
+shoulder_pan,positive,10,3,1,339.6318,339.6318,0,0,,,0.36923076923076925,degree
+shoulder_pan,negative,10,3,5,319.3418,370.1763,0,0,,,0.29890109890109917,degree
+shoulder_lift,positive,1,5,1,40.3436,40.3436,47.058823529411775,0,,,0.7032967032967035,degree
+shoulder_lift,negative,1,5,0,,,0,0,,,3.428571428571429,degree
+elbow_flex,positive,1,5,1,51.3838,51.3838,36.842105263157855,0,,,0.615384615384615,degree
+elbow_flex,negative,1,5,0,,,0,0,,,2.637362637362637,degree
+wrist_flex,positive,1,5,1,109.9655,109.9655,0,1,163.6853,163.6853,0,degree
+wrist_flex,negative,1,5,0,,,0,0,,,0.8791208791208778,degree
+wrist_roll,positive,1,5,1,190.6214,190.6214,0,1,243.0116,243.0116,0.1758241758241752,degree
+wrist_roll,negative,1,5,0,,,0,0,,,0.2637362637362628,degree
+gripper,positive,2,5,0,,,0,0,,,0.25974025974026205,gripper_0_100
+gripper,negative,2,5,0,,,0,0,,,0.25974025974026205,gripper_0_100

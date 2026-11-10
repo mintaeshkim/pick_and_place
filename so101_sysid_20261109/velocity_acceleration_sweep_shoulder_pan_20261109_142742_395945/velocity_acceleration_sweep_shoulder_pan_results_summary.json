@@ -1,0 +1,510 @@
+{
+  "completed": true,
+  "joints": {
+    "shoulder_pan": {
+      "position_interval_ms": {
+        "n": 2981,
+        "mean": 10.038796410600469,
+        "std": 0.7974842397659225,
+        "median": 10.0169,
+        "p95": 10.9137,
+        "min": 2.1187,
+        "max": 20.6107
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 60,
+          "mean": 0.6,
+          "std": 0.5272249061784878,
+          "median": 1.0,
+          "p95": 1.0,
+          "min": 0.0,
+          "max": 2.0
+        },
+        "Present_Load": {
+          "n": 60,
+          "mean": -7.8,
+          "std": 31.89325416160836,
+          "median": -24.0,
+          "p95": 44.0,
+          "min": -40.0,
+          "max": 48.0
+        },
+        "Present_Voltage": {
+          "n": 60,
+          "mean": 120.1,
+          "std": 0.30253169045376643,
+          "median": 120.0,
+          "p95": 121.0,
+          "min": 120.0,
+          "max": 121.0
+        },
+        "Present_Temperature": {
+          "n": 60,
+          "mean": 34.53333333333333,
+          "std": 0.5030977485864634,
+          "median": 35.0,
+          "p95": 35.0,
+          "min": 34.0,
+          "max": 35.0
+        },
+        "Present_Velocity": {
+          "n": 60,
+          "mean": 0.8333333333333334,
+          "std": 32.536376860508604,
+          "median": 0.0,
+          "p95": 50.0,
+          "min": -100.0,
+          "max": 100.0
+        }
+      },
+      "latency_ms": null,
+      "motion_estimates": [
+        {
+          "trial": "shoulder_pan_001",
+          "velocity_abs_p95_units_per_s": 4.704590902018928,
+          "acceleration_abs_p95_units_per_s2": 139.70952341589108,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_002",
+          "velocity_abs_p95_units_per_s": 5.65649949830226,
+          "acceleration_abs_p95_units_per_s2": 147.43103918324707,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_003",
+          "velocity_abs_p95_units_per_s": 7.202077555359471,
+          "acceleration_abs_p95_units_per_s2": 145.79874404367106,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        }
+      ]
+    },
+    "shoulder_lift": {
+      "position_interval_ms": {
+        "n": 2981,
+        "mean": 10.038796410600469,
+        "std": 0.7974842397659225,
+        "median": 10.0169,
+        "p95": 10.9137,
+        "min": 2.1187,
+        "max": 20.6107
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 60,
+          "mean": 0.7,
+          "std": 0.4621247905424446,
+          "median": 1.0,
+          "p95": 1.0,
+          "min": 0.0,
+          "max": 1.0
+        },
+        "Present_Load": {
+          "n": 60,
+          "mean": 31.466666666666665,
+          "std": 4.1311822359545785,
+          "median": 32.0,
+          "p95": 32.0,
+          "min": 0.0,
+          "max": 32.0
+        },
+        "Present_Voltage": {
+          "n": 60,
+          "mean": 120.0,
+          "std": 0.0,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 60,
+          "mean": 33.983333333333334,
+          "std": 0.12909944487358058,
+          "median": 34.0,
+          "p95": 34.0,
+          "min": 33.0,
+          "max": 34.0
+        },
+        "Present_Velocity": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "motion_estimates": [
+        {
+          "trial": "shoulder_pan_001",
+          "velocity_abs_p95_units_per_s": 2.0106102845035236e-13,
+          "acceleration_abs_p95_units_per_s2": 3.122212438997724e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_002",
+          "velocity_abs_p95_units_per_s": 2.0035259216575468e-13,
+          "acceleration_abs_p95_units_per_s2": 2.99038668512737e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_003",
+          "velocity_abs_p95_units_per_s": 1.989390505961312e-13,
+          "acceleration_abs_p95_units_per_s2": 3.132091051121907e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        }
+      ]
+    },
+    "elbow_flex": {
+      "position_interval_ms": {
+        "n": 2981,
+        "mean": 10.038796410600469,
+        "std": 0.7974842397659225,
+        "median": 10.0169,
+        "p95": 10.9137,
+        "min": 2.1187,
+        "max": 20.6107
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 60,
+          "mean": 0.16666666666666666,
+          "std": 0.37582301400141443,
+          "median": 0.0,
+          "p95": 1.0,
+          "min": 0.0,
+          "max": 1.0
+        },
+        "Present_Load": {
+          "n": 60,
+          "mean": 23.6,
+          "std": 3.0983866769659336,
+          "median": 24.0,
+          "p95": 24.0,
+          "min": 0.0,
+          "max": 24.0
+        },
+        "Present_Voltage": {
+          "n": 60,
+          "mean": 120.06666666666666,
+          "std": 0.2515488742932317,
+          "median": 120.0,
+          "p95": 121.0,
+          "min": 120.0,
+          "max": 121.0
+        },
+        "Present_Temperature": {
+          "n": 60,
+          "mean": 34.983333333333334,
+          "std": 0.12909944487358058,
+          "median": 35.0,
+          "p95": 35.0,
+          "min": 34.0,
+          "max": 35.0
+        },
+        "Present_Velocity": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "motion_estimates": [
+        {
+          "trial": "shoulder_pan_001",
+          "velocity_abs_p95_units_per_s": 1.0075544887543458e-13,
+          "acceleration_abs_p95_units_per_s2": 1.6720973219363524e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_002",
+          "velocity_abs_p95_units_per_s": 1.0054189919180422e-13,
+          "acceleration_abs_p95_units_per_s2": 1.5411897647073e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_003",
+          "velocity_abs_p95_units_per_s": 1.0122449932849689e-13,
+          "acceleration_abs_p95_units_per_s2": 1.7678607996956578e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        }
+      ]
+    },
+    "wrist_flex": {
+      "position_interval_ms": {
+        "n": 2981,
+        "mean": 10.038796410600469,
+        "std": 0.7974842397659225,
+        "median": 10.0169,
+        "p95": 10.9137,
+        "min": 2.1187,
+        "max": 20.6107
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Load": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Voltage": {
+          "n": 60,
+          "mean": 120.51666666666667,
+          "std": 0.5039392842990978,
+          "median": 121.0,
+          "p95": 121.0,
+          "min": 120.0,
+          "max": 121.0
+        },
+        "Present_Temperature": {
+          "n": 60,
+          "mean": 33.45,
+          "std": 0.5344092255369316,
+          "median": 33.0,
+          "p95": 34.0,
+          "min": 33.0,
+          "max": 35.0
+        },
+        "Present_Velocity": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "motion_estimates": [
+        {
+          "trial": "shoulder_pan_001",
+          "velocity_abs_p95_units_per_s": 2.69863041649175e-13,
+          "acceleration_abs_p95_units_per_s2": 4.927460768641218e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_002",
+          "velocity_abs_p95_units_per_s": 2.6929302063559984e-13,
+          "acceleration_abs_p95_units_per_s2": 4.7615619356260716e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_003",
+          "velocity_abs_p95_units_per_s": 2.70807821525682e-13,
+          "acceleration_abs_p95_units_per_s2": 5.153704462886056e-11,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        }
+      ]
+    },
+    "wrist_roll": {
+      "position_interval_ms": {
+        "n": 2981,
+        "mean": 10.038796410600469,
+        "std": 0.7974842397659225,
+        "median": 10.0169,
+        "p95": 10.9137,
+        "min": 2.1187,
+        "max": 20.6107
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Load": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Voltage": {
+          "n": 60,
+          "mean": 119.91666666666667,
+          "std": 0.27871780678530217,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 119.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 60,
+          "mean": 34.06666666666667,
+          "std": 0.5163977794943223,
+          "median": 34.0,
+          "p95": 34.0,
+          "min": 34.0,
+          "max": 38.0
+        },
+        "Present_Velocity": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "motion_estimates": [
+        {
+          "trial": "shoulder_pan_001",
+          "velocity_abs_p95_units_per_s": 2.1444986315428625e-12,
+          "acceleration_abs_p95_units_per_s2": 3.3978066561604613e-10,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_002",
+          "velocity_abs_p95_units_per_s": 2.144845684085901e-12,
+          "acceleration_abs_p95_units_per_s2": 3.410854815330418e-10,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_003",
+          "velocity_abs_p95_units_per_s": 2.1472081085585415e-12,
+          "acceleration_abs_p95_units_per_s2": 2.9909555583664504e-10,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        }
+      ]
+    },
+    "gripper": {
+      "position_interval_ms": {
+        "n": 2981,
+        "mean": 10.038796410600469,
+        "std": 0.7974842397659225,
+        "median": 10.0169,
+        "p95": 10.9137,
+        "min": 2.1187,
+        "max": 20.6107
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Load": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Voltage": {
+          "n": 60,
+          "mean": 120.0,
+          "std": 0.0,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 60,
+          "mean": 37.0,
+          "std": 0.0,
+          "median": 37.0,
+          "p95": 37.0,
+          "min": 37.0,
+          "max": 37.0
+        },
+        "Present_Velocity": {
+          "n": 60,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "motion_estimates": [
+        {
+          "trial": "shoulder_pan_001",
+          "velocity_abs_p95_units_per_s": 1.0776210294410909e-12,
+          "acceleration_abs_p95_units_per_s2": 1.860036832624422e-10,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_002",
+          "velocity_abs_p95_units_per_s": 1.0742951847762379e-12,
+          "acceleration_abs_p95_units_per_s2": 1.7521821391051375e-10,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        },
+        {
+          "trial": "shoulder_pan_003",
+          "velocity_abs_p95_units_per_s": 1.0740056805963408e-12,
+          "acceleration_abs_p95_units_per_s2": 1.74327365241793e-10,
+          "filter": "7-sample local quadratic; inspect sampling gaps and quantization",
+          "meaning": "achieved under tested conditions; not hardware maximum"
+        }
+      ]
+    }
+  },
+  "steps": {}
+}

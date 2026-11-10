@@ -1,0 +1,7 @@
+joint,trials,mean_latency_ms,jitter_sample_std_ms,min_latency_ms,max_latency_ms,protocol
+shoulder_pan,20,57.094505,5.058390908337614,51.4192,62.4411,initial_selected_run
+shoulder_lift,2,56.6819,7.190710279242242,51.5973,61.7665,initial_selected_run
+elbow_flex,2,47.09455,7.302786704060307,41.9307,52.2584,initial_selected_run
+wrist_flex,2,53.15245,0.802354064612372,52.5851,53.7198,initial_selected_run
+wrist_roll,2,52.36465,0.03613315651863127,52.3391,52.3902,initial_selected_run
+gripper,4,49.921425,4.763128675128704,42.8408,53.1806,initial_selected_run
