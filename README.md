@@ -7,7 +7,7 @@ joint deltas, and native MuJoCo position actuators. Fetch is retained as the SAC
 ## Control path
 
 ```text
-25-D state + 3-D goal
+37-D observation + 3-D goal
 -> actor -> five joint deltas + absolute gripper opening
 -> q_cmd = clip(q_measured + delta_q, joint_min, joint_max)
 -> command latency -> native MuJoCo position actuators
@@ -21,10 +21,14 @@ position actuators use kp=250, kv=5, and a 2.94 Nm force limit. Only the native 
 tuned: commands are held for each control interval, without interpolation or another motion
 profile. These are simulation gains, not identified hardware parameters.
 
-The model retains one command-cycle of arm latency and two cycles of gripper latency. The 25-D
-observation contains gripper xyz, cube xyz, their relative position and finite-difference velocity,
-measured joints and joint velocities, measured gripper opening, and cube detection state. It
-deliberately excludes oracle-only object rotation and angular velocity.
+The model retains one command-cycle of arm latency and two cycles of gripper latency. The first
+25 observation values contain gripper xyz, cube xyz, their relative position and finite-difference
+velocity, measured joints and joint velocities, measured gripper opening, and cube detection state.
+The last 12 values contain the two most recently issued absolute commands, newest first: five
+joint targets in degrees and one gripper target in [0, 100] per command. Reset pads both entries
+with the initial holding command. These are issued targets before transport latency, not simulator
+feedback or future actions; they can be logged identically on hardware. No action-change cost,
+filter, or dynamics randomization is added.
 
 The reward remains sparse (-1 outside a 50 mm goal radius, 0 inside), with future HER and full
 resets. Half the goals are on the table and half are airborne. Vision can replace the cube state
@@ -70,16 +74,24 @@ On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
 
 The current GC-RLPD+HER run uses the existing 50 verified demonstrations (25 table goals,
 25 air goals). Actor and critics start randomly; there is no BC or offline critic pretraining.
-To regenerate the data and start a 50k experiment:
+Upgrade the existing 50 demos without changing their actions, goals, or measured trajectories:
+
+```bash
+python scripts/add_command_history.py \
+  --input data/so101_sim_demos_native_pd_50.npz \
+  --output data/so101_sim_demos_native_pd_history_50.npz --verify-replay
+```
+
+To collect new demos with command history and start a 50k experiment:
 
 ```bash
 MUJOCO_GL=egl python scripts/collect_sim_demos.py \
-  --output data/so101_sim_demos_native_pd_50.npz \
+  --output data/so101_sim_demos_native_pd_history_50.npz \
   --episodes 50
 
 MUJOCO_GL=egl python scripts/train_so101_rlpd.py \
-  --run-dir runs/so101-rlpd-her-native-pd-seed0-50k \
-  --demos data/so101_sim_demos_native_pd_50.npz \
+  --run-dir runs/so101-rlpd-her-command-history-seed0-50k \
+  --demos data/so101_sim_demos_native_pd_history_50.npz \
   --steps 50000 \
   --seed 0
 ```
@@ -117,9 +129,10 @@ by the RLPD entry point. Official Fetch and older SO-101 SAC experiments remain 
 
 ### Export and test a deployment candidate
 
-The current actor needs 25 state values plus a 3-D goal and the checkpoint's frozen
+The current actor needs 37 observation values plus a 3-D goal and the checkpoint's frozen
 normalization statistics. `so101/goal_policy.py` loads this contract on the CPU. The older
-history-based Cartesian `SACPolicy` artifact is a different format.
+25-D joint actors remain evaluable with command history disabled. Their checkpoints cannot
+initialize or resume the new 37-D learner. The older Cartesian `SACPolicy` is a different format.
 
 ```bash
 python scripts/export_goal_policy.py --checkpoint RUN/best_checkpoint.pt \

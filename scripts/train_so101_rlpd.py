@@ -67,6 +67,7 @@ def main() -> None:
                     "algorithm": "GC-RLPD+HER",
                     "environment": "SO101GoalEnv",
                     "action_mode": "joint_delta_measured+absolute_gripper",
+                    "command_history_steps": len(env.encoder.command_history),
                     "actuator": "mujoco_position",
                     "actuator_parameters": {
                         "kp": world.model.actuator_gainprm[world.actuators, 0].tolist(),

@@ -1,4 +1,4 @@
-"""CPU inference for the current 25-D goal-conditioned joint-action actor."""
+"""CPU inference for goal-conditioned joint actors, including older state-only exports."""
 
 from dataclasses import fields
 from pathlib import Path
@@ -9,6 +9,7 @@ import torch
 from agent.goal import GoalNormalizer, GoalSpec
 from agent.sac import Actor, SACConfig
 from so101.config import ControlConfig, TaskConfig
+from so101.goal_env import BASE_OBSERVATION_DIM, SO101_GOAL_SPEC
 
 
 class GoalJointPolicy:
@@ -17,8 +18,12 @@ class GoalJointPolicy:
             raise ValueError("expected an exported SO-101 goal-conditioned joint actor")
         self.metadata = {k: v for k, v in payload.items() if k not in ("actor", "normalizer")}
         self.spec = GoalSpec(**payload["goal_spec"])
-        if (self.spec.observation_dim, self.spec.goal_dim, self.spec.action_dim) != (25, 3, 6):
+        if self.spec.observation_dim not in (
+            BASE_OBSERVATION_DIM,
+            SO101_GOAL_SPEC.observation_dim,
+        ) or (self.spec.goal_dim, self.spec.action_dim) != (3, 6):
             raise ValueError("policy does not match the current SO-101 observation/action contract")
+        self.command_history_steps = (self.spec.observation_dim - BASE_OBSERVATION_DIM) // 6
         self.control = ControlConfig(**payload["control_config"])
         self.task = TaskConfig(**payload["task_config"])
         names = {field.name for field in fields(SACConfig)}

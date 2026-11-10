@@ -11,10 +11,12 @@ from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
+from so101.config import ControlConfig
 from so101.contracts import CartesianAction
-from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
+from so101.control import direct_joint_target
+from so101.goal_env import BASE_OBSERVATION_DIM, SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
 from so101.kinematics import MujocoIK
-from so101.normalization import ActionBoundsError
+from so101.normalization import ActionBoundsError, JointPolicyCodec
 
 DEMO_SCHEMA_VERSION = 1
 
@@ -30,9 +32,13 @@ class DemoEpisode:
     metadata: dict[str, Any]
 
     def validate(self, spec: GoalSpec | None = None) -> None:
-        # Old Cartesian datasets remain readable, but training checks its exact spec.
+        # Old datasets remain readable; training still checks its exact observation/action spec.
         if spec is None:
-            spec = replace(SO101_GOAL_SPEC, action_dim=self.actions.shape[-1])
+            spec = replace(
+                SO101_GOAL_SPEC,
+                observation_dim=self.observations.shape[-1],
+                action_dim=self.actions.shape[-1],
+            )
         if spec.action_dim not in (4, 6):
             raise ValueError("demo action must be Cartesian (4D) or joint (6D)")
         expected = {
@@ -121,6 +127,32 @@ class DemoDataset:
     @property
     def goal_episodes(self) -> tuple[GoalEpisode, ...]:
         return tuple(episode.goal_episode() for episode in self.episodes)
+
+
+def add_command_history(
+    episode: DemoEpisode, control: ControlConfig = SO101_CONTROL
+) -> DemoEpisode:
+    """Recover the two previously issued targets from a joint-action recording, without rollout."""
+    episode.validate(replace(SO101_GOAL_SPEC, observation_dim=BASE_OBSERVATION_DIM))
+    if episode.metadata.get("action_mode") != "joint_delta_measured+absolute_gripper":
+        raise ValueError("command reconstruction requires measured-relative joint actions")
+    if episode.metadata.get("control_fps") != control.fps or not np.allclose(
+        episode.metadata.get("max_joint_delta_rad", []), control.max_joint_delta_rad
+    ):
+        raise ValueError("demo command settings do not match the requested control config")
+    codec = JointPolicyCodec(control)
+    initial = episode.observations[0, [9, 10, 11, 12, 13, 19]]
+    commands = [initial, initial]
+    for state, action in zip(episode.observations[:-1], episode.actions, strict=True):
+        target = direct_joint_target(state[9:14], codec.decode_action(action), control)
+        commands.append(np.r_[target.joint_target_deg, target.gripper_target])
+    commands = np.asarray(commands, dtype=np.float32)
+    observations = np.concatenate((episode.observations, commands[1:], commands[:-1]), axis=1)
+    return replace(
+        episode,
+        observations=observations,
+        metadata={**episode.metadata, "command_history_steps": 2},
+    )
 
 
 class ScriptedDemonstrator:
@@ -346,6 +378,7 @@ class ScriptedDemonstrator:
                 ).tolist(),
                 "demonstrator": "acceleration_continuous_ik",
                 "control_fps": self.env.task.fps,
+                "command_history_steps": len(self.env.encoder.command_history),
                 "max_joint_delta_rad": list(self.env.control_config.max_joint_delta_rad),
                 "seed": seed,
                 "success": True,

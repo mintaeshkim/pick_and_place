@@ -48,9 +48,11 @@ def test_goal_environment_uses_deployable_contract() -> None:
     state = observation["observation"]
 
     assert state.shape == (SO101_GOAL_SPEC.observation_dim,)
+    assert state.shape == (37,)
     np.testing.assert_allclose(state[3:6], observation["achieved_goal"])
     np.testing.assert_allclose(state[6:9], state[3:6] - state[:3])
     np.testing.assert_allclose(state[20:23], 0)
+    np.testing.assert_allclose(state[25:].reshape(2, 6), np.tile(HOME, (2, 1)))
     np.testing.assert_allclose(env.max_cartesian_delta_m, np.array([0.004] * 3))
     assert SO101_CONTROL.joint_command_latency_s == (0.04,) * 5
     env.close()
@@ -63,7 +65,7 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
     initial = world.data.ctrl[world.actuators].copy()
     measured = world.joint_state()
     action = np.array([0.5, -0.25, 1.0, -1.0, 0.3, -1.0], np.float32)
-    _, _, _, truncated, info = env.step(action)
+    observation, reward, _, truncated, info = env.step(action)
 
     delta = action[:5] * np.rad2deg(SO101_CONTROL.max_joint_delta_rad)
     np.testing.assert_allclose(info["raw_action"][:5], delta)
@@ -72,9 +74,17 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
     assert env.base.controller is None
     assert "ik_joint_action" not in info and "fk_limited" not in info
     np.testing.assert_allclose(info["actuator_target_rad"], initial)
+    issued = np.r_[info["joint_target_deg"], info["gripper_target"]]
+    np.testing.assert_allclose(observation["observation"][25:31], issued)
+    np.testing.assert_allclose(observation["observation"][31:37], measured)
+    assert reward == env.compute_reward(observation["achieved_goal"], observation["desired_goal"])
     assert not truncated
 
-    env.step(np.zeros(6, np.float32))
+    observation, _, _, _, info = env.step(np.zeros(6, np.float32))
+    np.testing.assert_allclose(observation["observation"][31:37], issued)
+    np.testing.assert_allclose(
+        observation["observation"][25:31], np.r_[info["joint_target_deg"], info["gripper_target"]]
+    )
     expected = np.deg2rad(measured[:5] + delta)
     np.testing.assert_allclose(world.data.ctrl[world.actuators[:5]], expected, atol=1e-7)
     assert world.data.ctrl[world.actuators[5]] == initial[5]
@@ -84,7 +94,26 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
     for _ in range(SO101_GOAL_SPEC.horizon - 3):
         _, _, _, truncated, _ = env.step(np.zeros(6, np.float32))
     assert truncated
+    observation, _ = env.reset(seed=2)
+    np.testing.assert_allclose(observation["observation"][25:].reshape(2, 6), np.tile(HOME, (2, 1)))
     env.close()
+
+
+def test_command_history_changes_only_observations_not_physics_or_reward() -> None:
+    current, legacy = SO101GoalEnv(), SO101GoalEnv(command_history_steps=0)
+    try:
+        current.reset(seed=11)
+        legacy.reset(seed=11)
+        for action in np.random.default_rng(7).uniform(-1, 1, (30, 6)).astype(np.float32):
+            new, reward, terminated, truncated, info = current.step(action)
+            old, old_reward, old_terminated, old_truncated, old_info = legacy.step(action)
+            np.testing.assert_array_equal(new["observation"][:25], old["observation"])
+            np.testing.assert_array_equal(new["achieved_goal"], old["achieved_goal"])
+            np.testing.assert_array_equal(info["joint_target_deg"], old_info["joint_target_deg"])
+            assert (reward, terminated, truncated) == (old_reward, old_terminated, old_truncated)
+    finally:
+        current.close()
+        legacy.close()
 
 
 def test_joint_targets_keep_position_bounds_and_use_native_position_actuators() -> None:

@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from agent.sac import SACAgent, SACConfig
-from so101.demos import DemoDataset, ScriptedDemonstrator
+from so101.demos import DemoDataset, ScriptedDemonstrator, add_command_history
 from so101.goal_env import SO101_GOAL_SPEC, SO101GoalEnv
 
 
@@ -34,6 +34,16 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
         SO101_GOAL_SPEC.action_dim,
     )
     assert episode.metadata["action_mode"] == "joint_delta_measured+absolute_gripper"
+    legacy = replace(episode, observations=episode.observations[:, :25].copy())
+    converted = add_command_history(legacy)
+    converted.validate(SO101_GOAL_SPEC)
+    np.testing.assert_array_equal(converted.observations, episode.observations)
+    for name in ("actions", "achieved_goals", "desired_goal", "rewards", "terminated"):
+        np.testing.assert_array_equal(getattr(converted, name), getattr(legacy, name))
+    with pytest.raises(ValueError, match="observations must have shape"):
+        legacy.validate(SO101_GOAL_SPEC)
+    DemoDataset((legacy,)).save(tmp_path / "legacy.npz")
+    assert DemoDataset.load(tmp_path / "legacy.npz").episodes[0].observations.shape[-1] == 25
     old_action_episode = replace(episode, actions=episode.actions[:, :4])
     with pytest.raises(ValueError, match="actions must have shape"):
         old_action_episode.validate(SO101_GOAL_SPEC)

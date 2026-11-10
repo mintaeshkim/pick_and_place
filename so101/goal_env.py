@@ -14,8 +14,11 @@ from so101.contracts import Observation
 from so101.env import ActionMode, PickAndPlaceEnv
 from so101.normalization import JointPolicyCodec, PolicyCodec
 
+BASE_OBSERVATION_DIM = 25
+COMMAND_HISTORY_STEPS = 2
+
 SO101_GOAL_SPEC = GoalSpec(
-    observation_dim=25,
+    observation_dim=BASE_OBSERVATION_DIM + 6 * COMMAND_HISTORY_STEPS,
     goal_dim=3,
     action_dim=6,
     horizon=250,
@@ -41,15 +44,22 @@ SO101_CONTROL = ControlConfig(
 
 
 class GoalObservationEncoder:
-    """Stateful finite-difference encoder shared with the real robot runtime."""
+    """Measured state and issued commands, available in simulation and on hardware."""
 
-    def __init__(self, fps: int):
+    def __init__(self, fps: int, command_history_steps: int = COMMAND_HISTORY_STEPS):
         self.fps = fps
         self.previous_relative_position = np.zeros(3, dtype=np.float32)
         self.previous_detection = False
+        self.command_history = np.zeros((command_history_steps, 6), dtype=np.float32)
 
-    def reset(self) -> None:
+    def reset(self, initial_command: NDArray) -> None:
         self.previous_detection = False
+        self.command_history[:] = initial_command
+
+    def record_command(self, command: NDArray) -> None:
+        if len(self.command_history):
+            self.command_history[1:] = self.command_history[:-1].copy()
+            self.command_history[0] = command
 
     def encode(self, sample: Observation) -> NDArray:
         cube = sample.cube.position_m
@@ -73,6 +83,7 @@ class GoalObservationEncoder:
                 [sample.gripper_opening],
                 relative_velocity,
                 [float(sample.cube.detected), sample.cube.confidence],
+                self.command_history.ravel(),
             ),
             dtype=np.float32,
         )
@@ -90,6 +101,7 @@ class SO101GoalEnv(gym.Env):
         task: TaskConfig = SO101_TASK,
         control: ControlConfig = SO101_CONTROL,
         action_mode: ActionMode = "joint",
+        command_history_steps: int = COMMAND_HISTORY_STEPS,
     ):
         super().__init__()
         if task.fps != control.fps:
@@ -98,8 +110,13 @@ class SO101GoalEnv(gym.Env):
             raise ValueError(f"task must use the {SO101_GOAL_SPEC.horizon}-step horizon")
         if task.success_radius_m != SO101_GOAL_SPEC.success_radius:
             raise ValueError("task success radius must match the goal replay contract")
+        if command_history_steps not in (0, COMMAND_HISTORY_STEPS):
+            raise ValueError("command history must contain zero or two issued commands")
 
-        self.goal_spec = SO101_GOAL_SPEC if action_mode == "joint" else SO101_CARTESIAN_SPEC
+        self.goal_spec = replace(
+            SO101_GOAL_SPEC if action_mode == "joint" else SO101_CARTESIAN_SPEC,
+            observation_dim=BASE_OBSERVATION_DIM + 6 * command_history_steps,
+        )
         self.base = PickAndPlaceEnv(
             task=task,
             control=control,
@@ -125,7 +142,7 @@ class SO101GoalEnv(gym.Env):
                 "desired_goal": spaces.Box(-np.inf, np.inf, (self.goal_spec.goal_dim,), np.float32),
             }
         )
-        self.encoder = GoalObservationEncoder(task.fps)
+        self.encoder = GoalObservationEncoder(task.fps, command_history_steps)
 
     def _observation(self, raw_state: NDArray) -> dict[str, NDArray]:
         sample = Observation.from_vector(raw_state, self.base.steps / self.task.fps)
@@ -148,7 +165,7 @@ class SO101GoalEnv(gym.Env):
     ) -> tuple[dict[str, NDArray], dict[str, Any]]:
         super().reset(seed=seed)
         raw, info = self.base.reset(seed=seed, options=options)
-        self.encoder.reset()
+        self.encoder.reset(self.base.world.joint_state())
         observation = self._observation(raw["state"])
         return observation, info
 
@@ -159,6 +176,7 @@ class SO101GoalEnv(gym.Env):
         action = np.clip(action, -1.0, 1.0)
         raw_action = self.codec.decode_action(action).as_vector()
         raw, _, terminated, truncated, info = self.base.step(raw_action)
+        self.encoder.record_command(np.r_[info["joint_target_deg"], info["gripper_target"]])
         observation = self._observation(raw["state"])
         reward = self.compute_reward(observation["achieved_goal"], observation["desired_goal"])
         info["normalized_action"] = action.copy()
