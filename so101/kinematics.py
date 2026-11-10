@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 
 from so101.config import ControlConfig
 from so101.contracts import ARM_JOINTS, JointAction
-from so101.control import SafetyResult
+from so101.control import SafetyResult, braking_speed
 
 
 class MujocoIK:
@@ -56,27 +56,6 @@ class MujocoIK:
         """Project one IK step into the per-joint position and velocity bounds."""
         return np.clip(np.asarray(reduced, dtype=np.float64), self.active_low, self.active_high)
 
-    @staticmethod
-    def _braking_speed(
-        distance_deg: NDArray,
-        acceleration_step_deg_s: NDArray,
-        dt: float,
-        velocity_limit_deg_s: NDArray,
-    ) -> NDArray:
-        """Largest discrete-time velocity that can stop inside a joint bound."""
-        low = np.zeros_like(distance_deg, dtype=np.float64)
-        high = velocity_limit_deg_s.copy()
-        for _ in range(24):
-            velocity = 0.5 * (low + high)
-            steps = np.ceil(velocity / acceleration_step_deg_s)
-            stopping_distance = dt * (
-                steps * velocity - acceleration_step_deg_s * steps * (steps - 1.0) / 2.0
-            )
-            fits = stopping_distance <= distance_deg
-            low = np.where(fits, velocity, low)
-            high = np.where(fits, high, velocity)
-        return low
-
     def _configuration(self, reduced: NDArray) -> NDArray:
         return self._project(reduced)
 
@@ -116,13 +95,13 @@ class MujocoIK:
         velocity_high = np.minimum(velocity_limit, self.previous_velocity_deg_s + acceleration_step)
         distance_low = np.maximum(self.previous_command_deg - self.config.joint_min_deg, 0)
         distance_high = np.maximum(self.config.joint_max_deg - self.previous_command_deg, 0)
-        braking_low = -self._braking_speed(
+        braking_low = -braking_speed(
             distance_low,
             acceleration_step,
             dt,
             velocity_limit,
         )
-        braking_high = self._braking_speed(
+        braking_high = braking_speed(
             distance_high,
             acceleration_step,
             dt,

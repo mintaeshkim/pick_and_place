@@ -46,6 +46,15 @@ test, independent of the cost. Half the goals are on the table and half are airb
 resets. Vision can replace the cube estimate later without changing observation or action shapes.
 Older policies retain their saved goal radius and reward settings during evaluation.
 
+Use `--command-relative` when collecting demonstrations or starting a new RLPD run with
+bounded targets. The arm delta is added to the previous issued target, with command velocity
+limits of 60°/s (90°/s for wrist roll) and acceleration limits of 180°/s² (270°/s² for wrist
+roll). The controller reserves braking distance before joint position limits. The same
+`JointTargetController` runs in MuJoCo and in `LeRobotSO101.send_joint_action`: initialize it
+with the first measured arm angles and use the returned issued command for observation history.
+Exported policies record the command rule. Training checks that demonstrations and resumed
+checkpoints use the selected rule.
+
 The earlier Cartesian controller and `SO101FetchParityEnv` remain available for old diagnostics.
 
 ## Repository

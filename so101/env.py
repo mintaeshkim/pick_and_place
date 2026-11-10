@@ -18,7 +18,7 @@ from so101.contracts import (
     JointAction,
     Observation,
 )
-from so101.control import JointCommand, JointTarget, direct_joint_target
+from so101.control import JointCommand, JointTarget, JointTargetController, direct_joint_target
 from so101.controller import CartesianController
 from so101.vision import CameraCalibration, ColorCubeEstimator
 
@@ -234,6 +234,11 @@ class PickAndPlaceEnv(gym.Env):
         self.estimator = ColorCubeEstimator(vision)
         self.controller = (
             CartesianController(self.world.model, control) if action_mode == "cartesian" else None
+        )
+        self.joint_controller = (
+            JointTargetController(control)
+            if action_mode == "joint" and control.joint_delta_reference == "command"
+            else None
         )
         self.goal_xyz = np.zeros(3)
         self.reset_stage: ResetStage = "full"
@@ -461,6 +466,8 @@ class PickAndPlaceEnv(gym.Env):
         self.world.reset(cube, self.goal_xyz, joints, settle_steps)
         if self.controller is not None:
             self.controller.reset()
+        if self.joint_controller is not None:
+            self.joint_controller.reset(self.world.joint_state()[:5])
         self.steps = 0
         self.max_cube_height_m = float(self.world.cube_position[2])
         self.last_command = None
@@ -486,9 +493,13 @@ class PickAndPlaceEnv(gym.Env):
             self.last_command = result.command
             self.last_ik_position_error_m = result.ik_position_error_m
             self.last_ik_joint_scale = result.ik_joint_scale
+        elif self.joint_controller is not None:
+            self.last_command = self.joint_controller.propose(parsed)
         else:
             self.last_command = direct_joint_target(measured[:5], parsed, self.control_config)
         self.world.apply(self.last_command)
+        if self.joint_controller is not None:
+            self.joint_controller.commit(self.last_command.joint_target_deg)
         self.steps += 1
 
         self.max_cube_height_m = max(self.max_cube_height_m, float(self.world.cube_position[2]))

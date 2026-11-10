@@ -7,6 +7,7 @@ from pathlib import Path
 
 import torch
 
+from so101.config import ControlConfig
 from so101.goal_policy import GoalJointPolicy
 
 
@@ -19,16 +20,15 @@ def main():
         parser.error("output already exists")
     source = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     configuration = json.loads((args.checkpoint.parent / "run_config.json").read_text())
-    if (
-        source.get("stage") != "online"
-        or configuration.get("action_mode") != "joint_delta_measured+absolute_gripper"
-    ):
+    action_mode = ControlConfig(**configuration["control_config"]).joint_action_mode
+    if source.get("stage") != "online" or configuration.get("action_mode") != action_mode:
         parser.error("expected an online SO-101 joint-action goal checkpoint")
     payload = {
         "schema_version": 1,
         "format": "so101_goal_joint_actor",
         "training_step": int(source["step"]),
         "agent_type": source["agent_type"],
+        "action_mode": action_mode,
         "actor": source["agent"]["actor"],
         "normalizer": source["normalizer"],
         "agent_config": source["agent_config"],

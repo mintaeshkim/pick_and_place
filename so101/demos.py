@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
 from so101.config import ControlConfig
-from so101.contracts import CartesianAction
+from so101.contracts import CartesianAction, JointAction
 from so101.control import direct_joint_target
 from so101.goal_env import BASE_OBSERVATION_DIM, SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
 from so101.kinematics import MujocoIK
@@ -188,7 +188,12 @@ class ScriptedDemonstrator:
         joint = self.ik.solve(
             measured[:5], float(measured[5]), action.delta_position_m, action.gripper_target
         )
-        self.ik.commit(measured[:5] + joint.delta_q_deg)
+        target = measured[:5] + joint.delta_q_deg
+        controller = self.env.base.joint_controller
+        if controller is None:
+            self.ik.commit(target)
+        else:
+            joint = JointAction(target - controller.target_deg, joint.gripper_target)
         return self.env.codec.encode_action(joint)
 
     def _action(self, target: NDArray, gripper: float) -> NDArray:
@@ -208,6 +213,8 @@ class ScriptedDemonstrator:
 
     def _step(self, action: NDArray, phase: str) -> None:
         observation, reward, terminated, _, info = self.env.step(action)
+        if self.env.base.joint_controller is not None:
+            self.ik.commit(info["joint_target_deg"])
         self.actions.append(action.copy())
         self.rewards.append(float(reward))
         self.terminated.append(float(terminated))
@@ -368,7 +375,8 @@ class ScriptedDemonstrator:
             np.asarray(self.terminated, dtype=np.float32),
             {
                 "source": "sim",
-                "action_mode": "joint_delta_measured+absolute_gripper",
+                "action_mode": self.env.control_config.joint_action_mode,
+                "control_config": asdict(self.env.control_config),
                 "actuator": "mujoco_position",
                 "actuator_kp": self.env.base.world.model.actuator_gainprm[
                     self.env.base.world.actuators, 0

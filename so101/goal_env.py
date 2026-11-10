@@ -41,6 +41,7 @@ SO101_CONTROL = ControlConfig(
     joint_command_latency_s=(1 / SO101_TASK.fps,) * 5,
     gripper_command_latency_s=2 / SO101_TASK.fps,
 )
+SO101_COMMAND_CONTROL = replace(SO101_CONTROL, joint_delta_reference="command")
 
 
 class GoalObservationEncoder:
@@ -117,6 +118,10 @@ class SO101GoalEnv(gym.Env):
             raise ValueError("command-change weight must be finite and nonnegative")
         if command_change_weight and command_history_steps != COMMAND_HISTORY_STEPS:
             raise ValueError("command-change cost requires two issued-command observations")
+        if control.joint_delta_reference == "command" and (
+            action_mode != "joint" or command_history_steps != COMMAND_HISTORY_STEPS
+        ):
+            raise ValueError("command-relative actions require joint mode and two issued commands")
 
         self.goal_spec = replace(
             SO101_GOAL_SPEC if action_mode == "joint" else SO101_CARTESIAN_SPEC,

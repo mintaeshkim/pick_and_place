@@ -11,7 +11,13 @@ import torch
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
 from so101.demos import DemoDataset
-from so101.goal_env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK, SO101GoalEnv
+from so101.goal_env import (
+    SO101_COMMAND_CONTROL,
+    SO101_CONTROL,
+    SO101_GOAL_SPEC,
+    SO101_TASK,
+    SO101GoalEnv,
+)
 
 
 def main() -> None:
@@ -35,12 +41,19 @@ def main() -> None:
     parser.add_argument("--evaluation-episodes", type=int, default=100)
     parser.add_argument("--success-radius", type=float, default=0.025)
     parser.add_argument("--command-change-weight", type=float, default=0.05)
+    parser.add_argument("--command-relative", action="store_true")
     args = parser.parse_args()
 
     goal_spec = replace(SO101_GOAL_SPEC, success_radius=args.success_radius)
     task = replace(SO101_TASK, success_radius_m=args.success_radius)
+    control = SO101_COMMAND_CONTROL if args.command_relative else SO101_CONTROL
+    control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
+        if previous.get("action_mode") != control.joint_action_mode or (
+            args.command_relative and previous.get("control_config") != control_metadata
+        ):
+            parser.error("changed joint-command rule requires a fresh run, without --resume")
         if (
             previous["goal_spec"]["success_radius"] != args.success_radius
             or previous.get("reward_config", {}).get("command_change_weight", 0.0)
@@ -50,6 +63,10 @@ def main() -> None:
     dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
         episode.validate(goal_spec)
+        if episode.metadata.get("action_mode", SO101_CONTROL.joint_action_mode) != (
+            control.joint_action_mode
+        ) or (args.command_relative and episode.metadata.get("control_config") != control_metadata):
+            parser.error("demonstrations must use the training run's joint-command rule")
     if (args.run_dir / "run_config.json").exists() and args.resume is None:
         raise FileExistsError(f"run already exists; pass --resume: {args.run_dir}")
     args.run_dir.mkdir(parents=True, exist_ok=True)
@@ -70,11 +87,15 @@ def main() -> None:
         seed=args.seed,
     )
     env = SO101GoalEnv(
-        observation_source=args.source, task=task, command_change_weight=args.command_change_weight
+        observation_source=args.source,
+        task=task,
+        control=control,
+        command_change_weight=args.command_change_weight,
     )
     evaluation_env = SO101GoalEnv(
         observation_source=args.eval_source,
         task=task,
+        control=control,
         command_change_weight=args.command_change_weight,
     )
     try:
@@ -84,7 +105,7 @@ def main() -> None:
                 {
                     "algorithm": "GC-RLPD+HER",
                     "environment": "SO101GoalEnv",
-                    "action_mode": "joint_delta_measured+absolute_gripper",
+                    "action_mode": control.joint_action_mode,
                     "command_history_steps": len(env.encoder.command_history),
                     "reward_config": {
                         "command_change_weight": args.command_change_weight,
@@ -97,7 +118,7 @@ def main() -> None:
                         "kv": (-world.model.actuator_biasprm[world.actuators, 2]).tolist(),
                         "force_range_nm": world.model.actuator_forcerange[world.actuators].tolist(),
                     },
-                    "control_config": asdict(SO101_CONTROL),
+                    "control_config": control_metadata,
                     "task_config": asdict(task),
                     "goal_spec": asdict(goal_spec),
                     "agent_config": asdict(agent_config),

@@ -1,6 +1,7 @@
 """Small, explicit configuration objects with deployment-safe defaults."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,15 @@ class ControlConfig:
     safety_scale_steps: int = 8
     workspace_low_m: tuple[float, float, float] = (0.05, -0.28, 0.005)
     workspace_high_m: tuple[float, float, float] = (0.40, 0.28, 0.45)
+    joint_delta_reference: Literal["measured", "command"] = "measured"
+
+    def __post_init__(self) -> None:
+        if self.joint_delta_reference not in ("measured", "command"):
+            raise ValueError("joint delta reference must be measured or command")
+
+    @property
+    def joint_action_mode(self) -> str:
+        return f"joint_delta_{self.joint_delta_reference}+absolute_gripper"
 
 
 @dataclass(frozen=True, slots=True)

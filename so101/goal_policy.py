@@ -28,6 +28,13 @@ class GoalJointPolicy:
             "command_change_weight", 0.0
         )
         self.control = ControlConfig(**payload["control_config"])
+        if (
+            payload.get("action_mode", self.control.joint_action_mode)
+            != self.control.joint_action_mode
+        ):
+            raise ValueError("policy action mode does not match its control config")
+        if self.control.joint_delta_reference == "command" and not self.command_history_steps:
+            raise ValueError("command-relative policies require issued-command history")
         self.task = TaskConfig(**payload["task_config"])
         names = {field.name for field in fields(SACConfig)}
         config = SACConfig(**{k: v for k, v in payload["agent_config"].items() if k in names})

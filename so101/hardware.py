@@ -8,6 +8,8 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
+from so101.contracts import JointAction
+from so101.control import JointTargetController
 from so101.env import ALL_JOINTS
 
 
@@ -49,6 +51,13 @@ class LeRobotSO101:
             {f"{joint}.pos": float(value) for joint, value in zip(ALL_JOINTS, target, strict=True)}
         )
         return np.array([sent[f"{joint}.pos"] for joint in ALL_JOINTS], dtype=np.float64)
+
+    def send_joint_action(self, action: JointAction, controller: JointTargetController) -> NDArray:
+        """Send one command-relative action using the simulator's command rule."""
+        command = controller.propose(action)
+        sent = self.send(np.r_[command.joint_target_deg, command.gripper_target])
+        controller.commit(sent[:5])
+        return sent
 
     def metadata(self) -> dict:
         return {
