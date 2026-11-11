@@ -54,13 +54,3 @@ class ControlConfig:
     @property
     def joint_action_mode(self) -> str:
         return f"joint_delta_{self.joint_delta_reference}+absolute_gripper"
-
-
-@dataclass(frozen=True, slots=True)
-class VisionConfig:
-    cube_size_m: float = 0.03
-    red_hue_low: tuple[int, int] = (0, 10)
-    red_hue_high: tuple[int, int] = (170, 179)
-    saturation_min: int = 100
-    value_min: int = 60
-    min_area_px: float = 30.0

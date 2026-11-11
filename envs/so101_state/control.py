@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from envs.so101.config import ControlConfig
-from envs.so101.contracts import JointAction
+from envs.so101_state.config import ControlConfig
+from envs.so101_state.contracts import JointAction
 
 
 @dataclass(frozen=True, slots=True)

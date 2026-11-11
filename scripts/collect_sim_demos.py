@@ -4,9 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-from envs.so101.config import TaskConfig
-from envs.so101.demos import DemoDataset, ScriptedDemonstrator
-from envs.so101.env import SO101_TASK, SO101GoalEnv
+from envs.so101_state.config import TaskConfig
+from envs.so101_state.demos import DemoDataset, ScriptedDemonstrator
+from envs.so101_state.env import SO101_TASK, SO101GoalEnv
 
 
 def main() -> None:

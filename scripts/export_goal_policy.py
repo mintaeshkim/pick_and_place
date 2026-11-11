@@ -7,8 +7,8 @@ from pathlib import Path
 
 import torch
 
-from envs.so101.config import ControlConfig
-from envs.so101.goal_policy import GoalJointPolicy
+from envs.so101_state.config import ControlConfig
+from envs.so101_state.goal_policy import GoalJointPolicy
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
             key: configuration[key]
             for key in ("goal_spec", "control_config", "task_config", "actuator_parameters")
         },
-        "source_checkpoint": str(args.checkpoint.resolve()),
+        "source_checkpoint": args.checkpoint.name,
         "source_sha256": hashlib.sha256(args.checkpoint.read_bytes()).hexdigest(),
     }
     GoalJointPolicy(payload)

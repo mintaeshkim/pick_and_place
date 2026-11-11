@@ -7,10 +7,9 @@ import mujoco
 import numpy as np
 from numpy.typing import NDArray
 
-from envs.so101.config import ControlConfig
-from envs.so101.contracts import ALL_JOINTS
-from envs.so101.control import JointTarget
-from envs.so101.vision import CameraCalibration
+from envs.so101_state.config import ControlConfig
+from envs.so101_state.contracts import ALL_JOINTS
+from envs.so101_state.control import JointTarget
 
 ASSETS = Path(__file__).parent / "assets"
 HOME = np.array([0.0, -43.0, 38.0, 55.0, 0.0, 30.0], dtype=np.float64)
@@ -20,8 +19,8 @@ FRAME_INNER_HALF_M = FRAME_OUTER_HALF_M - FRAME_WALL_M
 FRAME_HEIGHT_M = 0.019
 
 
-def build_model(with_frame: bool = False) -> mujoco.MjModel:
-    scene = mujoco.MjSpec.from_file(str(ASSETS / "scene.xml"))
+def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.MjModel:
+    scene = mujoco.MjSpec.from_file(str(assets_dir / "scene.xml"))
     if with_frame:
         scene.site("goal").rgba[3] = 0
         frame = scene.worldbody.add_body(name="goal_frame")
@@ -40,7 +39,7 @@ def build_model(with_frame: bool = False) -> mujoco.MjModel:
                     size=size,
                     rgba=[0.08, 0.75, 0.18, 1.0],
                 )
-    arm = mujoco.MjSpec.from_file(str(ASSETS / "robotstudio_so101" / "so101.xml"))
+    arm = mujoco.MjSpec.from_file(str(assets_dir / "robotstudio_so101" / "so101.xml"))
     scene.attach(arm, site="so101_mount", prefix="")
     return scene.compile()
 
@@ -53,15 +52,15 @@ class World:
         width: int,
         render_enabled: bool = True,
         with_frame: bool = False,
+        assets_dir: Path = ASSETS,
     ):
-        self.model = build_model(with_frame)
+        self.model = build_model(with_frame, assets_dir)
         self.substeps = max(1, round(1 / (control.fps * self.model.opt.timestep)))
         self.model.opt.timestep = 1 / (control.fps * self.substeps)
         self.data = mujoco.MjData(self.model)
         self.renderer = (
             mujoco.Renderer(self.model, height=height, width=width) if render_enabled else None
         )
-        self.height, self.width = height, width
 
         self.joints = np.array([self.model.joint(name).id for name in ALL_JOINTS])
         self.qadr = self.model.jnt_qposadr[self.joints]
@@ -78,7 +77,6 @@ class World:
         self.cube_dadr = self.model.joint("cube_free").dofadr[0]
         self.goal_site = self.model.site("goal").id
         self.gripper_site = self.model.site("gripperframe").id
-        self.camera = self.model.camera("scene_camera").id
         gripper_body = self.model.body("gripper").id
         moving_jaw_body = self.model.body("moving_jaw_so101_v1").id
         self.fixed_jaw_geoms = set(np.flatnonzero(self.model.geom_bodyid == gripper_body))
@@ -150,26 +148,11 @@ class World:
         self.data.ctrl[self.actuators] = delayed
         mujoco.mj_step(self.model, self.data, nstep=self.substeps)
 
-    def render(self) -> NDArray:
+    def render(self, camera: str = "scene_camera") -> NDArray:
         if self.renderer is None:
             raise RuntimeError("rendering is disabled for this environment")
-        self.renderer.update_scene(self.data, camera=self.camera)
+        self.renderer.update_scene(self.data, camera=camera)
         return self.renderer.render().copy()
-
-    def camera_calibration(self) -> CameraCalibration:
-        fovy = np.deg2rad(self.model.cam_fovy[self.camera])
-        focal = 0.5 * self.height / np.tan(0.5 * fovy)
-        intrinsic = np.array(
-            [[focal, 0, self.width / 2], [0, focal, self.height / 2], [0, 0, 1]],
-            dtype=np.float64,
-        )
-        rotation = self.data.cam_xmat[self.camera].reshape(3, 3)
-        camera_to_world = np.eye(4)
-        camera_to_world[:3, :3] = np.column_stack(
-            (rotation[:, 0], -rotation[:, 1], -rotation[:, 2])
-        )
-        camera_to_world[:3, 3] = self.data.cam_xpos[self.camera]
-        return CameraCalibration(intrinsic, camera_to_world)
 
     @property
     def cube_position(self) -> NDArray:

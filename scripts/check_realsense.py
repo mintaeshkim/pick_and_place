@@ -1,4 +1,4 @@
-"""Enumerate RealSense cameras or measure concurrent, independent RGB/depth callbacks."""
+"""Enumerate RealSense cameras or measure concurrent RGB capture."""
 
 import argparse
 import csv
@@ -13,10 +13,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from envs.so101.realsense import PROFILES, find_stream, intrinsic
+from envs.so101_vision.realsense import RGB_PROFILES, find_rgb_stream, intrinsic
 
 FRAME_FIELDS = [
-    "stream",
     "frame_number",
     "device_timestamp_ms",
     "timestamp_domain",
@@ -26,10 +25,10 @@ FRAME_FIELDS = [
 
 
 class StreamCapture:
-    """Keep callback metadata and one last frame; no frame pairing or disk I/O in callbacks."""
+    """Keep callback metadata and the latest frame for the preview."""
 
-    def __init__(self, kind, window, clock=time.perf_counter_ns):
-        self.kind, self.window, self.clock = kind, window, clock
+    def __init__(self, window, clock=time.perf_counter_ns):
+        self.window, self.clock = window, clock
         self.rows, self.latest, self.error = [], None, None
 
     def __call__(self, frame):
@@ -38,7 +37,6 @@ class StreamCapture:
             return
         try:
             row = {
-                "stream": self.kind,
                 "frame_number": frame.get_frame_number(),
                 "device_timestamp_ms": frame.get_timestamp(),
                 "timestamp_domain": str(frame.get_frame_timestamp_domain()),
@@ -84,33 +82,19 @@ def summarize(rows, window_s):
     return result
 
 
-def save_capture(output, captures, window_s, depth_scale_m):
-    rows = sorted(
-        (row for capture in captures.values() for row in capture.rows),
-        key=lambda row: row["callback_start_ns"],
-    )
+def save_capture(output, capture, window_s):
     with (output / "frames.csv").open("x", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=FRAME_FIELDS)
         writer.writeheader()
-        writer.writerows(rows)
-    report = {kind: summarize(capture.rows, window_s) for kind, capture in captures.items()}
-    for kind, capture in captures.items():
-        if capture.error:
-            report[kind]["error"] = capture.error
-        if capture.latest is None:
-            continue
+        writer.writerows(capture.rows)
+    report = summarize(capture.rows, window_s)
+    if capture.error:
+        report["error"] = capture.error
+    if capture.latest is not None:
         pixels = np.asanyarray(capture.latest.get_data())
-        if kind == "color":
-            images = {"color.png": cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)}
-        else:
-            scaled = np.clip((pixels * depth_scale_m - 0.15) / 0.85, 0, 1)
-            preview = cv2.applyColorMap(np.uint8(255 * (1 - scaled)), cv2.COLORMAP_TURBO)
-            preview[pixels == 0] = 0
-            images = {"depth_raw.png": pixels, "depth_preview.png": preview}
-            report[kind]["last_frame_valid_fraction"] = float(np.mean(pixels > 0))
-        for name, image in images.items():
-            if not cv2.imwrite(str(output / name), image):
-                raise OSError(f"could not save {output / name}")
+        path = output / "color.png"
+        if not cv2.imwrite(str(path), cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)):
+            raise OSError(f"could not save {path}")
     return report
 
 
@@ -123,17 +107,15 @@ def main():
     parser.add_argument("--output", type=Path, help="new or empty capture directory")
     parser.add_argument("--seconds", type=float, default=15)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--usb2", action="store_true", help="RGB 640x480@30, depth 640x480@15")
-    modes.add_argument(
-        "--usb2-lowres", action="store_true", help="RGB 424x240@30, depth 480x270@60"
-    )
+    modes.add_argument("--usb2", action="store_true", help="RGB 640x480 at 30 FPS")
+    modes.add_argument("--usb2-lowres", action="store_true", help="RGB 424x240 at 30 FPS")
     args = parser.parse_args()
     if not math.isfinite(args.seconds) or args.seconds <= 0:
         parser.error("--seconds must be finite and positive")
     try:
         import pyrealsense2 as rs
     except ImportError:
-        parser.exit(1, "RealSense SDK missing; see the D435i section in README.md.\n")
+        parser.exit(1, "Install the RealSense SDK with Python bindings.\n")
 
     context = rs.context()
     devices, info = {}, {}
@@ -166,7 +148,7 @@ def main():
     if any(args.output.iterdir()):
         parser.error("--output must be a new or empty directory")
     session = {
-        "schema_version": 2,
+        "schema_version": 3,
         "created_at_utc": datetime.now(UTC).isoformat(),
         "sdk_version": rs.__version__,
         "platform": platform.platform(),
@@ -174,10 +156,8 @@ def main():
         "seconds": args.seconds,
         "warmup_s": 2,
         "mode": mode,
-        "profile": PROFILES[mode],
-        "acquisition": "independent sensor callbacks; no SDK frameset matching",
-        "depth_preview_range_m": [0.15, 1.0],
-        "timing_note": "Callback times are host monotonic ns, not exposure times; device timestamps are ms.",
+        "color_profile": [*RGB_PROFILES[mode], "rgb8"],
+        "timing_note": "Host callback times use monotonic nanoseconds. Device timestamps use milliseconds.",
         "cameras": {serial: dict(info[serial]) for serial in serials},
     }
 
@@ -190,50 +170,30 @@ def main():
     save()
     try:
         selected = {
-            serial: {
-                kind: find_stream(rs, devices[serial], kind, settings)
-                for kind, settings in session["profile"].items()
-            }
-            for serial in serials
+            serial: find_rgb_stream(rs, devices[serial], RGB_PROFILES[mode]) for serial in serials
         }
-        for serial, streams in selected.items():
-            color, depth = streams["color"][1], streams["depth"][1]
-            extrinsic = depth.get_extrinsics_to(color)
-            session["cameras"][serial].update(
-                color_intrinsic=intrinsic(color),
-                depth_intrinsic=intrinsic(depth),
-                depth_scale_m=devices[serial].first_depth_sensor().get_depth_scale(),
-                depth_to_color={
-                    "rotation_column_major": list(extrinsic.rotation),
-                    "translation_m": list(extrinsic.translation),
-                },
-            )
-            captures[serial] = {kind: StreamCapture(kind, window) for kind in streams}
+        for serial, (_, profile) in selected.items():
+            session["cameras"][serial]["color_intrinsic"] = intrinsic(profile)
+            captures[serial] = StreamCapture(window)
             (args.output / serial).mkdir()
         save()
         with ExitStack() as stack:
-            for serial, streams in selected.items():
-                for kind, (sensor, profile) in streams.items():
-                    sensor.open(profile)
-                    stack.callback(sensor.close)
-                    sensor.start(captures[serial][kind])
-                    stack.callback(sensor.stop)
+            for serial, (sensor, profile) in selected.items():
+                sensor.open(profile)
+                stack.callback(sensor.close)
+                sensor.start(captures[serial])
+                stack.callback(sensor.stop)
             start_ns = time.perf_counter_ns() + 2_000_000_000
             window[:] = [start_ns, start_ns + round(args.seconds * 1e9)]
             session.update(start_ns=window[0], planned_end_ns=window[1])
             try:
                 while time.perf_counter_ns() < window[1]:
-                    for serial, streams in captures.items():
-                        for kind, capture in streams.items():
-                            if capture.error:
-                                raise RuntimeError(f"{serial}/{kind}: {capture.error}")
+                    for serial, capture in captures.items():
+                        if capture.error:
+                            raise RuntimeError(f"{serial}: {capture.error}")
                     time.sleep(min(0.1, max(0.0, (window[1] - time.perf_counter_ns()) / 1e9)))
-                if any(
-                    len(capture.rows) < 2
-                    for streams in captures.values()
-                    for capture in streams.values()
-                ):
-                    raise RuntimeError("fewer than two frames received in at least one stream")
+                if any(len(capture.rows) < 2 for capture in captures.values()):
+                    raise RuntimeError("fewer than two RGB frames received on at least one camera")
             finally:
                 window[1] = min(window[1], time.perf_counter_ns())
         session["status"] = "completed"
@@ -245,9 +205,9 @@ def main():
         session["end_ns"] = window[1] if window else None
         window_s = max(0.0, (window[1] - window[0]) / 1e9) if window else 0.0
         session["measured_window_s"] = window_s
-        for serial, streams in captures.items():
+        for serial, capture in captures.items():
             session["cameras"][serial]["capture"] = save_capture(
-                args.output / serial, streams, window_s, session["cameras"][serial]["depth_scale_m"]
+                args.output / serial, capture, window_s
             )
         save()
     print(
@@ -255,7 +215,7 @@ def main():
             {serial: meta["capture"] for serial, meta in session["cameras"].items()}, indent=2
         )
     )
-    print(f"Saved session and independent stream logs to {args.output}")
+    print(f"Saved RGB previews and capture logs to {args.output}")
 
 
 if __name__ == "__main__":

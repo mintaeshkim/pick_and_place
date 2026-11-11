@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from envs.so101.contracts import JointAction
+from envs.so101_state.contracts import JointAction
 
 
 def test_joint_action_vector_round_trip() -> None:

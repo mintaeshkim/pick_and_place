@@ -4,7 +4,8 @@ import mujoco
 import numpy as np
 import pytest
 
-from envs.so101.env import SO101_CONTROL, SO101GoalEnv
+from envs.so101_state.env import SO101_CONTROL, SO101GoalEnv
+from envs.so101_vision.scene import make_scene, render_views
 
 
 def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
@@ -71,24 +72,19 @@ def test_frame_goal_rejects_a_cube_that_was_not_released_inside() -> None:
         env.close()
 
 
-def test_environment_reset_and_step_are_vision_based() -> None:
-    env = SO101GoalEnv(observation_source="vision", image_size=(180, 240))
-    observation, info = env.reset(seed=7)
+def test_environment_reset_and_step_use_cube_state() -> None:
+    with SO101GoalEnv() as env:
+        observation, info = env.reset(seed=7)
+        assert observation["observation"].shape == (37,)
+        np.testing.assert_allclose(observation["achieved_goal"], info["cube_position_true_m"])
 
-    assert observation["observation"].shape == (37,)
-    assert env.render().shape == (180, 240, 3)
-    assert info["cube_detected"]
-    assert np.linalg.norm(info["cube_position_estimated_m"] - info["cube_position_true_m"]) < 0.05
-
-    observation, reward, terminated, truncated, info = env.step(
-        np.array([0, 0, 0, 0, 0, -0.4], dtype=np.float32)
-    )
-    assert observation["observation"].shape == (37,)
-    assert reward == -1
-    assert not terminated
-    assert not truncated
-    np.testing.assert_allclose(info["joint_target_deg"], info["measured_joint_deg"])
-    env.close()
+        observation, reward, terminated, truncated, info = env.step(
+            np.array([0, 0, 0, 0, 0, -0.4], dtype=np.float32)
+        )
+        np.testing.assert_allclose(observation["achieved_goal"], info["cube_position_true_m"])
+        assert reward == -1
+        assert not (terminated or truncated)
+        np.testing.assert_allclose(info["joint_target_deg"], info["measured_joint_deg"])
 
 
 def test_seed_reproduces_cube_and_goal() -> None:
@@ -101,16 +97,19 @@ def test_seed_reproduces_cube_and_goal() -> None:
     env.close()
 
 
-def test_rgb_estimator_tracks_a_lifted_cube_in_3d() -> None:
-    env = SO101GoalEnv(observation_source="vision", image_size=(480, 640))
-    env.reset(seed=3)
-    env.world.data.qpos[env.world.cube_qadr : env.world.cube_qadr + 3] = [0.25, 0.08, 0.10]
-    mujoco.mj_forward(env.world.model, env.world.data)
-
-    observation, _ = env._observation()
-
-    np.testing.assert_allclose(observation["achieved_goal"], [0.25, 0.08, 0.10], atol=0.005)
-    env.close()
+def test_vision_scene_renders_both_rgb_views() -> None:
+    with make_scene(image_size=(180, 240)) as env:
+        env.reset(seed=3)
+        model = env.world.model
+        assert model.camera("wrist_cam").fovy.item() == 73.5
+        assert model.camera("scene_camera").fovy.item() == 42
+        assert env.world.frame_body is not None
+        views = render_views(env)
+        assert views.keys() == {"wrist", "external"}
+        for rgb in views.values():
+            assert rgb.shape == (180, 240, 3)
+            assert rgb.dtype == np.uint8
+        assert not np.array_equal(views["wrist"], views["external"])
 
 
 def test_simulator_applies_measured_command_latency() -> None:
