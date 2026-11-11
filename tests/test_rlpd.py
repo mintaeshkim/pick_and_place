@@ -166,6 +166,64 @@ class TinyGoalEnv(gym.Env):
         return self.observation(), -1.0, False, self.steps == 4, {"is_success": False}
 
 
+def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_path):
+    class PlacementEnv(TinyGoalEnv):
+        action_space = gym.spaces.Box(-1, 1, (1,), np.float32)
+        observation_space = gym.spaces.Dict(
+            {
+                "observation": gym.spaces.Box(-np.inf, np.inf, (2,), np.float32),
+                "achieved_goal": gym.spaces.Box(-np.inf, np.inf, (1,), np.float32),
+                "desired_goal": gym.spaces.Box(-np.inf, np.inf, (1,), np.float32),
+            }
+        )
+
+        def reset(self, seed=None, options=None):
+            self.episode_seed = seed
+            return super().reset(seed=seed, options=options)
+
+        def observation(self):
+            obs = super().observation()
+            obs["observation"][1] = self.episode_seed
+            return obs
+
+        def step(self, action):
+            obs, _, _, _, _ = super().step(action)
+            done = self.steps == 2 + self.episode_seed % 2
+            return obs, float(done) - 1, done, False, {"is_success": done}
+
+    spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=4, terminal_success=True)
+    agent = RLPDAgent(3, 1, RLPDConfig(hidden_dims=(8,), num_critics=2, utd_ratio=4))
+    config = GoalTrainingConfig(
+        total_steps=11,
+        replay_capacity=32,
+        future_k=0,
+        batch_size=2,
+        random_steps=4,
+        update_after=4,
+        checkpoint_interval=4,
+        evaluation_interval=4,
+        evaluation_episodes=2,
+    )
+    env = gym.vector.SyncVectorEnv([PlacementEnv] * 2, autoreset_mode="Disabled")
+    try:
+        checkpoint = train_goal_agent(
+            env, PlacementEnv(), agent, spec, tmp_path, config, demonstrations=[episode(-2, 0)]
+        )
+    finally:
+        env.close()
+
+    payload = torch.load(checkpoint, weights_only=False)
+    assert payload["step"] == 11
+    assert (agent.critic_updates, agent.actor_updates) == (28, 7)
+    replay = payload["replay"]
+    np.testing.assert_array_equal(replay["lengths"], [2, 3, 2, 2, 2])
+    assert replay["terminated"].sum() == 4
+    for index, length in enumerate(replay["lengths"]):
+        states = replay["observations"][index, : length + 1]
+        np.testing.assert_array_equal(states[:, 0], np.arange(length + 1))
+        assert np.all(states[:, 1] == states[0, 1])
+
+
 def test_training_records_nonzero_control_costs_in_replay_and_checkpoint(tmp_path):
     class PenalizedEnv(TinyGoalEnv):
         def step(self, action):

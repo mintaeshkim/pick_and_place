@@ -107,12 +107,15 @@ class SACAgent:
         return self.log_alpha.exp()
 
     def act(self, state: NDArray, deterministic: bool = False) -> NDArray:
-        tensor = torch.as_tensor(state, dtype=torch.float32, device=self.device).unsqueeze(0)
+        tensor = torch.as_tensor(state, dtype=torch.float32, device=self.device)
+        single = tensor.ndim == 1
+        if single:
+            tensor = tensor.unsqueeze(0)
         with torch.no_grad():
             action = (
                 self.actor.deterministic(tensor) if deterministic else self.actor.sample(tensor)[0]
             )
-        return action[0].cpu().numpy()
+        return (action[0] if single else action).cpu().numpy()
 
     def _update_critic(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
         state, action = batch["state"], batch["action"]

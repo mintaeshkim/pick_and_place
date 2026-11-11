@@ -25,9 +25,12 @@ class GoalSpec:
 def goal_policy_state(observation: dict[str, Any], spec: GoalSpec) -> NDArray:
     state = np.asarray(observation["observation"], dtype=np.float32)
     goal = np.asarray(observation["desired_goal"], dtype=np.float32)
-    if state.shape != (spec.observation_dim,) or goal.shape != (spec.goal_dim,):
+    if state.shape[-1:] != (spec.observation_dim,) or goal.shape != (
+        *state.shape[:-1],
+        spec.goal_dim,
+    ):
         raise ValueError("unexpected goal-environment observation shape")
-    return np.concatenate((state, goal), dtype=np.float32)
+    return np.concatenate((state, goal), axis=-1, dtype=np.float32)
 
 
 class RunningNormalizer:
@@ -87,9 +90,10 @@ class GoalNormalizer:
         raw = goal_policy_state(observation, self.spec)
         return np.concatenate(
             (
-                self.observation.normalize(raw[: self.spec.observation_dim]),
-                self.goal.normalize(raw[self.spec.observation_dim :]),
+                self.observation.normalize(raw[..., : self.spec.observation_dim]),
+                self.goal.normalize(raw[..., self.spec.observation_dim :]),
             ),
+            axis=-1,
             dtype=np.float32,
         )
 

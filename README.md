@@ -71,6 +71,11 @@ same dataset, run directory, control settings, and reward.
 Pass `--task point` to the collector and trainer to use the original point-goal
 task with HER. Resuming a run uses the saved task by default.
 
+Use `--num-envs 8 --utd-ratio 4` to collect from eight CPU MuJoCo workers
+with batched policy inference. Steps count transitions across all workers.
+Each transition after warmup schedules four critic updates and one actor
+update. On resume, workers start new episodes with new seeds.
+
 `progress.csv` records updates and rollout metrics. Every 5,000 steps, the
 trainer saves a checkpoint and evaluates 100 fixed seeds. Evaluation reports
 successful releases and contact-confirmed lifts separately.

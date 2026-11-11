@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 
+import gymnasium as gym
 import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
@@ -29,6 +31,7 @@ def main() -> None:
         "--task", choices=("frame", "point"), help="Defaults to frame or the saved task on resume"
     )
     parser.add_argument("--steps", type=int, default=50_000)
+    parser.add_argument("--num-envs", type=int, help="Parallel CPU environments (default: 1)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--source", choices=("oracle", "vision"), default="oracle")
@@ -62,6 +65,10 @@ def main() -> None:
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
         task = TaskConfig(**previous["task_config"])
+        saved_num_envs = previous.get("num_envs", 1)
+        if args.num_envs is not None and args.num_envs != saved_num_envs:
+            parser.error("--num-envs must match the checkpoint when resuming")
+        args.num_envs = saved_num_envs
         if args.task is not None and args.task != task.goal_type:
             parser.error("--task must match the checkpoint's task when resuming")
         if (
@@ -75,6 +82,10 @@ def main() -> None:
             != args.command_change_weight
         ):
             parser.error("changed reward or success radius requires a fresh run, without --resume")
+    if args.num_envs is None:
+        args.num_envs = 1
+    if args.num_envs < 1:
+        parser.error("--num-envs must be positive")
     frame_task = task.goal_type == "frame"
     if frame_task and args.success_radius != task.success_radius_m:
         parser.error("frame placement uses the physical opening to determine success")
@@ -111,12 +122,14 @@ def main() -> None:
         evaluation_episodes=args.evaluation_episodes,
         seed=args.seed,
     )
-    env = SO101GoalEnv(
+    make_env = partial(
+        SO101GoalEnv,
         observation_source=args.source,
         task=task,
         control=control,
         command_change_weight=args.command_change_weight,
     )
+    env = training_env = make_env()
     evaluation_env = SO101GoalEnv(
         observation_source=args.eval_source,
         task=task,
@@ -162,8 +175,12 @@ def main() -> None:
         torch.set_num_threads(1)
         torch.manual_seed(args.seed)
         agent = RLPDAgent(goal_spec.state_dim, goal_spec.action_dim, agent_config, args.device)
+        if args.num_envs > 1:
+            training_env = gym.vector.AsyncVectorEnv(
+                [make_env] * args.num_envs, context="spawn", autoreset_mode="Disabled"
+            )
         checkpoint = train_goal_agent(
-            env,
+            training_env,
             evaluation_env,
             agent,
             goal_spec,
@@ -180,6 +197,8 @@ def main() -> None:
         )
         print(f"Saved {checkpoint}", flush=True)
     finally:
+        if training_env is not env:
+            training_env.close()
         env.close()
         evaluation_env.close()
 
