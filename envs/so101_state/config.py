@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+COMMAND_HISTORY_STEPS = 2
+
 
 @dataclass(frozen=True, slots=True)
 class TaskConfig:

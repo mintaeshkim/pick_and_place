@@ -44,6 +44,18 @@ python scripts/evaluate_goal_policy.py --policy checkpoints/so101_state_best.pt 
 
 To export a new actor, run `python scripts/export_goal_policy.py --checkpoint runs/state-200k/best_checkpoint.pt --output data/actor.pt`.
 
+## Train with RGB
+
+The actor takes wrist and external RGB with 18 joint and command values.
+The RLPD critics use simulator state and the frame goal.
+
+```bash
+python scripts/replay_so101_vision_demos.py --source data/so101_frame_demos_50.npz \
+  --output data/so101_vision_demos_50
+MUJOCO_GL=egl python scripts/train_so101_vision_rlpd.py --demos data/so101_vision_demos_50 \
+  --run-dir runs/vision-pilot --steps 50000 --utd-ratio 4
+```
+
 ## Preview RGB
 
 ```bash

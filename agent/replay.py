@@ -16,6 +16,7 @@ class GoalEpisode:
     actions: NDArray
     terminated: NDArray
     reward_offsets: NDArray | None = None
+    actor_observations: dict[str, NDArray] | None = None
 
 
 class FutureGoalReplayBuffer:
@@ -30,6 +31,8 @@ class FutureGoalReplayBuffer:
         success_radius: float = 0.05,
         seed: int = 0,
         terminal_success: bool = False,
+        *,
+        actor_shapes: dict[str, tuple[tuple[int, ...], np.dtype]] | None = None,
     ):
         if min(observation_dim, goal_dim, action_dim, horizon) < 1 or capacity < horizon:
             raise ValueError("replay dimensions and capacity must be positive")
@@ -51,6 +54,8 @@ class FutureGoalReplayBuffer:
         self.actions = np.zeros((self.max_episodes, horizon, action_dim), dtype=np.float32)
         self.terminated = np.zeros((self.max_episodes, horizon, 1), dtype=np.float32)
         self.reward_offsets = np.zeros((self.max_episodes, horizon, 1), dtype=np.float32)
+        self.actor_shapes = actor_shapes or {}
+        self.actor_observations: list[dict[str, NDArray]] = []
         self.lengths = np.zeros(self.max_episodes, dtype=np.int32)
         self.episode_ends = np.empty(0, dtype=np.int64)
         self.position = self.episodes = 0
@@ -59,6 +64,14 @@ class FutureGoalReplayBuffer:
     @property
     def size(self) -> int:
         return int(self.episode_ends[-1]) if self.episodes else 0
+
+    def _check_actor_observations(self, observations: dict[str, NDArray], steps: int) -> None:
+        if observations.keys() != self.actor_shapes.keys():
+            raise ValueError("episode actor observation keys do not match the replay")
+        for name, (shape, dtype) in self.actor_shapes.items():
+            values = observations[name]
+            if values.shape != (steps + 1, *shape) or values.dtype != dtype:
+                raise ValueError(f"invalid actor observation array for {name}")
 
     def add_episode(self, episode: GoalEpisode) -> None:
         steps = len(episode.actions)
@@ -83,6 +96,8 @@ class FutureGoalReplayBuffer:
             np.asarray(offsets).shape != (steps,) or not np.isfinite(offsets).all()
         ):
             raise ValueError("reward offsets must contain one finite value per transition")
+        actor_observations = episode.actor_observations or {}
+        self._check_actor_observations(actor_observations, steps)
 
         index = self.position
         previous_steps = self.lengths[index]
@@ -97,6 +112,12 @@ class FutureGoalReplayBuffer:
         self.actions[index, steps:previous_steps] = 0
         self.terminated[index, steps:previous_steps] = 0
         self.reward_offsets[index, steps:previous_steps] = 0
+        if self.actor_shapes:
+            # Keep one array per episode, with one frame per observation and no padding.
+            if index == len(self.actor_observations):
+                self.actor_observations.append(actor_observations)
+            else:
+                self.actor_observations[index] = actor_observations
         self.lengths[index] = steps
         self.position = (index + 1) % self.max_episodes
         self.episodes = min(self.episodes + 1, self.max_episodes)
@@ -142,11 +163,17 @@ class FutureGoalReplayBuffer:
             "next_state": np.concatenate((self.observations[episode, timestep + 1], goal), axis=1),
             "terminated": terminated,
         }
+        for name in self.actor_shapes:
+            column = [observations[name] for observations in self.actor_observations]
+            arrays[name] = np.stack([column[i][t] for i, t in zip(episode, timestep, strict=True)])
+            arrays["next_" + name] = np.stack(
+                [column[i][t + 1] for i, t in zip(episode, timestep, strict=True)]
+            )
         return {name: torch.as_tensor(value, device=device) for name, value in arrays.items()}
 
     def state_dict(self) -> dict[str, Any]:
         count = self.episodes
-        return {
+        payload = {
             "horizon": self.horizon,
             "max_episodes": self.max_episodes,
             "future_probability": self.future_probability,
@@ -163,6 +190,13 @@ class FutureGoalReplayBuffer:
             "episodes": count,
             "rng": self.rng.bit_generator.state,
         }
+        if self.actor_shapes:
+            # Tensor storage keeps large uint8 arrays out of the pickle metadata.
+            payload["actor_observations"] = [
+                {name: torch.from_numpy(values) for name, values in observations.items()}
+                for observations in self.actor_observations
+            ]
+        return payload
 
     def load_state_dict(self, payload: dict[str, Any]) -> None:
         if int(payload["horizon"]) != self.horizon:
@@ -195,6 +229,18 @@ class FutureGoalReplayBuffer:
         lengths = np.asarray(payload.get("lengths", np.full(count, self.horizon)))
         if lengths.shape != (count,) or np.any((lengths < 1) | (lengths > self.horizon)):
             raise ValueError("invalid replay episode lengths")
+        saved_actor = payload.get("actor_observations")
+        if (saved_actor is not None) != bool(self.actor_shapes):
+            raise ValueError("checkpoint actor observations do not match the replay")
+        if saved_actor is not None:
+            if len(saved_actor) != count:
+                raise ValueError("invalid replay actor episode count")
+            actor_observations = []
+            for values, steps in zip(saved_actor, lengths, strict=True):
+                arrays = {name: value.cpu().numpy() for name, value in values.items()}
+                self._check_actor_observations(arrays, int(steps))
+                actor_observations.append(arrays)
+            self.actor_observations = actor_observations
         self.lengths[:count] = lengths
         self.episode_ends = np.cumsum(self.lengths[:count])
         self.position = int(payload["position"]) % self.max_episodes

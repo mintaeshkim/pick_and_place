@@ -10,7 +10,7 @@ from gymnasium import spaces
 from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
-from envs.so101_state.config import ControlConfig, TaskConfig
+from envs.so101_state.config import COMMAND_HISTORY_STEPS, ControlConfig, TaskConfig
 from envs.so101_state.control import JointTargetController
 from envs.so101_state.normalization import JointPolicyCodec
 from envs.so101_state.simulation import (
@@ -21,7 +21,6 @@ from envs.so101_state.simulation import (
     World,
 )
 
-COMMAND_HISTORY_STEPS = 2
 SO101_TASK = TaskConfig(
     goal_type="frame",
     goal_xyz_low_m=(0.22, -0.04, 0.015),

@@ -7,9 +7,10 @@ from numpy.typing import NDArray
 from envs.so101_state.env import SO101GoalEnv
 
 ASSETS = Path(__file__).parent / "assets"
+RENDER_SIZE = (240, 424)
 
 
-def make_scene(image_size: tuple[int, int] = (240, 424)) -> SO101GoalEnv:
+def make_scene(image_size: tuple[int, int] = RENDER_SIZE) -> SO101GoalEnv:
     return SO101GoalEnv(render_mode="rgb_array", image_size=image_size, assets_dir=ASSETS)
 
 
