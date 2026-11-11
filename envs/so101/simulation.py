@@ -14,10 +14,32 @@ from envs.so101.vision import CameraCalibration
 
 ASSETS = Path(__file__).parent / "assets"
 HOME = np.array([0.0, -43.0, 38.0, 55.0, 0.0, 30.0], dtype=np.float64)
+FRAME_OUTER_HALF_M = 0.111 / 2
+FRAME_WALL_M = 0.016
+FRAME_INNER_HALF_M = FRAME_OUTER_HALF_M - FRAME_WALL_M
+FRAME_HEIGHT_M = 0.019
 
 
-def build_model() -> mujoco.MjModel:
+def build_model(with_frame: bool = False) -> mujoco.MjModel:
     scene = mujoco.MjSpec.from_file(str(ASSETS / "scene.xml"))
+    if with_frame:
+        scene.site("goal").rgba[3] = 0
+        frame = scene.worldbody.add_body(name="goal_frame")
+        offset = FRAME_OUTER_HALF_M - FRAME_WALL_M / 2
+        z = FRAME_HEIGHT_M / 2
+        for side in (-1, 1):
+            for axis in (0, 1):
+                pos = [0.0, 0.0, z]
+                pos[axis] = side * offset
+                size = [FRAME_INNER_HALF_M if axis else FRAME_OUTER_HALF_M] * 2 + [z]
+                size[axis] = FRAME_WALL_M / 2
+                frame.add_geom(
+                    name=f"frame_wall_{axis}_{side}",
+                    type=mujoco.mjtGeom.mjGEOM_BOX,
+                    pos=pos,
+                    size=size,
+                    rgba=[0.08, 0.75, 0.18, 1.0],
+                )
     arm = mujoco.MjSpec.from_file(str(ASSETS / "robotstudio_so101" / "so101.xml"))
     scene.attach(arm, site="so101_mount", prefix="")
     return scene.compile()
@@ -30,8 +52,9 @@ class World:
         height: int,
         width: int,
         render_enabled: bool = True,
+        with_frame: bool = False,
     ):
-        self.model = build_model()
+        self.model = build_model(with_frame)
         self.substeps = max(1, round(1 / (control.fps * self.model.opt.timestep)))
         self.model.opt.timestep = 1 / (control.fps * self.substeps)
         self.data = mujoco.MjData(self.model)
@@ -49,14 +72,17 @@ class World:
         ].T.copy()
         self.cube_body = self.model.body("cube").id
         self.cube_geom = self.model.geom("cube_geom").id
+        self.table_geom = self.model.geom("table").id
+        self.frame_body = self.model.body("goal_frame").id if with_frame else None
         self.cube_qadr = self.model.joint("cube_free").qposadr[0]
         self.cube_dadr = self.model.joint("cube_free").dofadr[0]
         self.goal_site = self.model.site("goal").id
         self.gripper_site = self.model.site("gripperframe").id
         self.camera = self.model.camera("scene_camera").id
-        self.fixed_jaw = self.model.geom("fixed_jaw_box4").id
-        self.moving_jaw = self.model.geom("moving_jaw_box2").id
         gripper_body = self.model.body("gripper").id
+        moving_jaw_body = self.model.body("moving_jaw_so101_v1").id
+        self.fixed_jaw_geoms = set(np.flatnonzero(self.model.geom_bodyid == gripper_body))
+        self.moving_jaw_geoms = set(np.flatnonzero(self.model.geom_bodyid == moving_jaw_body))
 
         def belongs_to_gripper(body: int) -> bool:
             while body:
@@ -85,6 +111,8 @@ class World:
         self.data.ctrl[self.actuators] = self.data.qpos[self.qadr]
         self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [*cube_position, 1, 0, 0, 0]
         self.model.site_pos[self.goal_site] = goal_xyz
+        if self.frame_body is not None:
+            self.model.body_pos[self.frame_body, :2] = goal_xyz[:2]
         mujoco.mj_forward(self.model, self.data)
         initial_goal = self.data.qpos[self.qadr].copy()
         self.data.ctrl[self.actuators] = initial_goal
@@ -156,13 +184,19 @@ class World:
         return float(np.linalg.norm(self.data.qvel[self.cube_dadr : self.cube_dadr + 3]))
 
     @property
-    def cube_gripper_contact(self) -> bool:
+    def cube_half_extents(self) -> NDArray:
+        rotation = self.data.geom_xmat[self.cube_geom].reshape(3, 3)
+        return np.abs(rotation) @ self.model.geom_size[self.cube_geom]
+
+    @property
+    def cube_contacts(self) -> set[int]:
+        geoms = set()
         for contact in self.data.contact[: self.data.ncon]:
-            if contact.geom1 == self.cube_geom and contact.geom2 in self.gripper_geoms:
-                return True
-            if contact.geom2 == self.cube_geom and contact.geom1 in self.gripper_geoms:
-                return True
-        return False
+            if contact.geom1 == self.cube_geom:
+                geoms.add(contact.geom2)
+            elif contact.geom2 == self.cube_geom:
+                geoms.add(contact.geom1)
+        return geoms
 
     def close(self) -> None:
         if self.renderer is not None:

@@ -16,6 +16,7 @@ class TaskConfig:
     table_goal_height_m: float = 0.015
     min_start_goal_distance_m: float = 0.05
     success_radius_m: float = 0.025
+    goal_type: str = "point"  # Checkpoints predating frame placement omit this field.
 
 
 @dataclass(frozen=True, slots=True)

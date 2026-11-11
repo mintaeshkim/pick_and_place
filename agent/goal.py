@@ -15,6 +15,7 @@ class GoalSpec:
     action_dim: int = 4
     horizon: int = 50
     success_radius: float = 0.05
+    terminal_success: bool = False
 
     @property
     def state_dim(self) -> int:

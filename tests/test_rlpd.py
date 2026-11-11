@@ -118,6 +118,31 @@ def test_demo_and_online_costs_survive_her_in_each_utd_minibatch():
     torch.testing.assert_close(batch["reward"].reshape(20, 8), expected)
 
 
+def test_placement_replay_samples_only_recorded_steps_and_terminal_rewards():
+    options = {"future_k": 0, "terminal_success": True}
+    replay = FutureGoalReplayBuffer(2, 1, 1, 4, 8, **options)
+    short = replace(
+        episode(2, 99, horizon=2),
+        terminated=np.array([0, 1]),
+        reward_offsets=np.full(2, -0.125),
+    )
+    replay.add_episode(short)
+    replay.add_episode(episode(-2, 99))
+    assert replay.size == 6
+    restored = FutureGoalReplayBuffer(2, 1, 1, 4, 8, **options)
+    restored.load_state_dict(replay.state_dict())
+    batch = replay.sample(256, torch.device("cpu"))
+    for key, value in restored.sample(256, torch.device("cpu")).items():
+        torch.testing.assert_close(value, batch[key])
+    assert (batch["state"][:, 0].abs() == 2).all()
+    assert (batch["state"][:, -1] == 99).all()
+    assert batch["terminated"].any()
+    offset = -0.125 * (batch["state"][:, :1] > 0)
+    torch.testing.assert_close(batch["reward"], batch["terminated"] - 1.0 + offset)
+    restored.add_episode(episode(3, 99, horizon=1))
+    assert restored.size == 5
+
+
 class TinyGoalEnv(gym.Env):
     def __init__(self):
         self.update_trace = []

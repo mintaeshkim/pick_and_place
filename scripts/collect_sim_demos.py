@@ -4,23 +4,25 @@ import argparse
 import json
 from pathlib import Path
 
+from envs.so101.config import TaskConfig
 from envs.so101.demos import DemoDataset, ScriptedDemonstrator
-from envs.so101.env import SO101GoalEnv
+from envs.so101.env import SO101_TASK, SO101GoalEnv
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--task", choices=("frame", "point"), default="frame")
     parser.add_argument("--episodes", type=int, default=50)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-attempts", type=int, default=1000)
     args = parser.parse_args()
 
-    env = SO101GoalEnv()
+    env = SO101GoalEnv(task=TaskConfig() if args.task == "point" else SO101_TASK)
     demonstrator = ScriptedDemonstrator(env)
     episodes = []
-    table_target = args.episodes // 2
-    air_target = args.episodes - table_target
+    point_targets = {True: args.episodes // 2, False: args.episodes - args.episodes // 2}
+    goal_counts = {True: 0, False: 0}
     failures: dict[str, int] = {}
     try:
         for attempt in range(args.max_attempts):
@@ -29,17 +31,16 @@ def main() -> None:
                 reason = demonstrator.failure_reason
                 failures[reason] = failures.get(reason, 0) + 1
                 continue
-            table_count = sum(item.metadata["table_goal"] for item in episodes)
-            air_count = len(episodes) - table_count
-            if (episode.metadata["table_goal"] and table_count >= table_target) or (
-                not episode.metadata["table_goal"] and air_count >= air_target
-            ):
+            metadata = episode.metadata
+            table_goal = metadata["table_goal"]
+            if args.task == "point" and goal_counts[table_goal] >= point_targets[table_goal]:
                 continue
             episodes.append(episode)
-            metadata = episode.metadata
+            goal_counts[table_goal] += 1
             print(
                 f"collected {len(episodes)}/{args.episodes} "
-                f"seed={metadata['seed']} error={metadata['final_error_m']:.4f}"
+                f"seed={metadata['seed']} steps={len(episode.actions)} "
+                f"error={metadata['final_error_m']:.4f}"
             )
             if len(episodes) == args.episodes:
                 break
@@ -52,8 +53,9 @@ def main() -> None:
     dataset.save(args.output)
     summary = {
         "episodes": len(episodes),
-        "table_goals": sum(episode.metadata["table_goal"] for episode in episodes),
-        "air_goals": sum(not episode.metadata["table_goal"] for episode in episodes),
+        "table_goals": goal_counts[True],
+        "air_goals": goal_counts[False],
+        "mean_episode_steps": sum(len(episode.actions) for episode in episodes) / len(episodes),
         "mean_final_error_m": sum(episode.metadata["final_error_m"] for episode in episodes)
         / len(episodes),
         "failed_attempts": failures,

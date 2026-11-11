@@ -13,17 +13,23 @@ from envs.so101.config import ControlConfig, TaskConfig, VisionConfig
 from envs.so101.contracts import CubeEstimate, Observation
 from envs.so101.control import JointTargetController
 from envs.so101.normalization import JointPolicyCodec
-from envs.so101.simulation import World
+from envs.so101.simulation import FRAME_HEIGHT_M, FRAME_INNER_HALF_M, FRAME_OUTER_HALF_M, World
 from envs.so101.vision import ColorCubeEstimator
 
 COMMAND_HISTORY_STEPS = 2
-SO101_TASK = TaskConfig()
+SO101_TASK = TaskConfig(
+    goal_type="frame",
+    goal_xyz_low_m=(0.22, -0.04, 0.015),
+    goal_xyz_high_m=(0.26, 0.04, 0.015),
+    air_goal_probability=0.0,
+)
 SO101_GOAL_SPEC = GoalSpec(
     observation_dim=37,
     goal_dim=3,
     action_dim=6,
     horizon=round(SO101_TASK.episode_seconds * SO101_TASK.fps),
     success_radius=SO101_TASK.success_radius_m,
+    terminal_success=True,
 )
 SO101_CONTROL = ControlConfig(
     fps=SO101_TASK.fps,
@@ -107,10 +113,21 @@ class SO101GoalEnv(gym.Env):
         if not np.isfinite(command_change_weight) or command_change_weight < 0:
             raise ValueError("command-change weight must be finite and nonnegative")
 
-        self.goal_spec = replace(SO101_GOAL_SPEC, success_radius=task.success_radius_m)
+        if task.goal_type not in ("point", "frame"):
+            raise ValueError(f"unknown goal type: {task.goal_type}")
+        self.goal_spec = replace(
+            SO101_GOAL_SPEC,
+            success_radius=task.success_radius_m,
+            terminal_success=task.goal_type == "frame",
+        )
         self.task, self.control_config = task, control
         self.observation_source = observation_source
-        self.world = World(control, *image_size, render_enabled=observation_source == "vision")
+        self.world = World(
+            control,
+            *image_size,
+            render_enabled=observation_source == "vision",
+            with_frame=self.goal_spec.terminal_success,
+        )
         self.estimator = ColorCubeEstimator(VisionConfig())
         self.joint_controller = JointTargetController(control)
         self.codec = JointPolicyCodec(control)
@@ -132,7 +149,22 @@ class SO101GoalEnv(gym.Env):
             }
         )
 
+    def _separated(self, cube: NDArray, goal: NDArray) -> bool:
+        if self.goal_spec.terminal_success:
+            half_size = self.world.model.geom_size[self.world.cube_geom, :2]
+            return bool(np.any(np.abs(cube[:2] - goal[:2]) > FRAME_OUTER_HALF_M + half_size))
+        return bool(np.linalg.norm(goal - cube) >= self.task.min_start_goal_distance_m)
+
     def _sample_task(self) -> tuple[NDArray, NDArray]:
+        if self.goal_spec.terminal_success:
+            goal = self.np_random.uniform(self.task.goal_xyz_low_m, self.task.goal_xyz_high_m)
+            goal[2] = self.task.table_goal_height_m
+            for _ in range(100):
+                xy = self.np_random.uniform(self.task.cube_xy_low_m, self.task.cube_xy_high_m)
+                cube = np.append(xy, self.task.table_goal_height_m)
+                if self._separated(cube, goal):
+                    return cube, goal
+            raise RuntimeError("could not sample a cube outside the goal frame")
         # Keep the RNG draw that preceded sampling in existing seeded rollouts.
         self.np_random.random()
         cube = np.append(
@@ -157,6 +189,10 @@ class SO101GoalEnv(gym.Env):
         goal = np.asarray(options["goal_xyz_m"], dtype=np.float64)
         if cube_xy.shape != (2,) or goal.shape != (3,):
             raise ValueError("cube_xy_m and goal_xyz_m must have shapes (2,) and (3,)")
+        if self.goal_spec.terminal_success:
+            if not np.isclose(goal[2], self.task.table_goal_height_m):
+                raise ValueError("frame goals must be on the table")
+            goal = np.r_[goal[:2], self.task.table_goal_height_m]
         if not (
             np.all(cube_xy >= self.task.cube_xy_low_m)
             and np.all(cube_xy <= self.task.cube_xy_high_m)
@@ -165,8 +201,8 @@ class SO101GoalEnv(gym.Env):
         ):
             raise ValueError("fixed cube or goal is outside the task workspace")
         cube = np.append(cube_xy, self.task.table_goal_height_m)
-        if np.linalg.norm(goal - cube) < self.task.min_start_goal_distance_m:
-            raise ValueError("fixed cube and goal are too close")
+        if not self._separated(cube, goal):
+            raise ValueError("fixed cube must start clear of the goal")
         return cube, goal
 
     def _observation(self) -> tuple[dict[str, NDArray], dict[str, Any]]:
@@ -192,6 +228,8 @@ class SO101GoalEnv(gym.Env):
             "achieved_goal": sample.cube.position_m.copy(),
             "desired_goal": self.goal_xyz.astype(np.float32),
         }
+        contacts = self.world.cube_contacts
+        gripper_contact = bool(contacts & self.world.gripper_geoms)
         info = {
             "is_success": error <= self.task.success_radius_m,
             "goal_distance_m": error,
@@ -200,14 +238,51 @@ class SO101GoalEnv(gym.Env):
             "cube_detected": estimate.detected,
             "goal_xyz_m": self.goal_xyz.copy(),
             "max_cube_height_m": self.max_cube_height_m,
-            "cube_gripper_contact": self.world.cube_gripper_contact,
+            "cube_gripper_contact": gripper_contact,
             "elapsed_s": self.steps / self.task.fps,
         }
+        if self.goal_spec.terminal_success:
+            half_extents = self.world.cube_half_extents
+            inside = bool(
+                np.all(
+                    np.abs(cube[:2] - self.goal_xyz[:2]) + half_extents[:2] <= FRAME_INNER_HALF_M
+                )
+            )
+            if (
+                cube[2] - half_extents[2] > FRAME_HEIGHT_M
+                and contacts & self.world.fixed_jaw_geoms
+                and contacts & self.world.moving_jaw_geoms
+            ):
+                self.picked = self.carrying = True
+            elif self.carrying and not gripper_contact:
+                self.released_inside = inside
+                self.carrying = False
+            self.released_inside &= inside
+            on_table = self.world.table_geom in contacts
+            info.update(
+                picked=self.picked,
+                cube_inside_frame=inside,
+                cube_on_table=on_table,
+                is_success=(
+                    self.released_inside
+                    and on_table
+                    and not gripper_contact
+                    and self.world.cube_speed <= 0.01
+                ),
+            )
         return observation, info
 
-    def compute_reward(self, achieved_goal: NDArray, desired_goal: NDArray) -> float | NDArray:
-        distance = np.linalg.norm(np.asarray(achieved_goal) - np.asarray(desired_goal), axis=-1)
-        reward = np.where(distance <= self.goal_spec.success_radius, 0.0, -1.0)
+    def compute_reward(
+        self, achieved_goal: NDArray, desired_goal: NDArray, info: dict[str, Any] | None = None
+    ) -> float | NDArray:
+        if self.goal_spec.terminal_success:
+            if info is None:
+                raise ValueError("frame reward requires placement info")
+            success = info["is_success"]
+        else:
+            distance = np.linalg.norm(np.asarray(achieved_goal) - np.asarray(desired_goal), axis=-1)
+            success = distance <= self.goal_spec.success_radius
+        reward = np.where(success, 0.0, -1.0)
         return float(reward) if reward.ndim == 0 else reward.astype(np.float32)
 
     def command_change_cost(self, observations: NDArray) -> float | NDArray:
@@ -228,6 +303,9 @@ class SO101GoalEnv(gym.Env):
         self.joint_controller.reset(joints[:5])
         self.encoder.reset(joints)
         self.steps = 0
+        self.picked = False
+        self.carrying = False
+        self.released_inside = False
         self.max_cube_height_m = float(self.world.cube_position[2])
         return self._observation()
 
@@ -242,7 +320,9 @@ class SO101GoalEnv(gym.Env):
         self.steps += 1
         self.max_cube_height_m = max(self.max_cube_height_m, float(self.world.cube_position[2]))
         observation, info = self._observation()
-        goal_reward = self.compute_reward(observation["achieved_goal"], observation["desired_goal"])
+        goal_reward = self.compute_reward(
+            observation["achieved_goal"], observation["desired_goal"], info
+        )
         cost = self.command_change_cost(observation["observation"])
         info.update(
             measured_joint_deg=measured,
@@ -256,7 +336,9 @@ class SO101GoalEnv(gym.Env):
             normalized_action=action,
             raw_action=request.as_vector(),
         )
-        return observation, goal_reward - cost, False, self.steps >= self.goal_spec.horizon, info
+        terminated = self.goal_spec.terminal_success and info["is_success"]
+        truncated = not terminated and self.steps >= self.goal_spec.horizon
+        return observation, goal_reward - cost, terminated, truncated, info
 
     def render(self) -> NDArray:
         return self.world.render()

@@ -31,7 +31,7 @@ def record_episode(policy, env, seed, scale, output):
                 before = world.joint_state()
                 action = policy.action(observation)
                 action[:5] *= scale
-                observation, _, _, _, info = env.step(action)
+                observation, _, terminated, truncated, info = env.step(action)
                 check = checker.check_path(
                     before[:5], info["joint_target_deg"], float(before[5]), info["gripper_target"]
                 )
@@ -47,10 +47,13 @@ def record_episode(policy, env, seed, scale, output):
                         "gripper_target": info["gripper_target"],
                         "cube_xyz_m": observation["achieved_goal"].tolist(),
                         "goal_xyz_m": observation["desired_goal"].tolist(),
+                        "is_success": bool(info["is_success"]),
                         "shadow_fk_safe": check.safe,
                         "shadow_fk_reason": check.reason,
                     }
                 )
+                if terminated or truncated:
+                    break
     finally:
         writer.release()
     (output / "episode.json").write_text(

@@ -1,4 +1,4 @@
-"""Train GC-RLPD+HER from scratch using the existing SO-101 demonstrations."""
+"""Train GC-RLPD on the SO-101 placement task with demonstrations."""
 
 import argparse
 import hashlib
@@ -10,6 +10,7 @@ import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
+from envs.so101.config import TaskConfig
 from envs.so101.demos import DemoDataset
 from envs.so101.env import (
     SO101_CONTROL,
@@ -24,6 +25,9 @@ def main() -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument(
+        "--task", choices=("frame", "point"), help="Defaults to frame or the saved task on resume"
+    )
     parser.add_argument("--steps", type=int, default=50_000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -38,7 +42,9 @@ def main() -> None:
     parser.add_argument("--checkpoint-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-episodes", type=int, default=100)
-    parser.add_argument("--success-radius", type=float, default=0.025)
+    parser.add_argument(
+        "--success-radius", type=float, default=0.025, help="Tolerance for legacy point goals"
+    )
     parser.add_argument("--command-change-weight", type=float, default=0.05)
     # Accept launch commands recorded before bounded joint actions became the default.
     parser.add_argument(
@@ -46,12 +52,18 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    goal_spec = replace(SO101_GOAL_SPEC, success_radius=args.success_radius)
-    task = replace(SO101_TASK, success_radius_m=args.success_radius)
+    task = (
+        replace(TaskConfig(), success_radius_m=args.success_radius)
+        if args.task == "point"
+        else SO101_TASK
+    )
     control = SO101_CONTROL
     control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
+        task = TaskConfig(**previous["task_config"])
+        if args.task is not None and args.task != task.goal_type:
+            parser.error("--task must match the checkpoint's task when resuming")
         if (
             previous.get("action_mode") != control.joint_action_mode
             or previous.get("control_config") != control_metadata
@@ -63,9 +75,19 @@ def main() -> None:
             != args.command_change_weight
         ):
             parser.error("changed reward or success radius requires a fresh run, without --resume")
+    frame_task = task.goal_type == "frame"
+    if frame_task and args.success_radius != task.success_radius_m:
+        parser.error("frame placement uses the physical opening to determine success")
+    goal_spec = replace(
+        SO101_GOAL_SPEC, success_radius=task.success_radius_m, terminal_success=frame_task
+    )
     dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
         episode.validate(goal_spec)
+        if episode.metadata.get("goal_type", "point") != task.goal_type:
+            parser.error("demonstrations must match the training task")
+        if frame_task and not episode.terminated[-1]:
+            parser.error("frame demonstrations must end with a successful release")
         if (
             episode.metadata.get("action_mode") != control.joint_action_mode
             or episode.metadata.get("control_config") != control_metadata
@@ -80,6 +102,7 @@ def main() -> None:
     training_config = GoalTrainingConfig(
         total_steps=args.steps,
         replay_capacity=args.replay_capacity,
+        future_k=0 if frame_task else 4,
         batch_size=args.batch_size,
         random_steps=args.random_steps,
         update_after=args.random_steps,
@@ -105,7 +128,7 @@ def main() -> None:
         (args.run_dir / "run_config.json").write_text(
             json.dumps(
                 {
-                    "algorithm": "GC-RLPD+HER",
+                    "algorithm": "GC-RLPD" if frame_task else "GC-RLPD+HER",
                     "environment": "SO101GoalEnv",
                     "action_mode": control.joint_action_mode,
                     "command_history_steps": len(env.encoder.command_history),

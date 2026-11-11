@@ -2,8 +2,73 @@ from dataclasses import replace
 
 import mujoco
 import numpy as np
+import pytest
 
 from envs.so101.env import SO101_CONTROL, SO101GoalEnv
+
+
+def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
+    env = SO101GoalEnv()
+    world = env.world
+    walls = np.flatnonzero(world.model.geom_bodyid == world.frame_body)
+    assert len(walls) == 4
+    sizes = world.model.geom_size[walls]
+    np.testing.assert_allclose(2 * np.min(sizes[:, :2], axis=1), 0.016)
+    np.testing.assert_allclose(2 * sizes[:, 2], 0.019)
+    try:
+        for seed in range(50):
+            _, info = env.reset(seed=seed)
+            cube, goal = info["cube_position_true_m"], info["goal_xyz_m"]
+            assert cube[2] == goal[2] == 0.015
+            assert np.any(np.abs(cube[:2] - goal[:2]) > 0.0555 + 0.015)
+            positions = world.data.geom_xpos[walls]
+            np.testing.assert_allclose(
+                np.min(positions - sizes, axis=0), goal - [0.0555, 0.0555, 0.015]
+            )
+            np.testing.assert_allclose(
+                np.max(positions + sizes, axis=0), goal + [0.0555, 0.0555, 0.004]
+            )
+            np.testing.assert_allclose(
+                np.abs(positions[:, :2] - goal[:2]).max(axis=1)
+                - sizes[np.arange(4), np.argmax(np.abs(positions[:, :2] - goal[:2]), axis=1)],
+                0.0395,
+            )
+        with pytest.raises(ValueError, match="outside|clear"):
+            env.reset(options={"cube_xy_m": [0.30, 0], "goal_xyz_m": [0.24, 0, 0.015]})
+        with pytest.raises(ValueError, match="on the table"):
+            env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.08]})
+    finally:
+        env.close()
+
+
+def test_frame_goal_rejects_a_cube_that_was_not_released_inside() -> None:
+    env = SO101GoalEnv()
+    try:
+        env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.015]})
+        world = env.world
+        cube_position = world.data.qpos[world.cube_qadr : world.cube_qadr + 3]
+        cube_position[:] = env.goal_xyz + [0, 0.045, 0]
+        mujoco.mj_forward(world.model, world.data)
+        assert any(
+            world.model.geom_bodyid[geom] == world.frame_body for geom in world.cube_contacts
+        )
+
+        # A previous pickup followed by release outside the frame cannot make a push count.
+        env.picked = env.carrying = True
+        cube_position[:] = [0.24, 0.10, 0.015]
+        mujoco.mj_forward(world.model, world.data)
+        env.step(np.array([0, 0, 0, 0, 0, -0.4]))
+        assert not env.carrying
+
+        cube_position[:] = env.goal_xyz
+        world.data.qvel[world.cube_dadr : world.cube_dadr + 6] = 0
+        mujoco.mj_forward(world.model, world.data)
+        _, reward, terminated, truncated, info = env.step(np.array([0, 0, 0, 0, 0, -0.4]))
+        assert info["cube_inside_frame"] and info["cube_on_table"]
+        assert not (info["is_success"] or terminated or truncated)
+        assert reward == -1
+    finally:
+        env.close()
 
 
 def test_environment_reset_and_step_are_vision_based() -> None:

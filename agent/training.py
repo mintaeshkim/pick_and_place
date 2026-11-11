@@ -1,4 +1,4 @@
-"""Shared online SAC training for fixed-horizon goal environments."""
+"""Shared online SAC and RLPD training for goal environments."""
 
 import csv
 import json
@@ -105,7 +105,7 @@ def evaluate_goal_env(
         returns.append(episode_return)
         reward_offsets.append(offset_sum)
         if "cube_gripper_contact" in info:
-            lifts.append(float(longest >= 5))
+            lifts.append(float(info.get("picked", longest >= 5)))
     result = {
         "episodes": float(episodes),
         "success_rate": float(np.mean(successes)),
@@ -208,7 +208,7 @@ def train_goal_agent(
     if demonstrations and not is_rlpd:
         raise ValueError("demonstrations require RLPD")
     demo_fraction = 0.5 if is_rlpd else 0.0
-    if config.total_steps % spec.horizon:
+    if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
     if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
         raise ValueError("agent dimensions do not match the goal environment")
@@ -224,6 +224,7 @@ def train_goal_agent(
         config.future_k,
         spec.success_radius,
         config.seed,
+        terminal_success=spec.terminal_success,
     )
     demo_replay = None
     if demonstrations:
@@ -236,6 +237,7 @@ def train_goal_agent(
             config.future_k,
             spec.success_radius,
             config.seed + 1,
+            terminal_success=spec.terminal_success,
         )
         for demonstration in demonstrations:
             demo_replay.add_episode(demonstration)
@@ -337,7 +339,7 @@ def train_goal_agent(
         metrics = []
         streak = longest_lift = 0
 
-        for _ in range(spec.horizon):
+        for _ in range(min(spec.horizon, config.total_steps - step)):
             state = normalizer.state(observation)
             action = (
                 rng.uniform(-1.0, 1.0, spec.action_dim).astype(np.float32)
@@ -359,8 +361,6 @@ def train_goal_agent(
             if terminated or truncated:
                 break
 
-        if len(actions) != spec.horizon:
-            raise RuntimeError(f"episode ended before its {spec.horizon}-step time limit")
         replay.add_episode(
             GoalEpisode(
                 np.asarray(observations, dtype=np.float32),
@@ -374,7 +374,7 @@ def train_goal_agent(
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
 
         if not is_rlpd and replay.size >= max(config.update_after, config.batch_size):
-            for _ in range(spec.horizon * config.updates_per_step):
+            for _ in range(len(actions) * config.updates_per_step):
                 metrics.append(update_agent())
         averaged = (
             {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
@@ -393,12 +393,14 @@ def train_goal_agent(
                 "final_distance_m": float(
                     np.linalg.norm(observation["achieved_goal"] - desired_goal)
                 ),
-                "steps_per_second": spec.horizon / elapsed,
+                "steps_per_second": len(actions) / elapsed,
                 "demo_fraction": demo_fraction,
                 "critic_updates": agent.critic_updates if is_rlpd else "",
                 "actor_updates": agent.actor_updates if is_rlpd else "",
                 "lifted_with_contact": (
-                    int(longest_lift >= 5) if "cube_gripper_contact" in info else ""
+                    int(info.get("picked", longest_lift >= 5))
+                    if "cube_gripper_contact" in info
+                    else ""
                 ),
                 "max_cube_height_m": info.get("max_cube_height_m", ""),
                 **averaged,

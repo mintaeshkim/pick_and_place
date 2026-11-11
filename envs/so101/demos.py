@@ -16,7 +16,7 @@ from envs.so101.env import SO101_GOAL_SPEC, SO101GoalEnv
 from envs.so101.kinematics import MujocoIK
 from envs.so101.normalization import ActionBoundsError
 
-DEMO_SCHEMA_VERSION = 1
+DEMO_SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,13 +39,16 @@ class DemoEpisode:
             )
         if spec.action_dim not in (4, 6):
             raise ValueError("demo action must be Cartesian (4D) or joint (6D)")
+        steps = len(self.actions)
+        if not 1 <= steps <= spec.horizon:
+            raise ValueError("demo length must be between one step and the episode horizon")
         expected = {
-            "observations": (spec.horizon + 1, spec.observation_dim),
-            "achieved_goals": (spec.horizon + 1, spec.goal_dim),
+            "observations": (steps + 1, spec.observation_dim),
+            "achieved_goals": (steps + 1, spec.goal_dim),
             "desired_goal": (spec.goal_dim,),
-            "actions": (spec.horizon, spec.action_dim),
-            "rewards": (spec.horizon,),
-            "terminated": (spec.horizon,),
+            "actions": (steps, spec.action_dim),
+            "rewards": (steps,),
+            "terminated": (steps,),
         }
         for name, shape in expected.items():
             value = np.asarray(getattr(self, name))
@@ -55,6 +58,8 @@ class DemoEpisode:
                 raise ValueError(f"{name} must contain finite values")
         if np.max(np.abs(self.actions)) > 1.0 + 1e-5:
             raise ValueError("demo actions must be normalized to [-1, 1]")
+        if np.any(self.terminated[:-1]) or self.terminated[-1] not in (0, 1):
+            raise ValueError("demo termination may only occur at the last step")
         if self.metadata.get("source") not in ("sim", "real"):
             raise ValueError("demo metadata source must be sim or real")
 
@@ -87,12 +92,13 @@ class DemoDataset:
         np.savez_compressed(
             path,
             schema_version=np.array(DEMO_SCHEMA_VERSION, dtype=np.int64),
-            observations=np.stack([episode.observations for episode in self.episodes]),
-            achieved_goals=np.stack([episode.achieved_goals for episode in self.episodes]),
+            lengths=np.array([len(episode.actions) for episode in self.episodes]),
+            observations=np.concatenate([episode.observations for episode in self.episodes]),
+            achieved_goals=np.concatenate([episode.achieved_goals for episode in self.episodes]),
             desired_goals=np.stack([episode.desired_goal for episode in self.episodes]),
-            actions=np.stack([episode.actions for episode in self.episodes]),
-            rewards=np.stack([episode.rewards for episode in self.episodes]),
-            terminated=np.stack([episode.terminated for episode in self.episodes]),
+            actions=np.concatenate([episode.actions for episode in self.episodes]),
+            rewards=np.concatenate([episode.rewards for episode in self.episodes]),
+            terminated=np.concatenate([episode.terminated for episode in self.episodes]),
             metadata_json=np.array(
                 json.dumps([episode.metadata for episode in self.episodes], sort_keys=True)
             ),
@@ -100,25 +106,39 @@ class DemoDataset:
 
     @classmethod
     def load(cls, path: str | Path) -> "DemoDataset":
+        names = (
+            "observations",
+            "achieved_goals",
+            "desired_goals",
+            "actions",
+            "rewards",
+            "terminated",
+        )
         with np.load(path, allow_pickle=False) as payload:
-            if int(payload["schema_version"]) != DEMO_SCHEMA_VERSION:
+            version = int(payload["schema_version"])
+            if version not in (1, DEMO_SCHEMA_VERSION):
                 raise ValueError("unsupported demo dataset schema")
             metadata = json.loads(str(payload["metadata_json"]))
-            arrays = {name: payload[name] for name in payload.files if name != "metadata_json"}
-        count = len(arrays["observations"])
-        if len(metadata) != count:
-            raise ValueError("demo metadata count does not match episode arrays")
+            columns = [payload[name] for name in names]
+            if version == DEMO_SCHEMA_VERSION:
+                lengths = payload["lengths"]
+                if (
+                    lengths.shape != (len(metadata),)
+                    or not len(lengths)
+                    or not np.issubdtype(lengths.dtype, np.integer)
+                    or np.any(lengths < 1)
+                ):
+                    raise ValueError("invalid demo episode lengths")
+                for index, name in enumerate(names):
+                    if name == "desired_goals":
+                        continue
+                    ends = np.cumsum(lengths + (name in ("observations", "achieved_goals")))
+                    if ends[-1] != len(columns[index]):
+                        raise ValueError(f"demo episode lengths do not match {name}")
+                    columns[index] = np.split(columns[index], ends[:-1])
         episodes = tuple(
-            DemoEpisode(
-                arrays["observations"][index],
-                arrays["achieved_goals"][index],
-                arrays["desired_goals"][index],
-                arrays["actions"][index],
-                arrays["rewards"][index],
-                arrays["terminated"][index],
-                metadata[index],
-            )
-            for index in range(count)
+            DemoEpisode(*values, metadata=info)
+            for values, info in zip(zip(*columns, strict=True), metadata, strict=True)
         )
         return cls(episodes)
 
@@ -153,6 +173,7 @@ class ScriptedDemonstrator:
         self.actions, self.rewards, self.terminated = [], [], []
         self.phase_steps = {}
         self.failure_reason = ""
+        self.done = False
         self.last_observation = observation
         self.ik.reset()
 
@@ -176,7 +197,7 @@ class ScriptedDemonstrator:
         return self.env.codec.encode_action(request)
 
     def _step(self, action: NDArray, phase: str) -> None:
-        observation, reward, terminated, _, info = self.env.step(action)
+        observation, reward, terminated, truncated, info = self.env.step(action)
         self.ik.commit(info["joint_target_deg"])
         self.actions.append(action.copy())
         self.rewards.append(float(reward))
@@ -185,6 +206,7 @@ class ScriptedDemonstrator:
         self.achieved_goals.append(observation["achieved_goal"].copy())
         self.phase_steps[phase] = self.phase_steps.get(phase, 0) + 1
         self.last_observation, self.last_info = observation, info
+        self.done = terminated or truncated
 
     def _move(
         self,
@@ -198,6 +220,8 @@ class ScriptedDemonstrator:
     ) -> bool:
         stable = 0
         for _ in range(maximum_steps):
+            if self.done:
+                return bool(self.terminated[-1])
             waypoint = target() if callable(target) else target
             self._step(self._action(waypoint, gripper), phase)
             within_tolerance = (
@@ -209,14 +233,12 @@ class ScriptedDemonstrator:
             stable = stable + 1 if within_tolerance else 0
             if stable >= stable_steps:
                 return True
-            if len(self.actions) >= self.env.goal_spec.horizon:
-                return False
         return False
 
     def _dwell(self, phase: str, target: NDArray, gripper: float, steps: int) -> bool:
         for _ in range(steps):
-            if len(self.actions) >= self.env.goal_spec.horizon:
-                return False
+            if self.done:
+                return bool(self.terminated[-1])
             self._step(self._action(target, gripper), phase)
         return True
 
@@ -306,7 +328,7 @@ class ScriptedDemonstrator:
             retreat = release_position + [0.0, 0.0, 0.05]
             self._move("retreat", retreat, 1.0, 18, tolerance_m=0.007, stable_steps=1)
 
-        while len(self.actions) < self.env.goal_spec.horizon:
+        while not self.done:
             if table_goal:
                 target = self.last_observation["observation"][:3]
                 gripper = 1.0
@@ -320,11 +342,14 @@ class ScriptedDemonstrator:
             np.max(np.linalg.norm(np.asarray(self.achieved_goals[-10:]) - goal, axis=1))
         )
         released = float(self.last_observation["observation"][19]) > 80.0
-        success = (
-            final_error <= self.final_tolerance_m
-            and stable_error <= self.final_tolerance_m
-            and (released if table_goal else self.last_info["cube_gripper_contact"])
-        )
+        if self.env.goal_spec.terminal_success:
+            success = bool(self.terminated[-1])
+        else:
+            success = (
+                final_error <= self.final_tolerance_m
+                and stable_error <= self.final_tolerance_m
+                and (released if table_goal else self.last_info["cube_gripper_contact"])
+            )
         if not success:
             self._fail("final_validation")
             return None
@@ -338,6 +363,7 @@ class ScriptedDemonstrator:
             np.asarray(self.terminated, dtype=np.float32),
             {
                 "source": "sim",
+                "goal_type": self.env.task.goal_type,
                 "action_mode": self.env.control_config.joint_action_mode,
                 "control_config": asdict(self.env.control_config),
                 "actuator": "mujoco_position",

@@ -5,14 +5,13 @@ import pytest
 import torch
 
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
-from envs.so101.env import SO101_TASK, SO101GoalEnv
+from envs.so101.config import TaskConfig
+from envs.so101.env import SO101GoalEnv
 from envs.so101.evaluation import evaluate_goal_policy
 
 
 def make_env():
-    return SO101GoalEnv(
-        task=replace(SO101_TASK, success_radius_m=0.025), command_change_weight=0.05
-    )
+    return SO101GoalEnv(task=TaskConfig(), command_change_weight=0.05)
 
 
 def test_25mm_goal_and_issued_command_cost_include_the_initial_hold_and_gripper():
@@ -46,7 +45,7 @@ def test_25mm_goal_and_issued_command_cost_include_the_initial_hold_and_gripper(
 
 
 def test_command_cost_does_not_change_physics_or_goal_observations():
-    plain = SO101GoalEnv(command_change_weight=0.0)
+    plain = SO101GoalEnv(task=TaskConfig(), command_change_weight=0.0)
     smooth = make_env()
     try:
         plain.reset(seed=11)
@@ -106,7 +105,7 @@ def test_evaluation_distinguishes_configured_25mm_success_from_50mm_proximity():
         def action(self, obs):
             return np.array([0, 0, 0, 0, 0, -0.4], np.float32)
 
-    env = FixedDistanceEnv(task=replace(SO101_TASK, success_radius_m=0.025))
+    env = FixedDistanceEnv(task=TaskConfig())
     policy = HoldingPolicy()
     policy.spec = replace(env.goal_spec, horizon=1)
     try:

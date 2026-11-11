@@ -19,6 +19,8 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
     env.close()
 
     assert episode is not None
+    assert len(episode.actions) < SO101_GOAL_SPEC.horizon
+    assert not episode.terminated[:-1].any() and episode.terminated[-1]
     assert episode.metadata["final_error_m"] <= 0.01
     path = tmp_path / "demos.npz"
     real_episode = replace(episode, metadata={**episode.metadata, "source": "real"})
@@ -28,7 +30,7 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
     assert [item.metadata["source"] for item in restored.episodes] == ["sim", "real"]
     np.testing.assert_allclose(restored.episodes[0].actions, episode.actions)
     assert restored.goal_episodes[0].actions.shape == (
-        SO101_GOAL_SPEC.horizon,
+        len(episode.actions),
         SO101_GOAL_SPEC.action_dim,
     )
     assert episode.metadata["action_mode"] == "joint_delta_command+absolute_gripper"
@@ -44,6 +46,11 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
     replay_env = SO101GoalEnv()
     replay_env.reset(seed=episode.metadata["seed"])
     for step, action in enumerate(episode.actions):
-        observation, _, _, _, _ = replay_env.step(action)
+        observation, reward, terminated, truncated, info = replay_env.step(action)
         np.testing.assert_allclose(observation["observation"], episode.observations[step + 1])
+        assert reward == pytest.approx(episode.rewards[step])
+        assert terminated == (step == len(episode.actions) - 1)
+        assert not truncated
+    assert info["picked"] and info["cube_inside_frame"] and info["cube_on_table"]
+    assert info["is_success"] and not info["cube_gripper_contact"]
     replay_env.close()
