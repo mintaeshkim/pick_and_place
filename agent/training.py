@@ -1,8 +1,9 @@
-"""Shared online SAC training for fixed-horizon goal environments."""
+"""Shared online SAC and RLPD training for goal environments."""
 
 import csv
 import json
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ import torch
 
 from agent.goal import GoalNormalizer, GoalSpec
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
+from agent.rlpd import RLPDAgent
 from agent.sac import SACAgent
 
 
@@ -44,6 +46,76 @@ class _CSVLogger:
             writer.writerow({field: row.get(field, "") for field in self.fields})
 
 
+def sample_goal_batch(
+    replay: FutureGoalReplayBuffer,
+    demo_replay: FutureGoalReplayBuffer | None,
+    batch_size: int,
+    demo_fraction: float,
+    utd_ratio: int,
+    device: torch.device,
+) -> dict[str, torch.Tensor]:
+    """Keep the source ratio in every UTD minibatch; HER runs inside each replay."""
+    demo_count = round(batch_size * demo_fraction) if demo_replay is not None else 0
+    sources = ((replay, batch_size - demo_count), (demo_replay, demo_count))
+    parts = [
+        source.sample(count * utd_ratio, device)
+        for source, count in sources
+        if source is not None and count
+    ]
+    return {
+        key: torch.cat(
+            [part[key].reshape(utd_ratio, -1, *part[key].shape[1:]) for part in parts], dim=1
+        ).flatten(0, 1)
+        for key in parts[0]
+    }
+
+
+def _lift_streak(info: dict[str, Any], streak: int) -> int:
+    """Optional SO-101 telemetry: contact and cube center above 60 mm."""
+    cube = info.get("cube_position_true_m")
+    lifted = cube is not None and info.get("cube_gripper_contact", False) and cube[2] >= 0.06
+    return streak + 1 if lifted else 0
+
+
+class _Rollout:
+    def __init__(self, index: int, observation: dict[str, Any]):
+        self.index = index
+        self.observations = [observation["observation"]]
+        self.achieved_goals = [observation["achieved_goal"]]
+        self.goal = observation["desired_goal"]
+        self.actions, self.terminated, self.offsets = [], [], []
+        self.total_reward = 0.0
+        self.streak = self.longest_lift = 0
+        self.info: dict[str, Any] = {}
+
+    def append(self, observation, action, reward, terminated, info) -> None:
+        self.observations.append(observation["observation"])
+        self.achieved_goals.append(observation["achieved_goal"])
+        self.actions.append(action)
+        self.terminated.append(terminated)
+        self.offsets.append(info.get("reward_offset", 0.0))
+        self.total_reward += float(reward)
+        self.streak = _lift_streak(info, self.streak)
+        self.longest_lift = max(self.longest_lift, self.streak)
+        self.info = info
+
+    def episode(self) -> GoalEpisode:
+        return GoalEpisode(
+            np.asarray(self.observations, dtype=np.float32),
+            np.asarray(self.achieved_goals, dtype=np.float32),
+            np.asarray(self.goal, dtype=np.float32),
+            np.asarray(self.actions, dtype=np.float32),
+            np.asarray(self.terminated, dtype=np.float32),
+            np.asarray(self.offsets, dtype=np.float32),
+        )
+
+
+def _mean_metrics(metrics: list[dict[str, float]]) -> dict[str, float]:
+    if not metrics:
+        return {}
+    return {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
+
+
 def evaluate_goal_env(
     env: gym.Env,
     agent: SACAgent,
@@ -51,26 +123,38 @@ def evaluate_goal_env(
     episodes: int,
     seed: int,
 ) -> dict[str, float]:
-    successes, distances, returns = [], [], []
+    successes, distances, returns, lifts, reward_offsets = [], [], [], [], []
     for episode in range(episodes):
         observation, _ = env.reset(seed=seed + episode)
         episode_return = 0.0
+        offset_sum = 0.0
+        streak = longest = 0
         terminated = truncated = False
         while not (terminated or truncated):
             action = agent.act(normalizer.state(observation), deterministic=True)
             observation, reward, terminated, truncated, info = env.step(action)
             episode_return += float(reward)
+            offset_sum += float(info.get("reward_offset", 0.0))
+            streak = _lift_streak(info, streak)
+            longest = max(longest, streak)
         successes.append(float(info["is_success"]))
         distances.append(
             float(np.linalg.norm(observation["achieved_goal"] - observation["desired_goal"]))
         )
         returns.append(episode_return)
-    return {
+        reward_offsets.append(offset_sum)
+        if "cube_gripper_contact" in info:
+            lifts.append(float(info.get("picked", longest >= 5)))
+    result = {
         "episodes": float(episodes),
         "success_rate": float(np.mean(successes)),
         "mean_final_distance_m": float(np.mean(distances)),
         "mean_return": float(np.mean(returns)),
+        "mean_reward_offset_sum": float(np.mean(reward_offsets)),
     }
+    if lifts:
+        result["lift_success_rate"] = float(np.mean(lifts))
+    return result
 
 
 def _save_checkpoint(
@@ -82,16 +166,22 @@ def _save_checkpoint(
     step: int,
     episode: int,
     rng: np.random.Generator,
+    demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> None:
     payload = {
         "schema_version": 1,
+        "stage": "online",
+        "agent_type": type(agent).__name__,
         "step": step,
         "episode": episode,
         "config": asdict(config),
+        "sac_config": asdict(agent.config),
+        "agent_config": asdict(agent.config),
         "agent": agent.state_dict(),
         "replay": replay.state_dict(),
         "normalizer": normalizer.state_dict(),
         "rng": rng.bit_generator.state,
+        "demo_rng": demo_replay.rng.bit_generator.state if demo_replay is not None else None,
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
     }
@@ -106,14 +196,21 @@ def _load_checkpoint(
     replay: FutureGoalReplayBuffer,
     normalizer: GoalNormalizer,
     rng: np.random.Generator,
+    demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> tuple[int, int]:
     payload = torch.load(path, map_location=agent.device, weights_only=False)
     if payload.get("schema_version") != 1:
         raise ValueError("unsupported goal-training checkpoint schema")
+    if payload.get("stage", "online") != "online":
+        raise ValueError("--resume requires an online checkpoint")
+    if payload.get("agent_type", "SACAgent") != type(agent).__name__:
+        raise ValueError("checkpoint agent type does not match the requested algorithm")
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     normalizer.load_state_dict(payload["normalizer"])
     rng.bit_generator.state = payload["rng"]
+    if demo_replay is not None and payload.get("demo_rng") is not None:
+        demo_replay.rng.bit_generator.state = payload["demo_rng"]
     torch.set_rng_state(payload["torch_rng"].cpu())
     if torch.cuda.is_available() and payload.get("cuda_rng") is not None:
         torch.cuda.set_rng_state_all([state.cpu() for state in payload["cuda_rng"]])
@@ -121,25 +218,39 @@ def _load_checkpoint(
 
 
 def train_goal_agent(
-    env: gym.Env,
+    env: gym.Env | gym.vector.VectorEnv,
     evaluation_env: gym.Env,
     agent: SACAgent,
     spec: GoalSpec,
     run_dir: str | Path,
     config: GoalTrainingConfig | None = None,
     resume: str | Path | None = None,
+    demonstrations: Sequence[GoalEpisode] = (),
 ) -> Path:
     config = config or GoalTrainingConfig()
+    is_rlpd = isinstance(agent, RLPDAgent)
     counts = (
         config.total_steps,
         config.replay_capacity,
         config.batch_size,
         config.updates_per_step,
         config.evaluation_episodes,
+        config.checkpoint_interval,
+        config.evaluation_interval,
     )
     if min(counts) < 1 or min(config.random_steps, config.update_after, config.future_k) < 0:
         raise ValueError("goal-training counts are invalid")
-    if config.total_steps % spec.horizon:
+    if is_rlpd and (not demonstrations or config.updates_per_step != 1 or config.batch_size % 2):
+        raise ValueError(
+            "RLPD requires demonstrations, an even batch, and one actor update per step"
+        )
+    if demonstrations and not is_rlpd:
+        raise ValueError("demonstrations require RLPD")
+    parallel = isinstance(env, gym.vector.VectorEnv)
+    if parallel and (not is_rlpd or env.autoreset_mode != gym.vector.AutoresetMode.DISABLED):
+        raise ValueError("parallel collection requires RLPD and explicit environment resets")
+    demo_fraction = 0.5 if is_rlpd else 0.0
+    if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
     if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
         raise ValueError("agent dimensions do not match the goal environment")
@@ -155,7 +266,23 @@ def train_goal_agent(
         config.future_k,
         spec.success_radius,
         config.seed,
+        terminal_success=spec.terminal_success,
     )
+    demo_replay = None
+    if demonstrations:
+        demo_replay = FutureGoalReplayBuffer(
+            spec.observation_dim,
+            spec.goal_dim,
+            spec.action_dim,
+            spec.horizon,
+            len(demonstrations) * spec.horizon,
+            config.future_k,
+            spec.success_radius,
+            config.seed + 1,
+            terminal_success=spec.terminal_success,
+        )
+        for demonstration in demonstrations:
+            demo_replay.add_episode(demonstration)
     normalizer = GoalNormalizer(spec)
     rng = np.random.default_rng(config.seed)
     torch.manual_seed(config.seed)
@@ -163,7 +290,14 @@ def train_goal_agent(
         torch.cuda.manual_seed_all(config.seed)
     step = episode_index = 0
     if resume is not None:
-        step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng)
+        step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng, demo_replay)
+    elif demo_replay is not None:
+        for demonstration in demonstrations:
+            normalizer.update(
+                demonstration.observations,
+                demonstration.achieved_goals,
+                demonstration.desired_goal,
+            )
 
     progress = _CSVLogger(
         run_dir / "progress.csv",
@@ -172,6 +306,7 @@ def train_goal_agent(
             "episode",
             "replay_size",
             "return",
+            "reward_offset_sum",
             "success",
             "final_distance_m",
             "steps_per_second",
@@ -179,27 +314,207 @@ def train_goal_agent(
             "actor_loss",
             "alpha",
             "mean_q",
+            "mean_data_q",
+            "mean_target_q",
+            "mean_log_probability",
+            "demo_fraction",
+            "critic_updates",
+            "actor_updates",
+            "lifted_with_contact",
+            "max_cube_height_m",
         ],
     )
     evaluations = _CSVLogger(
         run_dir / "evaluation.csv",
-        ["step", "episodes", "success_rate", "mean_final_distance_m", "mean_return"],
+        [
+            "step",
+            "episodes",
+            "success_rate",
+            "lift_success_rate",
+            "mean_final_distance_m",
+            "mean_return",
+            "mean_reward_offset_sum",
+        ],
     )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval
     checkpoint = run_dir / "checkpoint.pt"
+    best_checkpoint = run_dir / "best_checkpoint.pt"
+    best_evaluation_path = run_dir / "best_evaluation.json"
+    best_success_rate = -1.0
+    if best_evaluation_path.exists():
+        best_success_rate = float(json.loads(best_evaluation_path.read_text())["success_rate"])
+    (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
+    if is_rlpd and resume is None:
+        _save_checkpoint(
+            checkpoint,
+            agent,
+            replay,
+            normalizer,
+            config,
+            step,
+            episode_index,
+            rng,
+            demo_replay=demo_replay,
+        )
+
+    def update_agent() -> dict[str, float]:
+        batch = sample_goal_batch(
+            replay,
+            demo_replay,
+            config.batch_size,
+            demo_fraction,
+            agent.config.utd_ratio if is_rlpd else 1,
+            agent.device,
+        )
+        return agent.update(normalizer.normalize_batch(batch))
+
+    def save_and_evaluate() -> None:
+        nonlocal next_checkpoint, next_evaluation, best_success_rate
+        if step >= next_checkpoint or step >= config.total_steps:
+            _save_checkpoint(
+                checkpoint, agent, replay, normalizer, config, step, episode_index, rng, demo_replay
+            )
+            next_checkpoint += config.checkpoint_interval
+        if step >= next_evaluation or step >= config.total_steps:
+            evaluation = {
+                "step": step,
+                **evaluate_goal_env(
+                    evaluation_env,
+                    agent,
+                    normalizer,
+                    config.evaluation_episodes,
+                    config.seed + 1_000_000,
+                ),
+            }
+            evaluations.write(evaluation)
+            if evaluation["success_rate"] > best_success_rate:
+                best_success_rate = evaluation["success_rate"]
+                _save_checkpoint(
+                    best_checkpoint,
+                    agent,
+                    replay,
+                    normalizer,
+                    config,
+                    step,
+                    episode_index,
+                    rng,
+                    demo_replay,
+                )
+                best_evaluation_path.write_text(json.dumps(evaluation, indent=2) + "\n")
+            next_evaluation += config.evaluation_interval
+
+    if parallel and step < config.total_steps:
+        # Each worker has its own simulator and episode. Only completed trajectories enter replay.
+        num_envs = env.num_envs
+        rollouts: dict[int, _Rollout] = {}
+
+        def reset_lanes(mask):
+            nonlocal episode_index
+            seeds = [None] * num_envs
+            indices = np.flatnonzero(mask)
+            for offset, lane in enumerate(indices):
+                seeds[lane] = config.seed + episode_index + offset
+            observation, _ = env.reset(seed=seeds, options={"reset_mask": mask})
+            for offset, lane in enumerate(indices):
+                rollouts[lane] = _Rollout(
+                    episode_index + offset,
+                    {key: values[lane] for key, values in observation.items()},
+                )
+            episode_index += len(indices)
+            return observation
+
+        observation = reset_lanes(np.ones(num_envs, dtype=bool))
+        metrics = []
+        logged_step = step
+        training_seconds = 0.0
+        while step < config.total_steps:
+            started = time.perf_counter()
+            batch_steps = min(num_envs, config.total_steps - step)
+            random_count = min(batch_steps, max(0, config.random_steps - step))
+            actions = np.zeros((num_envs, spec.action_dim), dtype=np.float32)
+            if random_count:
+                actions[:random_count] = rng.uniform(-1, 1, (random_count, spec.action_dim))
+            if random_count < batch_steps:
+                policy_observation = {
+                    key: values[random_count:batch_steps] for key, values in observation.items()
+                }
+                actions[random_count:batch_steps] = agent.act(normalizer.state(policy_observation))
+            observation, rewards, terminated, truncated, infos = env.step(actions)
+            finished = terminated | truncated
+            for lane in range(batch_steps):
+                rollouts[lane].append(
+                    {key: values[lane] for key, values in observation.items()},
+                    actions[lane],
+                    rewards[lane],
+                    terminated[lane],
+                    {key: values[lane] for key, values in infos.items() if not key.startswith("_")},
+                )
+
+            # Update once per collected transition after warmup, with the same UTD as serial.
+            updates = max(0, step + batch_steps - max(step, config.update_after))
+            if replay.size >= config.batch_size:
+                for _ in range(updates):
+                    metrics.append(update_agent())
+            step += batch_steps
+            if step == config.total_steps:
+                finished[:] = True
+
+            completed = [
+                rollouts[lane] for lane in np.flatnonzero(finished) if rollouts[lane].actions
+            ]
+            for rollout in completed:
+                episode = rollout.episode()
+                replay.add_episode(episode)
+                normalizer.update(
+                    episode.observations, episode.achieved_goals, episode.desired_goal
+                )
+            if step < config.total_steps and finished.any():
+                observation = reset_lanes(finished)
+            training_seconds += time.perf_counter() - started
+            if completed:
+                averaged = _mean_metrics(metrics)
+                for rollout in completed:
+                    info = rollout.info
+                    progress.write(
+                        {
+                            "step": step,
+                            "episode": rollout.index,
+                            "replay_size": replay.size,
+                            "return": rollout.total_reward,
+                            "reward_offset_sum": sum(rollout.offsets),
+                            "success": float(info["is_success"]),
+                            "final_distance_m": float(
+                                np.linalg.norm(rollout.achieved_goals[-1] - rollout.goal)
+                            ),
+                            "steps_per_second": (step - logged_step) / training_seconds,
+                            "demo_fraction": demo_fraction,
+                            "critic_updates": agent.critic_updates,
+                            "actor_updates": agent.actor_updates,
+                            "lifted_with_contact": int(
+                                info.get("picked", rollout.longest_lift >= 5)
+                            ),
+                            "max_cube_height_m": info.get("max_cube_height_m", ""),
+                            **averaged,
+                        }
+                    )
+                logged_step, training_seconds, metrics = step, 0.0, []
+            save_and_evaluate()
+        return checkpoint
 
     while step < config.total_steps:
         observation, _ = env.reset(seed=config.seed + episode_index)
         observations = [np.asarray(observation["observation"])]
         achieved_goals = [np.asarray(observation["achieved_goal"])]
         desired_goal = np.asarray(observation["desired_goal"], dtype=np.float32)
-        actions, terminated_flags = [], []
+        actions, terminated_flags, reward_offsets = [], [], []
         episode_return = 0.0
         started = time.perf_counter()
         info: dict[str, Any] = {}
+        metrics = []
+        streak = longest_lift = 0
 
-        for _ in range(spec.horizon):
+        for _ in range(min(spec.horizon, config.total_steps - step)):
             state = normalizer.state(observation)
             action = (
                 rng.uniform(-1.0, 1.0, spec.action_dim).astype(np.float32)
@@ -211,13 +526,16 @@ def train_goal_agent(
             achieved_goals.append(np.asarray(observation["achieved_goal"]))
             actions.append(action)
             terminated_flags.append(terminated)
+            reward_offsets.append(float(info.get("reward_offset", 0.0)))
             episode_return += float(reward)
             step += 1
+            streak = _lift_streak(info, streak)
+            longest_lift = max(longest_lift, streak)
+            if is_rlpd and replay.size >= max(config.update_after, config.batch_size):
+                metrics.append(update_agent())
             if terminated or truncated:
                 break
 
-        if len(actions) != spec.horizon:
-            raise RuntimeError(f"episode ended before its {spec.horizon}-step time limit")
         replay.add_episode(
             GoalEpisode(
                 np.asarray(observations, dtype=np.float32),
@@ -225,20 +543,15 @@ def train_goal_agent(
                 desired_goal,
                 np.asarray(actions, dtype=np.float32),
                 np.asarray(terminated_flags, dtype=np.float32),
+                np.asarray(reward_offsets, dtype=np.float32),
             )
         )
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)
 
-        metrics = []
-        if replay.size >= max(config.update_after, config.batch_size):
-            for _ in range(spec.horizon * config.updates_per_step):
-                batch = replay.sample(config.batch_size, agent.device)
-                metrics.append(agent.update(normalizer.normalize_batch(batch)))
-        averaged = (
-            {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
-            if metrics
-            else {}
-        )
+        if not is_rlpd and replay.size >= max(config.update_after, config.batch_size):
+            for _ in range(len(actions) * config.updates_per_step):
+                metrics.append(update_agent())
+        averaged = _mean_metrics(metrics)
         elapsed = time.perf_counter() - started
         progress.write(
             {
@@ -246,36 +559,26 @@ def train_goal_agent(
                 "episode": episode_index,
                 "replay_size": replay.size,
                 "return": episode_return,
+                "reward_offset_sum": float(np.sum(reward_offsets)),
                 "success": float(info["is_success"]),
                 "final_distance_m": float(
                     np.linalg.norm(observation["achieved_goal"] - desired_goal)
                 ),
-                "steps_per_second": spec.horizon / elapsed,
+                "steps_per_second": len(actions) / elapsed,
+                "demo_fraction": demo_fraction,
+                "critic_updates": agent.critic_updates if is_rlpd else "",
+                "actor_updates": agent.actor_updates if is_rlpd else "",
+                "lifted_with_contact": (
+                    int(info.get("picked", longest_lift >= 5))
+                    if "cube_gripper_contact" in info
+                    else ""
+                ),
+                "max_cube_height_m": info.get("max_cube_height_m", ""),
                 **averaged,
             }
         )
         episode_index += 1
 
-        if step >= next_evaluation or step >= config.total_steps:
-            evaluations.write(
-                {
-                    "step": step,
-                    **evaluate_goal_env(
-                        evaluation_env,
-                        agent,
-                        normalizer,
-                        config.evaluation_episodes,
-                        config.seed + 1_000_000,
-                    ),
-                }
-            )
-            next_evaluation += config.evaluation_interval
+        save_and_evaluate()
 
-        if step >= next_checkpoint or step >= config.total_steps:
-            _save_checkpoint(
-                checkpoint, agent, replay, normalizer, config, step, episode_index, rng
-            )
-            next_checkpoint += config.checkpoint_interval
-
-    (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
     return checkpoint

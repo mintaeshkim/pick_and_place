@@ -1,13 +1,19 @@
 import numpy as np
+import pytest
 
-from so101.config import ControlConfig
-from so101.env import HOME, build_model
-from so101.goal_env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
-from so101.kinematics import MujocoIK
+from envs.so101.config import ControlConfig
+from envs.so101.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101.kinematics import MujocoIK
+from envs.so101.normalization import JointPolicyCodec
+from envs.so101.simulation import HOME, build_model
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
-    config = ControlConfig(fps=25, max_cartesian_velocity_m_s=(0.1, 0.1, 0.1))
+    config = ControlConfig(
+        fps=25,
+        max_cartesian_velocity_m_s=(0.1, 0.1, 0.1),
+        max_acceleration_deg_s2=(10_000,) * 5,
+    )
     ik = MujocoIK(build_model(), config)
     action = ik.solve(HOME[:5], HOME[5], np.array([0.004, -0.002, 0.003]), 50)
     target = HOME[:5] + action.delta_q_deg
@@ -19,74 +25,97 @@ def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
     assert np.all(target <= config.joint_max_deg)
 
 
+def test_ik_limits_consecutive_command_acceleration() -> None:
+    config = ControlConfig(fps=25)
+    ik = MujocoIK(build_model(), config)
+    first = ik.solve(HOME[:5], HOME[5], np.array([0.004, 0.0, 0.0]), 50)
+    first_target = HOME[:5] + first.delta_q_deg
+    first_velocity = (first_target - HOME[:5]) * config.fps
+    ik.commit(first_target)
+
+    second = ik.solve(HOME[:5], HOME[5], np.array([-0.004, 0.0, 0.0]), 50)
+    second_target = HOME[:5] + second.delta_q_deg
+    second_velocity = (second_target - first_target) * config.fps
+    acceleration_step = np.asarray(config.max_acceleration_deg_s2) / config.fps
+
+    assert np.all(np.abs(first_velocity) <= acceleration_step + 1e-6)
+    assert np.all(np.abs(second_velocity - first_velocity) <= acceleration_step + 1e-6)
+
+
 def test_goal_environment_uses_deployable_contract() -> None:
     env = SO101GoalEnv()
     observation, _ = env.reset(seed=4)
     state = observation["observation"]
 
     assert state.shape == (SO101_GOAL_SPEC.observation_dim,)
+    assert state.shape == (37,)
     np.testing.assert_allclose(state[3:6], observation["achieved_goal"])
     np.testing.assert_allclose(state[6:9], state[3:6] - state[:3])
     np.testing.assert_allclose(state[20:23], 0)
-    np.testing.assert_allclose(env.max_cartesian_delta_m, np.array([0.004] * 3))
+    np.testing.assert_allclose(state[25:].reshape(2, 6), np.tile(HOME, (2, 1)))
     assert SO101_CONTROL.joint_command_latency_s == (0.04,) * 5
     env.close()
 
 
-def test_goal_action_horizon_and_safety_are_shared_with_base_controller() -> None:
+def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
     env = SO101GoalEnv()
     env.reset(seed=2)
-    action = np.array([0.5, -0.25, 1.0, -1.0], np.float32)
-    _, _, _, truncated, info = env.step(action)
+    world = env.world
+    initial = world.data.ctrl[world.actuators].copy()
+    measured = world.joint_state()
+    action = np.array([0.5, -0.25, 1.0, -1.0, 0.3, -1.0], np.float32)
+    observation, reward, _, truncated, info = env.step(action)
 
-    np.testing.assert_allclose(info["raw_action"][:3], action[:3] * env.max_cartesian_delta_m)
-    assert info["raw_action"][3] == 0.0
-    assert "joint_limited" in info and "fk_limited" in info
+    delta = action[:5] * np.rad2deg(SO101_CONTROL.max_joint_delta_rad)
+    np.testing.assert_allclose(info["raw_action"][:5], delta)
+    step_limit = np.asarray(SO101_CONTROL.max_acceleration_deg_s2) / SO101_CONTROL.fps**2
+    first_target = measured[:5] + np.clip(delta, -step_limit, step_limit)
+    np.testing.assert_allclose(info["joint_target_deg"], first_target)
+    assert info["raw_action"][5] == 0.0
+    np.testing.assert_allclose(info["actuator_target_rad"], initial)
+    issued = np.r_[info["joint_target_deg"], info["gripper_target"]]
+    np.testing.assert_allclose(observation["observation"][25:31], issued)
+    np.testing.assert_allclose(observation["observation"][31:37], measured)
+    assert reward == info["goal_reward"] - info["command_change_cost"]
     assert not truncated
 
-    for _ in range(SO101_GOAL_SPEC.horizon - 1):
-        _, _, _, truncated, _ = env.step(np.zeros(4, np.float32))
+    observation, _, _, _, info = env.step(np.zeros(6, np.float32))
+    np.testing.assert_allclose(observation["observation"][31:37], issued)
+    np.testing.assert_allclose(
+        observation["observation"][25:31], np.r_[info["joint_target_deg"], info["gripper_target"]]
+    )
+    expected = np.deg2rad(first_target)
+    np.testing.assert_allclose(world.data.ctrl[world.actuators[:5]], expected, atol=1e-7)
+    assert world.data.ctrl[world.actuators[5]] == initial[5]
+    env.step(np.zeros(6, np.float32))
+    assert world.data.ctrl[world.actuators[5]] == world.position_low[5]
+
+    for _ in range(SO101_GOAL_SPEC.horizon - 3):
+        _, _, _, truncated, _ = env.step(np.zeros(6, np.float32))
     assert truncated
+    observation, _ = env.reset(seed=2)
+    np.testing.assert_allclose(observation["observation"][25:].reshape(2, 6), np.tile(HOME, (2, 1)))
     env.close()
 
 
-def test_closed_loop_controller_reaches_a_deployment_workspace_target() -> None:
+def test_joint_targets_keep_position_bounds_and_use_native_position_actuators() -> None:
     env = SO101GoalEnv()
-    env.reset(seed=3)
-    target = np.array([0.24, 0.0, 0.18])
+    env.reset(seed=0)
+    world = env.world
+    env.joint_controller.reset(np.asarray(SO101_CONTROL.joint_max_deg))
+    _, _, _, _, info = env.step(np.ones(6, np.float32))
 
-    for _ in range(100):
-        error = target - env.base.world.gripper_position
-        action = np.append(np.clip(error / env.max_cartesian_delta_m, -1.0, 1.0), 1.0)
-        env.step(action.astype(np.float32))
-
-    assert np.linalg.norm(target - env.base.world.gripper_position) < 0.01
+    np.testing.assert_allclose(info["joint_target_deg"], SO101_CONTROL.joint_max_deg)
+    np.testing.assert_allclose(world.model.actuator_gainprm[world.actuators, 0], 250)
+    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 1], -250)
+    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 2], -5)
+    assert not hasattr(world, "servo")
     env.close()
 
 
-def test_full_reset_controller_can_grasp_and_lift_without_safety_blocking() -> None:
-    env = SO101GoalEnv()
-    _, reset_info = env.reset(seed=3)
-    cube = np.asarray(reset_info["cube_position_true_m"])
-    fk_interventions = 0
-
-    def move(target: np.ndarray, gripper: float, steps: int) -> dict:
-        nonlocal fk_interventions
-        for _ in range(steps):
-            error = target - env.base.world.gripper_position
-            action = np.append(
-                np.clip(error / env.max_cartesian_delta_m, -1.0, 1.0), gripper
-            ).astype(np.float32)
-            _, _, _, _, info = env.step(action)
-            fk_interventions += int(info["fk_limited"])
-        return info
-
-    move(cube + [0, 0, 0.06], 1.0, 35)
-    move(cube + [0, 0, 0.005], 1.0, 30)
-    move(env.base.world.gripper_position, -1.0, 20)
-    info = move(env.base.world.gripper_position + [0, 0, 0.08], -1.0, 40)
-
-    assert info["max_cube_height_m"] > 0.08
-    assert info["cube_gripper_contact"]
-    assert fk_interventions == 0
-    env.close()
+def test_joint_action_codec_round_trips_and_rejects_invalid_values() -> None:
+    codec = JointPolicyCodec(SO101_CONTROL)
+    action = np.array([-1, -0.3, 0, 0.5, 1, 0.7], np.float32)
+    np.testing.assert_allclose(codec.encode_action(codec.decode_action(action)), action)
+    with pytest.raises(ValueError, match="finite"):
+        codec.decode_action(np.full(6, np.nan))

@@ -1,34 +1,98 @@
+from dataclasses import replace
+
 import mujoco
 import numpy as np
+import pytest
 
-from so101 import PickAndPlaceEnv
-from so101.config import ControlConfig
+from envs.so101.env import SO101_CONTROL, SO101GoalEnv
+
+
+def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
+    env = SO101GoalEnv()
+    world = env.world
+    walls = np.flatnonzero(world.model.geom_bodyid == world.frame_body)
+    assert len(walls) == 4
+    sizes = world.model.geom_size[walls]
+    np.testing.assert_allclose(2 * np.min(sizes[:, :2], axis=1), 0.016)
+    np.testing.assert_allclose(2 * sizes[:, 2], 0.019)
+    try:
+        for seed in range(50):
+            _, info = env.reset(seed=seed)
+            cube, goal = info["cube_position_true_m"], info["goal_xyz_m"]
+            assert cube[2] == goal[2] == 0.015
+            assert np.any(np.abs(cube[:2] - goal[:2]) > 0.0555 + 0.015)
+            positions = world.data.geom_xpos[walls]
+            np.testing.assert_allclose(
+                np.min(positions - sizes, axis=0), goal - [0.0555, 0.0555, 0.015]
+            )
+            np.testing.assert_allclose(
+                np.max(positions + sizes, axis=0), goal + [0.0555, 0.0555, 0.004]
+            )
+            np.testing.assert_allclose(
+                np.abs(positions[:, :2] - goal[:2]).max(axis=1)
+                - sizes[np.arange(4), np.argmax(np.abs(positions[:, :2] - goal[:2]), axis=1)],
+                0.0395,
+            )
+        with pytest.raises(ValueError, match="outside|clear"):
+            env.reset(options={"cube_xy_m": [0.30, 0], "goal_xyz_m": [0.24, 0, 0.015]})
+        with pytest.raises(ValueError, match="on the table"):
+            env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.08]})
+    finally:
+        env.close()
+
+
+def test_frame_goal_rejects_a_cube_that_was_not_released_inside() -> None:
+    env = SO101GoalEnv()
+    try:
+        env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.015]})
+        world = env.world
+        cube_position = world.data.qpos[world.cube_qadr : world.cube_qadr + 3]
+        cube_position[:] = env.goal_xyz + [0, 0.045, 0]
+        mujoco.mj_forward(world.model, world.data)
+        assert any(
+            world.model.geom_bodyid[geom] == world.frame_body for geom in world.cube_contacts
+        )
+
+        # A previous pickup followed by release outside the frame cannot make a push count.
+        env.picked = env.carrying = True
+        cube_position[:] = [0.24, 0.10, 0.015]
+        mujoco.mj_forward(world.model, world.data)
+        env.step(np.array([0, 0, 0, 0, 0, -0.4]))
+        assert not env.carrying
+
+        cube_position[:] = env.goal_xyz
+        world.data.qvel[world.cube_dadr : world.cube_dadr + 6] = 0
+        mujoco.mj_forward(world.model, world.data)
+        _, reward, terminated, truncated, info = env.step(np.array([0, 0, 0, 0, 0, -0.4]))
+        assert info["cube_inside_frame"] and info["cube_on_table"]
+        assert not (info["is_success"] or terminated or truncated)
+        assert reward == -1
+    finally:
+        env.close()
 
 
 def test_environment_reset_and_step_are_vision_based() -> None:
-    env = PickAndPlaceEnv(image_size=(180, 240))
+    env = SO101GoalEnv(observation_source="vision", image_size=(180, 240))
     observation, info = env.reset(seed=7)
 
-    assert observation["state"].shape == (22,)
-    assert observation["pixels"].shape == (180, 240, 3)
+    assert observation["observation"].shape == (37,)
+    assert env.render().shape == (180, 240, 3)
     assert info["cube_detected"]
     assert np.linalg.norm(info["cube_position_estimated_m"] - info["cube_position_true_m"]) < 0.05
 
     observation, reward, terminated, truncated, info = env.step(
-        np.array([0, 0, 0, 60], dtype=np.float32)
+        np.array([0, 0, 0, 0, 0, -0.4], dtype=np.float32)
     )
-    assert observation["state"].shape == (22,)
+    assert observation["observation"].shape == (37,)
     assert reward == -1
     assert not terminated
     assert not truncated
-    assert not info["safety_intervened"]
-    assert info["safety_scale"] == 1.0
     np.testing.assert_allclose(info["joint_target_deg"], info["measured_joint_deg"])
     env.close()
 
 
 def test_seed_reproduces_cube_and_goal() -> None:
-    env = PickAndPlaceEnv(image_size=(120, 160))
+    env = SO101GoalEnv()
     _, first = env.reset(seed=11)
     _, second = env.reset(seed=11)
 
@@ -38,29 +102,46 @@ def test_seed_reproduces_cube_and_goal() -> None:
 
 
 def test_rgb_estimator_tracks_a_lifted_cube_in_3d() -> None:
-    env = PickAndPlaceEnv()
+    env = SO101GoalEnv(observation_source="vision", image_size=(480, 640))
     env.reset(seed=3)
     env.world.data.qpos[env.world.cube_qadr : env.world.cube_qadr + 3] = [0.25, 0.08, 0.10]
     mujoco.mj_forward(env.world.model, env.world.data)
 
-    _, observation = env._observation()
+    observation, _ = env._observation()
 
-    np.testing.assert_allclose(observation.cube.position_m, [0.25, 0.08, 0.10], atol=0.005)
+    np.testing.assert_allclose(observation["achieved_goal"], [0.25, 0.08, 0.10], atol=0.005)
     env.close()
 
 
 def test_simulator_applies_measured_command_latency() -> None:
-    delay = 2 / 30
-    control = ControlConfig(joint_command_latency_s=(delay,) * 5)
-    env = PickAndPlaceEnv(control=control, image_size=(120, 160))
+    control = replace(SO101_CONTROL, joint_command_latency_s=(2 / SO101_CONTROL.fps,) * 5)
+    env = SO101GoalEnv(control=control)
     env.reset(seed=1)
-    initial_control = env.world.data.ctrl[env.world.actuators].copy()
-    action = np.array([0, 0.005, 0, 30], dtype=np.float32)
+    initial_goal = env.world.data.ctrl[env.world.actuators].copy()
+    action = np.array([1, 0, 0, 0, 0, -0.4], dtype=np.float32)
 
     env.step(action)
-    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_control)
+    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_goal)
     env.step(action)
-    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_control)
+    np.testing.assert_allclose(env.world.data.ctrl[env.world.actuators], initial_goal)
     env.step(action)
-    assert env.world.data.ctrl[env.world.actuators[0]] != initial_control[0]
+    assert env.world.data.ctrl[env.world.actuators][0] != initial_goal[0]
+    env.close()
+
+
+def test_native_position_actuator_tracks_a_slow_ramp_without_reversing() -> None:
+    env = SO101GoalEnv()
+    env.reset(seed=0)
+    world = env.world
+    initial = world.data.ctrl[world.actuators].copy()
+    velocities = []
+    for step in range(40):
+        world.data.ctrl[world.actuators] = initial
+        world.data.ctrl[world.actuators[0]] += np.deg2rad(0.1 * (step + 1))
+        for _ in range(world.substeps):
+            mujoco.mj_step(world.model, world.data)
+            velocities.append(np.rad2deg(world.data.qvel[world.dadr[0]]))
+    settled = np.asarray(velocities)[10 * world.substeps :]
+    assert np.min(settled) > 0.0
+    assert np.std(settled) < 1.0
     env.close()

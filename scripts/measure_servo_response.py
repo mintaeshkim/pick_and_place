@@ -1,147 +1,95 @@
-"""Run small, FK-checked SO-101 step responses. Dry-run unless --execute is present."""
+"""Collect repeated single-joint steps, or reanalyze their timestamped I/O logs."""
 
 import argparse
-import csv
-import time
 from pathlib import Path
 
-import numpy as np
-
-from so101.config import ControlConfig
-from so101.contracts import ARM_JOINTS
-from so101.env import ALL_JOINTS, build_model
-from so101.hardware import LeRobotSO101
-from so101.kinematics import MujocoPathChecker
-from so101.measurements import (
-    HardwareProfile,
-    ResponseMetrics,
-    analyze_step_response,
-)
-
-
-def collect_response(robot: LeRobotSO101, target: np.ndarray, duration_s: float, sample_hz: int):
-    start = robot.read()
-    start_time = time.perf_counter()
-    robot.send(target)
-    times, states = [], []
-    while True:
-        state = robot.read()
-        elapsed = time.perf_counter() - start_time
-        times.append(elapsed)
-        states.append(state)
-        if elapsed >= duration_s:
-            break
-        time.sleep(max(0.0, len(times) / sample_hz - elapsed))
-    return start, np.asarray(times), np.asarray(states)
-
-
-def return_to_start(robot: LeRobotSO101, start: np.ndarray, timeout_s: float) -> None:
-    robot.send(start)
-    deadline = time.perf_counter() + timeout_s
-    while time.perf_counter() < deadline:
-        if np.max(np.abs(robot.read() - start)) < 0.5:
-            return
-        time.sleep(0.05)
-    raise TimeoutError("robot did not return to the starting pose")
+from envs.so101.config import ControlConfig
+from envs.so101.contracts import ARM_JOINTS
+from envs.so101.sysid import StepConfig, analyze_session, collect_session
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", required=True)
-    parser.add_argument("--robot-id", required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--joints", nargs="+", choices=ARM_JOINTS, default=list(ARM_JOINTS))
-    parser.add_argument("--step-deg", type=float, default=3.0)
-    parser.add_argument("--gripper-step", type=float, default=15.0)
-    parser.add_argument("--duration-s", type=float, default=1.5)
-    parser.add_argument("--sample-hz", type=int, default=30)
-    parser.add_argument("--skip-gripper", action="store_true")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port")
+    parser.add_argument("--robot-id")
+    parser.add_argument("--output", type=Path, help="new or empty session directory")
+    parser.add_argument("--joint", choices=ARM_JOINTS, default="shoulder_pan")
+    parser.add_argument("--step-deg", type=float, nargs="+", default=[1.0])
+    parser.add_argument("--repeats", type=int, default=5, help="repetitions per amplitude and sign")
+    parser.add_argument("--command-hz", type=int, default=25)
+    parser.add_argument("--sample-hz", type=int, default=100, help="target feedback polling rate")
+    parser.add_argument("--baseline-s", type=float, default=0.5)
+    parser.add_argument("--duration-s", type=float, default=1.5, help="step hold duration")
+    parser.add_argument("--return-s", type=float, default=2.0)
+    parser.add_argument("--return-tolerance-deg", type=float, default=0.5)
+    parser.add_argument(
+        "--analyze", type=Path, help="reanalyze an existing session without hardware"
+    )
+    parser.add_argument("--no-plot", action="store_true", help="write metrics without matplotlib")
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
 
-    print(f"Plan: ±{args.step_deg}° on {args.joints}; gripper ±{args.gripper_step} unless skipped.")
-    if not args.execute:
-        print("Dry run only. Re-run with --execute after clearing the workspace.")
+    if args.analyze:
+        if args.execute:
+            parser.error("--analyze cannot be combined with --execute")
+        report = analyze_session(args.analyze, plot=not args.no_plot)
+        print(f"Analyzed {report['completed_trials']} completed trials in {args.analyze}")
         return
+
+    try:
+        config = StepConfig(
+            joint=args.joint,
+            steps_deg=tuple(args.step_deg),
+            repeats=args.repeats,
+            command_hz=args.command_hz,
+            sample_hz=args.sample_hz,
+            baseline_s=args.baseline_s,
+            duration_s=args.duration_s,
+            return_s=args.return_s,
+            return_tolerance_deg=args.return_tolerance_deg,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    count = 2 * len(config.steps_deg) * config.repeats
+    print(
+        f"Plan: {count} trials on {config.joint}, steps ±{config.steps_deg} deg; "
+        f"commands {config.command_hz} Hz, feedback target {config.sample_hz} Hz."
+    )
+    if not args.execute:
+        print(
+            "Dry run only; no hardware connection. Add --port, --robot-id, --output and --execute."
+        )
+        return
+    if not all((args.port, args.robot_id, args.output)):
+        parser.error("--execute requires --port, --robot-id and --output")
+    if args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
+        parser.error("--output must be a new or empty directory")
+
+    from envs.so101.env import build_model
+    from envs.so101.hardware import LeRobotSO101
+    from envs.so101.kinematics import MujocoPathChecker
+
+    checker = MujocoPathChecker(build_model(), ControlConfig(fps=config.command_hz))
+
+    def check_path(start, end):
+        result = checker.check_path(start[:5], end[:5], start[5], end[5])
+        if not result.safe:
+            raise RuntimeError(
+                f"FK preflight rejected path: {result.reason}; check pose/zero alignment"
+            )
+
     if input("Clear the workspace and type MOVE to enable physical motion: ").strip() != "MOVE":
         raise SystemExit("Motion cancelled")
-
-    config = ControlConfig()
-    checker = MujocoPathChecker(build_model(), config)
-    joint_metrics: dict[str, list[ResponseMetrics]] = {joint: [] for joint in args.joints}
-    gripper_metrics: list[ResponseMetrics] = []
-    raw_rows = []
-
-    with LeRobotSO101(args.port, args.robot_id) as robot:
-        initial_pose = robot.read()
-        print(dict(zip(ALL_JOINTS, initial_pose, strict=True)))
-        initial_check = checker.check_path(
-            initial_pose[:5], initial_pose[:5], initial_pose[5], initial_pose[5]
+    try:
+        # Keep the last bounded target on exit, including interruption; avoid dropping the arm.
+        with LeRobotSO101(args.port, args.robot_id, disable_torque_on_disconnect=False) as robot:
+            collect_session(robot, args.output, config, check_path, robot.metadata())
+    finally:
+        print(
+            "Commands stopped. Torque is retained on disconnect; support the arm before power-off."
         )
-        if not initial_check.safe:
-            raise RuntimeError(
-                f"measured pose disagrees with FK safety model: {initial_check.reason}"
-            )
-
-        experiments = [(joint, direction) for joint in args.joints for direction in (-1, 1)]
-        if not args.skip_gripper:
-            experiments.extend([("gripper", -1), ("gripper", 1)])
-
-        for trial_index, (joint, direction) in enumerate(experiments):
-            start = robot.read()
-            target = start.copy()
-            axis = ALL_JOINTS.index(joint)
-            step = args.gripper_step if joint == "gripper" else args.step_deg
-            target[axis] += direction * step
-            if joint == "gripper":
-                target[axis] = np.clip(target[axis], config.gripper_min, config.gripper_max)
-            else:
-                target[axis] = np.clip(
-                    target[axis], config.joint_min_deg[axis], config.joint_max_deg[axis]
-                )
-            if abs(target[axis] - start[axis]) < step / 2:
-                print(f"Skipping {joint} {direction:+d}: too close to its limit")
-                continue
-            safety = checker.check_path(start[:5], target[:5], start[5], target[5])
-            if not safety.safe:
-                raise RuntimeError(f"unsafe {joint} trial: {safety.reason}")
-
-            print(f"Trial {trial_index + 1}/{len(experiments)}: {joint} {direction:+d}")
-            try:
-                measured_start, times, states = collect_response(
-                    robot, target, args.duration_s, args.sample_hz
-                )
-            finally:
-                return_to_start(robot, start, args.duration_s * 2)
-            metrics = analyze_step_response(
-                times,
-                states[:, axis],
-                measured_start[axis],
-                target[axis],
-            )
-            (gripper_metrics if joint == "gripper" else joint_metrics[joint]).append(metrics)
-            for timestamp, state in zip(times, states, strict=True):
-                row = {
-                    "trial": trial_index,
-                    "joint": joint,
-                    "direction": direction,
-                    "time_s": timestamp,
-                    "target": target[axis],
-                }
-                row.update({name: value for name, value in zip(ALL_JOINTS, state, strict=True)})
-                raw_rows.append(row)
-
-    profile = HardwareProfile(joint_metrics, gripper_metrics, config.fps)
-    if not raw_rows:
-        raise RuntimeError("no response trials were completed")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    profile.save(args.output)
-    csv_path = args.output.with_suffix(".csv")
-    with csv_path.open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=raw_rows[0])
-        writer.writeheader()
-        writer.writerows(raw_rows)
-    print(f"Saved {args.output} and {csv_path}")
+    report = analyze_session(args.output, plot=not args.no_plot)
+    print(f"Saved {report['completed_trials']} completed trials and analysis to {args.output}")
 
 
 if __name__ == "__main__":

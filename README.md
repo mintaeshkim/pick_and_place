@@ -1,131 +1,135 @@
 # SO-101 Pick and Place
 
-Online goal-conditioned SAC with future-goal HER for SO-101 manipulation. Fetch is retained as
-the algorithm check; SO-101 training now uses the same controller and observable quantities that
-can run on the real arm.
-
-## Control path
+Train goal-conditioned RLPD in MuJoCo and evaluate the policy with the command
+rule used by the SO-101 hardware adapter. Official FetchPickAndPlace-v4 provides a
+separate SAC+HER baseline.
 
 ```text
-camera/encoders + calibrated FK + goal
--> SAC -> normalized xyz delta + absolute gripper opening
--> iterative posture-constrained IK
--> joint velocity/acceleration limits
--> FK table/workspace check
--> MuJoCo or SO-101
+agent/sac/       Soft Actor-Critic
+agent/rlpd/      RLPD with an ensemble of critics
+agent/           Shared goal normalization, HER replay, and online training
+envs/fetch/      Official Fetch environment
+envs/so101/      MuJoCo, joint control, demonstrations, and hardware support
+scripts/        Training, evaluation, and hardware commands
+tests/          Tests for the supported paths
 ```
-
-`SO101GoalEnv` runs at 25 Hz for 125 steps. Its normalized xyz action is limited to the configured
-physical speed (4 mm per step with the provisional 0.10 m/s limit), and its provisional model has
-one command-cycle of arm latency and two cycles of gripper latency. The 25-D observation contains
-gripper xyz, cube xyz, their relative position and finite-difference velocity, measured joints and
-joint velocities, measured gripper opening, and cube detection state. It deliberately excludes
-oracle-only object rotation and angular velocity.
-
-The IK prioritizes xyz, prefers a top-down grasp posture where reachable, and keeps wrist roll near
-the base-pan compensation. Joint position and per-step velocity bounds are part of the IK action
-parameterization rather than a post-policy rate filter. The FK check uses 3 mm clearance for arm
-links and 0.5 mm for fingers so a valid table grasp is not rejected. These paths are shared by
-simulation and deployment. Replace the provisional motion and latency values with hardware
-measurements before physical rollout.
-
-`SO101FetchParityEnv` remains as the earlier 50-step Fetch-shaped diagnostic baseline.
-
-## Repository
-
-```text
-agent/              SAC, goal normalization, replay, and shared training
-fetch/              official Fetch environment adapter
-so101/              Fetch-parity and deployment-oriented SO-101 environments
-scripts/             executable training, evaluation, and calibration entry points
-configs/             fixed SO-101 evaluation tasks and camera validation points
-tests/               unit and end-to-end smoke tests
-```
-
-`fetch/` and `so101/` do not import each other. Their parity runs use the same code in `agent/`,
-so the robot model and reachable reset bounds are the meaningful experimental differences.
 
 ## Setup
 
-Miniconda or Miniforge is required. The single development environment is named `so101`.
-
 ```bash
-conda env create --solver libmamba -f environment.yml
+conda env create -f environment.yml
 conda activate so101
-pytest -q
 python scripts/smoke_sim.py
+pytest -q
 ```
 
-Update an existing environment with:
+On a headless Linux machine, set `MUJOCO_GL=egl` for commands that render.
+
+## SO-101 training
+
+The cube starts on the table outside a green square frame. The frame has a
+111 × 111 mm outer footprint, 16 mm walls, and a 19 mm height. Its 79 × 79 mm
+opening exposes the table. The goal is the center of the frame at cube resting
+height. An episode ends on a successful placement or after 250 steps at 25 Hz.
+Success requires grasping and lifting the cube above the rim, releasing it
+inside the opening, and leaving it fully inside on the table.
+
+The actor observes measured joints, gripper and cube
+positions, relative velocity, detection state, and the two latest issued commands.
+The observation has 37 values and the goal has three coordinates. Training uses
+simulator state by default. `--source vision` uses the RGB cube estimator.
+
+The actor supplies five increments from the previous issued joint target and an
+absolute gripper opening. The command rule bounds speed, acceleration, and joint
+angles, reserving braking distance at the position limits. The limits are 60°/s and
+180°/s² for the first four joints, and 90°/s and 270°/s² for wrist roll.
+MuJoCo uses position actuators with Kp 250, Kv 5, a 2.94 Nm force limit, and command
+delays of 40 ms for the arm and 80 ms for the gripper.
+
+Each minibatch draws half its transitions from demos and half from online replay.
+The physical frame stays at the recorded goal in replay because moving it changes
+collisions. RLPD starts from random weights with ten LayerNorm critics and 20
+critic updates per actor update. After 5,000 random steps, updates run during
+rollouts. The goal reward is −1 until a successful placement and 0 on success.
+The cost coefficient for changes in issued commands is 0.05, with scales of
+0.1 rad per arm joint and 50 opening units for the gripper.
 
 ```bash
-conda env update --solver libmamba -n so101 -f environment.yml --prune
+python scripts/collect_sim_demos.py \
+  --output data/so101_frame_demos.npz --episodes 50
+
+python scripts/train_so101_rlpd.py \
+  --demos data/so101_frame_demos.npz \
+  --run-dir runs/so101_frame_rlpd --steps 1000000
 ```
 
-On a headless Linux machine, prefix MuJoCo commands with `MUJOCO_GL=egl`.
+The scripted collector uses IK to generate successful placements. Demos record
+the command settings, observations, goals, actions, and rewards through the
+terminal step in a shared sim/real dataset format.
+To continue training, add `--resume runs/so101_frame_rlpd/checkpoint.pt` and use the
+same dataset, run directory, control settings, and reward.
+Pass `--task point` to the collector and trainer to use the original point-goal
+task with HER. Resuming a run uses the saved task by default.
 
-## Training
+Use `--num-envs 8 --utd-ratio 4` to collect from eight CPU MuJoCo workers
+with batched policy inference. Steps count transitions across all workers.
+Each transition after warmup schedules four critic updates and one actor
+update. On resume, workers start new episodes with new seeds.
 
-Deployment-compatible SO-101 training:
+`progress.csv` records updates and rollout metrics. Every 5,000 steps, the
+trainer saves a checkpoint and evaluates 100 fixed seeds. Evaluation reports
+successful releases and contact-confirmed lifts separately.
+
+## Fetch baseline
 
 ```bash
-MUJOCO_GL=egl python scripts/train_so101_sac.py \
-  --run-dir runs/so101-controller-seed0 \
-  --steps 1000000 \
-  --seed 0
+python scripts/train_fetch_sac.py --run-dir runs/fetch_sac --steps 1000000
 ```
 
-Earlier SO-101 Fetch-shaped diagnostic:
+## Export and evaluation
 
 ```bash
-MUJOCO_GL=egl python scripts/train_so101_parity_sac.py \
-  --run-dir runs/so101-parity-seed0 \
-  --steps 1000000 \
-  --seed 0
+python scripts/export_goal_policy.py \
+  --checkpoint runs/so101_frame_rlpd/best_checkpoint.pt --output data/deployment/actor.pt
+python scripts/evaluate_goal_policy.py --policy data/deployment/actor.pt \
+  --output data/deployment/evaluation --episodes 100 --record-seed 1000000
 ```
 
-Legacy history/curriculum experiment:
-
-```bash
-MUJOCO_GL=egl python scripts/train_gc_sac.py \
-  --run-dir runs/so101-seed0 \
-  --steps 1000000 \
-  --seed 0
-```
-
-Official Fetch control baseline:
-
-```bash
-MUJOCO_GL=egl python scripts/train_fetch_sac.py \
-  --run-dir runs/fetch-seed0 \
-  --steps 1000000 \
-  --seed 0
-```
-
-Fetch and the new SO-101 run share the same SAC implementation, running normalization, sparse
-goal reward, and sample-time future HER with `k=4`. Their controller and horizon intentionally
-differ because SO-101 training uses actions the physical arm can execute.
-
-Evaluate an exported SO-101 policy with the fixed 20-task suite:
-
-```bash
-python scripts/evaluate_gc_sac.py \
-  --policy runs/so101-seed0/policy_001000000.pt \
-  --output runs/so101-seed0/evaluation.json
-```
+Frame evaluation reports placement success, lift, and time to successful
+placement. A recorded episode includes a video and FK clearance checks for the
+issued commands. `GoalJointPolicy` loads the actor and frozen normalization on
+the CPU. Saved point-goal runs and actors use their original environment.
 
 ## Hardware preparation
 
-Hardware support is intentionally not installed in the default environment:
+Install the hardware tools with `pip install -e '.[hardware]'`. The RealSense
+commands use `pyrealsense2` from the SDK installation.
 
 ```bash
-python -m pip install -e '.[hardware]'
+python scripts/check_realsense.py --list
+python scripts/check_realsense.py --usb2-lowres --output data/cameras/check_001
+python scripts/rgbd_camera.py capture --serial SERIAL --output data/cameras/board_001
+python scripts/rgbd_camera.py calibrate --snapshot data/cameras/board_001 \
+  --board-frame --output data/cameras/calibration.json
+python scripts/rgbd_camera.py benchmark --calibration data/cameras/calibration.json \
+  --output data/cameras/benchmark_001
 ```
 
-The camera workflow is `capture_checkerboard.py -> calibrate_camera.py ->
-measure_camera_accuracy.py`. `measure_servo_response.py` is dry-run by default and requires both
-`--execute` and an interactive `MOVE` confirmation before it can move the arm. Replace all default
-motion limits with measured values before physical policy execution.
+The USB 2 low-resolution mode requests RGB 424×240 at 30 fps and depth
+480×270 at 60 fps. Calibration also writes a point list for the `accuracy`
+command. Use a surveyed board origin and orientation in the robot frame for
+deployment coordinates.
 
-The camera, policy inference, rate limits, FK check, and robot control run locally on the M1 Mac.
-The GPU server is used only for training.
+```bash
+python scripts/measure_servo_response.py --joint shoulder_pan --step-deg 2 --repeats 5
+python scripts/measure_servo_response.py --analyze data/so101_sysid/ours_pan_001
+```
+
+The servo measurement command previews the trial plan. To collect, provide
+`--port`, `--robot-id`, `--output`, and `--execute` after LeRobot calibration.
+Commands default to 25 Hz with separate feedback timestamps.
+
+For robot commands, initialize `JointTargetController` from measured arm angles
+and call `LeRobotSO101.send_joint_action` once per control tick. Record the issued
+targets in the observation history. The camera-to-policy loop and robot-frame
+calibration must be validated on hardware before policy deployment.

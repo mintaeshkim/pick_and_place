@@ -4,13 +4,13 @@ import cv2
 import numpy as np
 import pytest
 
-from so101.camera_calibration import (
+from envs.so101.camera_calibration import (
     calibrate_intrinsics,
     estimate_table_calibration,
     find_checkerboard,
     table_from_board,
 )
-from so101.vision import CameraCalibration
+from envs.so101.vision import CameraCalibration
 
 
 def checkerboard_image(pattern: tuple[int, int], square: int = 50) -> np.ndarray:
@@ -79,6 +79,25 @@ def test_camera_calibration_round_trip(tmp_path: Path) -> None:
     np.testing.assert_allclose(loaded.camera_to_world, calibration.camera_to_world)
     np.testing.assert_allclose(loaded.distortion, calibration.distortion)
     assert loaded.image_size == (640, 480)
+
+
+def test_classic_detector_fallback_refines_low_resolution_colored_board(monkeypatch) -> None:
+    pattern = (7, 7)
+    image = checkerboard_image(pattern, square=12)
+    image[np.all(image == 0, axis=2)] = (50, 145, 170)
+    image = cv2.copyMakeBorder(image, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=(210, 210, 210))
+    image = cv2.GaussianBlur(image, (3, 3), 0.6)
+    monkeypatch.setattr(cv2, "findChessboardCornersSB", lambda *args, **kwargs: (False, None))
+
+    corners = find_checkerboard(image, pattern)
+
+    assert corners is not None
+    assert corners.shape == (49, 2)
+    expected = np.mgrid[:7, :7].T.reshape(-1, 2) * 12 + 31.5
+    if np.linalg.norm(corners[0] - expected[0]) > np.linalg.norm(corners[-1] - expected[0]):
+        corners = corners[::-1]
+    np.testing.assert_allclose(corners, expected, atol=0.25)
+    assert find_checkerboard(image, (8, 8)) is None
 
 
 def test_table_from_board_keeps_a_right_handed_frame() -> None:
