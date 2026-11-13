@@ -1,6 +1,7 @@
 """SO-101 goal environment with command-relative joint actions."""
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, ClassVar
 
 import gymnasium as gym
@@ -9,14 +10,17 @@ from gymnasium import spaces
 from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
-from envs.so101.config import ControlConfig, TaskConfig, VisionConfig
-from envs.so101.contracts import CubeEstimate, Observation
-from envs.so101.control import JointTargetController
-from envs.so101.normalization import JointPolicyCodec
-from envs.so101.simulation import FRAME_HEIGHT_M, FRAME_INNER_HALF_M, FRAME_OUTER_HALF_M, World
-from envs.so101.vision import ColorCubeEstimator
+from envs.so101_state.config import COMMAND_HISTORY_STEPS, ControlConfig, TaskConfig
+from envs.so101_state.control import JointTargetController
+from envs.so101_state.normalization import JointPolicyCodec
+from envs.so101_state.simulation import (
+    ASSETS,
+    FRAME_HEIGHT_M,
+    FRAME_INNER_HALF_M,
+    FRAME_OUTER_HALF_M,
+    World,
+)
 
-COMMAND_HISTORY_STEPS = 2
 SO101_TASK = TaskConfig(
     goal_type="frame",
     goal_xyz_low_m=(0.22, -0.04, 0.015),
@@ -40,44 +44,41 @@ SO101_CONTROL = ControlConfig(
 
 
 class GoalObservationEncoder:
-    """Measured state and issued commands, available in simulation and on hardware."""
+    """State baseline observation layout, including the issued command history."""
 
     def __init__(self, fps: int):
         self.fps = fps
-        self.previous_relative_position = np.zeros(3, dtype=np.float32)
-        self.previous_detection = False
+        self.previous_relative_position: NDArray | None = None
         self.command_history = np.zeros((COMMAND_HISTORY_STEPS, 6), dtype=np.float32)
 
     def reset(self, initial_command: NDArray) -> None:
-        self.previous_detection = False
+        self.previous_relative_position = None
         self.command_history[:] = initial_command
 
     def record_command(self, command: NDArray) -> None:
         self.command_history[1] = self.command_history[0]
         self.command_history[0] = command
 
-    def encode(self, sample: Observation) -> NDArray:
-        cube = sample.cube.position_m
-        gripper = sample.gripper_position_m
+    def encode(
+        self, cube: NDArray, gripper: NDArray, joints: NDArray, velocities: NDArray
+    ) -> NDArray:
         relative = cube - gripper
         relative_velocity = (
             (relative - self.previous_relative_position) * self.fps
-            if sample.cube.detected and self.previous_detection
+            if self.previous_relative_position is not None
             else np.zeros(3, dtype=np.float32)
         )
-        if sample.cube.detected:
-            self.previous_relative_position = relative.copy()
-        self.previous_detection = sample.cube.detected
+        self.previous_relative_position = relative
         return np.concatenate(
             (
                 gripper,
                 cube,
                 relative,
-                sample.joint_position_deg,
-                sample.joint_velocity_deg_s,
-                [sample.gripper_opening],
+                joints[:5],
+                velocities,
+                joints[5:6],
                 relative_velocity,
-                [float(sample.cube.detected), sample.cube.confidence],
+                [1.0, 1.0],  # Constant detection fields in the state checkpoint contract.
                 self.command_history.ravel(),
             ),
             dtype=np.float32,
@@ -85,17 +86,19 @@ class GoalObservationEncoder:
 
 
 class SO101GoalEnv(gym.Env):
-    """Train and evaluate bounded joint commands using state or camera estimates."""
+    """Train and evaluate bounded joint commands using simulator state."""
 
     metadata: ClassVar = {"render_modes": ["rgb_array"], "render_fps": SO101_TASK.fps}
 
     def __init__(
         self,
-        observation_source: str = "oracle",
-        image_size: tuple[int, int] = (120, 160),
         task: TaskConfig = SO101_TASK,
         control: ControlConfig = SO101_CONTROL,
         command_change_weight: float = 0.05,
+        *,
+        render_mode: str | None = None,
+        image_size: tuple[int, int] = (120, 160),
+        assets_dir: Path = ASSETS,
     ):
         super().__init__()
         if task.fps != control.fps:
@@ -104,8 +107,8 @@ class SO101GoalEnv(gym.Env):
             raise ValueError(f"task must use the {SO101_GOAL_SPEC.horizon}-step horizon")
         if not np.isfinite(task.success_radius_m) or task.success_radius_m <= 0:
             raise ValueError("success radius must be finite and positive")
-        if observation_source not in ("vision", "oracle"):
-            raise ValueError(f"unknown observation source: {observation_source}")
+        if render_mode not in (None, "rgb_array"):
+            raise ValueError(f"unsupported render mode: {render_mode}")
         if not 0.0 <= task.air_goal_probability <= 1.0:
             raise ValueError("air goal probability must be between zero and one")
         if task.air_goal_height_m[0] > task.air_goal_height_m[1]:
@@ -121,14 +124,14 @@ class SO101GoalEnv(gym.Env):
             terminal_success=task.goal_type == "frame",
         )
         self.task, self.control_config = task, control
-        self.observation_source = observation_source
+        self.render_mode = render_mode
         self.world = World(
             control,
             *image_size,
-            render_enabled=observation_source == "vision",
+            render_enabled=render_mode == "rgb_array",
             with_frame=self.goal_spec.terminal_success,
+            assets_dir=assets_dir,
         )
-        self.estimator = ColorCubeEstimator(VisionConfig())
         self.joint_controller = JointTargetController(control)
         self.codec = JointPolicyCodec(control)
         self.encoder = GoalObservationEncoder(task.fps)
@@ -207,25 +210,16 @@ class SO101GoalEnv(gym.Env):
 
     def _observation(self) -> tuple[dict[str, NDArray], dict[str, Any]]:
         cube = self.world.cube_position
-        estimate = (
-            self.estimator.estimate(self.world.render(), self.world.camera_calibration())
-            if self.observation_source == "vision"
-            else CubeEstimate(cube, True, 1.0)
-        )
-        joints = self.world.joint_state()
-        sample = Observation(
-            estimate,
-            joints[:5],
-            self.world.joint_velocity(),
-            float(joints[5]),
-            self.world.gripper_position,
-            self.goal_xyz,
-            self.steps / self.task.fps,
-        )
         error = float(np.linalg.norm(cube - self.goal_xyz))
+        cube_state = cube.astype(np.float32)
         observation = {
-            "observation": self.encoder.encode(sample),
-            "achieved_goal": sample.cube.position_m.copy(),
+            "observation": self.encoder.encode(
+                cube_state,
+                self.world.gripper_position.astype(np.float32),
+                self.world.joint_state(),
+                self.world.joint_velocity(),
+            ),
+            "achieved_goal": cube_state,
             "desired_goal": self.goal_xyz.astype(np.float32),
         }
         contacts = self.world.cube_contacts
@@ -234,8 +228,6 @@ class SO101GoalEnv(gym.Env):
             "is_success": error <= self.task.success_radius_m,
             "goal_distance_m": error,
             "cube_position_true_m": cube,
-            "cube_position_estimated_m": estimate.position_m,
-            "cube_detected": estimate.detected,
             "goal_xyz_m": self.goal_xyz.copy(),
             "max_cube_height_m": self.max_cube_height_m,
             "cube_gripper_contact": gripper_contact,

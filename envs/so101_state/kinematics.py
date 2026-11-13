@@ -4,9 +4,9 @@ import mujoco
 import numpy as np
 from numpy.typing import NDArray
 
-from envs.so101.config import ControlConfig
-from envs.so101.contracts import ARM_JOINTS, JointAction
-from envs.so101.control import SafetyResult, braking_speed
+from envs.so101_state.config import ControlConfig
+from envs.so101_state.contracts import ARM_JOINTS, JointAction
+from envs.so101_state.control import SafetyResult, braking_speed
 
 
 class MujocoIK:

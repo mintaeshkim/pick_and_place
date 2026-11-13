@@ -6,8 +6,8 @@ import torch
 
 from agent.goal import GoalNormalizer
 from agent.rlpd import RLPDAgent, RLPDConfig
-from envs.so101.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK
-from envs.so101.goal_policy import GoalJointPolicy
+from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK
+from envs.so101_state.goal_policy import GoalJointPolicy
 
 
 def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp_path):

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "so101-pick-place"
 version = "0.1.0"
-description = "Deployment-first vision-based pick and place for the SO-101"
+description = "SO-101 pick and place in MuJoCo"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -25,16 +25,18 @@ include = ["agent", "agent.*", "envs", "envs.*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-"envs.so101" = [
+"envs.so101_state" = [
   "assets/*.xml",
   "assets/textures/*.png",
   "assets/robotstudio_so101/*.xml",
   "assets/robotstudio_so101/LICENSE",
   "assets/robotstudio_so101/assets/*.stl",
 ]
+"envs.so101_vision" = ["assets/*.xml", "assets/robotstudio_so101/*.xml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100

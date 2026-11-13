@@ -12,9 +12,9 @@ import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
-from envs.so101.config import TaskConfig
-from envs.so101.demos import DemoDataset
-from envs.so101.env import (
+from envs.so101_state.config import TaskConfig
+from envs.so101_state.demos import DemoDataset
+from envs.so101_state.env import (
     SO101_CONTROL,
     SO101_GOAL_SPEC,
     SO101_TASK,
@@ -34,8 +34,10 @@ def main() -> None:
     parser.add_argument("--num-envs", type=int, help="Parallel CPU environments (default: 1)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    parser.add_argument("--source", choices=("oracle", "vision"), default="oracle")
-    parser.add_argument("--eval-source", choices=("oracle", "vision"), default="oracle")
+    parser.add_argument("--source", choices=("oracle",), default="oracle", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--eval-source", choices=("oracle",), default="oracle", help=argparse.SUPPRESS
+    )
     parser.add_argument("--hidden-dims", type=int, nargs="+", default=(256, 256))
     parser.add_argument("--num-critics", type=int, default=10)
     parser.add_argument("--utd-ratio", type=int, default=20)
@@ -124,14 +126,12 @@ def main() -> None:
     )
     make_env = partial(
         SO101GoalEnv,
-        observation_source=args.source,
         task=task,
         control=control,
         command_change_weight=args.command_change_weight,
     )
     env = training_env = make_env()
     evaluation_env = SO101GoalEnv(
-        observation_source=args.eval_source,
         task=task,
         control=control,
         command_change_weight=args.command_change_weight,

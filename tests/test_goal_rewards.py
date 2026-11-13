@@ -5,9 +5,9 @@ import pytest
 import torch
 
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
-from envs.so101.config import TaskConfig
-from envs.so101.env import SO101GoalEnv
-from envs.so101.evaluation import evaluate_goal_policy
+from envs.so101_state.config import TaskConfig
+from envs.so101_state.env import SO101GoalEnv
+from envs.so101_state.evaluation import evaluate_goal_policy
 
 
 def make_env():

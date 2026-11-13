@@ -44,18 +44,20 @@ class Actor(nn.Module):
         mean, log_std = self.network(state).chunk(2, dim=-1)
         return mean, log_std.clamp(self.log_std_min, self.log_std_max)
 
-    def distribution(self, state: torch.Tensor) -> TransformedDistribution:
-        mean, log_std = self(state)
+    def distribution(self, state: torch.Tensor, *inputs: torch.Tensor) -> TransformedDistribution:
+        mean, log_std = self(state, *inputs)
         base = Independent(Normal(mean, log_std.exp()), 1)
         return TransformedDistribution(base, [TanhTransform(cache_size=1)])
 
-    def sample(self, state: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        distribution = self.distribution(state)
+    def sample(
+        self, state: torch.Tensor, *inputs: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        distribution = self.distribution(state, *inputs)
         action = distribution.rsample()
         return action, distribution.log_prob(action).unsqueeze(-1)
 
-    def deterministic(self, state: torch.Tensor) -> torch.Tensor:
-        return torch.tanh(self(state)[0])
+    def deterministic(self, state: torch.Tensor, *inputs: torch.Tensor) -> torch.Tensor:
+        return torch.tanh(self(state, *inputs)[0])
 
 
 class TwinCritic(nn.Module):
@@ -76,11 +78,15 @@ class SACAgent:
         action_dim: int,
         config: SACConfig | None = None,
         device: str | torch.device = "cpu",
+        *,
+        actor: Actor | None = None,
     ):
         self.config = config or SACConfig()
         self.state_dim, self.action_dim = state_dim, action_dim
         self.device = torch.device(device)
-        self.actor = Actor(state_dim, action_dim, self.config).to(self.device)
+        self.actor = (actor if actor is not None else Actor(state_dim, action_dim, self.config)).to(
+            self.device
+        )
         self.critic = self._make_critic().to(self.device)
         self.target_critic = copy.deepcopy(self.critic).requires_grad_(False)
         self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=self.config.actor_lr)
@@ -106,16 +112,29 @@ class SACAgent:
     def alpha(self) -> torch.Tensor:
         return self.log_alpha.exp()
 
-    def act(self, state: NDArray, deterministic: bool = False) -> NDArray:
+    def act(
+        self, state: NDArray, deterministic: bool = False, *, rgb: NDArray | None = None
+    ) -> NDArray:
         tensor = torch.as_tensor(state, dtype=torch.float32, device=self.device)
         single = tensor.ndim == 1
+        inputs = (tensor,)
+        if rgb is not None:
+            inputs += (torch.as_tensor(rgb, device=self.device),)
         if single:
-            tensor = tensor.unsqueeze(0)
+            inputs = tuple(value.unsqueeze(0) for value in inputs)
         with torch.no_grad():
             action = (
-                self.actor.deterministic(tensor) if deterministic else self.actor.sample(tensor)[0]
+                self.actor.deterministic(*inputs)
+                if deterministic
+                else self.actor.sample(*inputs)[0]
             )
         return (action[0] if single else action).cpu().numpy()
+
+    @staticmethod
+    def _actor_inputs(batch: dict[str, torch.Tensor], prefix: str = "") -> tuple[torch.Tensor, ...]:
+        if prefix + "rgb" in batch:
+            return batch[prefix + "proprio"], batch[prefix + "rgb"]
+        return (batch[prefix + "state"],)
 
     def _update_critic(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
         state, action = batch["state"], batch["action"]
@@ -125,7 +144,9 @@ class SACAgent:
             batch["terminated"],
         )
         with torch.no_grad():
-            next_action, next_log_probability = self.actor.sample(next_state)
+            next_action, next_log_probability = self.actor.sample(
+                *self._actor_inputs(batch, "next_")
+            )
             target_q = torch.minimum(*self.target_critic(next_state, next_action))
             target = reward + self.config.gamma * (1.0 - terminated) * (
                 target_q - self.alpha.detach() * next_log_probability
@@ -148,7 +169,7 @@ class SACAgent:
     def _update_actor(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
         state = batch["state"]
         self.critic.requires_grad_(False)
-        policy_action, log_probability = self.actor.sample(state)
+        policy_action, log_probability = self.actor.sample(*self._actor_inputs(batch))
         policy_q = self._policy_q(state, policy_action)
         actor_loss = (self.alpha.detach() * log_probability - policy_q).mean()
         self.actor_optimizer.zero_grad(set_to_none=True)

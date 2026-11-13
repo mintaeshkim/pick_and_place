@@ -8,8 +8,8 @@ import torch
 
 from agent.goal import GoalNormalizer, GoalSpec
 from agent.sac import Actor, SACConfig
-from envs.so101.config import ControlConfig, TaskConfig
-from envs.so101.env import SO101_GOAL_SPEC
+from envs.so101_state.config import ControlConfig, TaskConfig
+from envs.so101_state.env import SO101_GOAL_SPEC
 
 
 class GoalJointPolicy:

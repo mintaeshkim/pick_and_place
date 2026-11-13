@@ -11,10 +11,10 @@ from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
-from envs.so101.contracts import JointAction
-from envs.so101.env import SO101_GOAL_SPEC, SO101GoalEnv
-from envs.so101.kinematics import MujocoIK
-from envs.so101.normalization import ActionBoundsError
+from envs.so101_state.contracts import JointAction
+from envs.so101_state.env import SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101_state.kinematics import MujocoIK
+from envs.so101_state.normalization import ActionBoundsError
 
 DEMO_SCHEMA_VERSION = 2
 

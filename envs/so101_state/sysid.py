@@ -11,8 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from envs.so101.config import ControlConfig
-from envs.so101.contracts import ARM_JOINTS
+from envs.so101_state.config import ControlConfig
+from envs.so101_state.contracts import ARM_JOINTS
 
 JOINTS = (*ARM_JOINTS, "gripper")
 EVENT_FIELDS = [

@@ -116,6 +116,13 @@ def _mean_metrics(metrics: list[dict[str, float]]) -> dict[str, float]:
     return {key: float(np.mean([metric[key] for metric in metrics])) for key in metrics[0]}
 
 
+def _act(agent, observation, normalizer, deterministic=False):
+    if "actor" in observation:
+        actor = observation["actor"]
+        return agent.act(actor["proprio"], deterministic=deterministic, rgb=actor["rgb"])
+    return agent.act(normalizer.state(observation), deterministic=deterministic)
+
+
 def evaluate_goal_env(
     env: gym.Env,
     agent: SACAgent,
@@ -131,7 +138,7 @@ def evaluate_goal_env(
         streak = longest = 0
         terminated = truncated = False
         while not (terminated or truncated):
-            action = agent.act(normalizer.state(observation), deterministic=True)
+            action = _act(agent, observation, normalizer, deterministic=True)
             observation, reward, terminated, truncated, info = env.step(action)
             episode_return += float(reward)
             offset_sum += float(info.get("reward_offset", 0.0))
@@ -198,7 +205,8 @@ def _load_checkpoint(
     rng: np.random.Generator,
     demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> tuple[int, int]:
-    payload = torch.load(path, map_location=agent.device, weights_only=False)
+    device = "cpu" if replay.actor_shapes else agent.device
+    payload = torch.load(path, map_location=device, weights_only=False)
     if payload.get("schema_version") != 1:
         raise ValueError("unsupported goal-training checkpoint schema")
     if payload.get("stage", "online") != "online":
@@ -249,6 +257,15 @@ def train_goal_agent(
     parallel = isinstance(env, gym.vector.VectorEnv)
     if parallel and (not is_rlpd or env.autoreset_mode != gym.vector.AutoresetMode.DISABLED):
         raise ValueError("parallel collection requires RLPD and explicit environment resets")
+    space = getattr(env, "single_observation_space" if parallel else "observation_space", None)
+    actor_space = space.spaces.get("actor") if isinstance(space, gym.spaces.Dict) else None
+    actor_shapes = (
+        {name: (field.shape, field.dtype) for name, field in actor_space.spaces.items()}
+        if actor_space is not None
+        else None
+    )
+    if parallel and actor_shapes:
+        raise ValueError("RGB rollout collection uses one environment")
     demo_fraction = 0.5 if is_rlpd else 0.0
     if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
@@ -267,6 +284,7 @@ def train_goal_agent(
         spec.success_radius,
         config.seed,
         terminal_success=spec.terminal_success,
+        actor_shapes=actor_shapes,
     )
     demo_replay = None
     if demonstrations:
@@ -280,6 +298,7 @@ def train_goal_agent(
             spec.success_radius,
             config.seed + 1,
             terminal_success=spec.terminal_success,
+            actor_shapes=actor_shapes,
         )
         for demonstration in demonstrations:
             demo_replay.add_episode(demonstration)
@@ -507,6 +526,7 @@ def train_goal_agent(
         observations = [np.asarray(observation["observation"])]
         achieved_goals = [np.asarray(observation["achieved_goal"])]
         desired_goal = np.asarray(observation["desired_goal"], dtype=np.float32)
+        actor_observations = [observation["actor"]] if actor_shapes else None
         actions, terminated_flags, reward_offsets = [], [], []
         episode_return = 0.0
         started = time.perf_counter()
@@ -515,15 +535,16 @@ def train_goal_agent(
         streak = longest_lift = 0
 
         for _ in range(min(spec.horizon, config.total_steps - step)):
-            state = normalizer.state(observation)
             action = (
                 rng.uniform(-1.0, 1.0, spec.action_dim).astype(np.float32)
                 if step < config.random_steps
-                else agent.act(state)
+                else _act(agent, observation, normalizer)
             )
             observation, reward, terminated, truncated, info = env.step(action)
             observations.append(np.asarray(observation["observation"]))
             achieved_goals.append(np.asarray(observation["achieved_goal"]))
+            if actor_observations is not None:
+                actor_observations.append(observation["actor"])
             actions.append(action)
             terminated_flags.append(terminated)
             reward_offsets.append(float(info.get("reward_offset", 0.0)))
@@ -544,6 +565,14 @@ def train_goal_agent(
                 np.asarray(actions, dtype=np.float32),
                 np.asarray(terminated_flags, dtype=np.float32),
                 np.asarray(reward_offsets, dtype=np.float32),
+                (
+                    {
+                        name: np.stack([obs[name] for obs in actor_observations])
+                        for name in actor_shapes
+                    }
+                    if actor_observations is not None
+                    else None
+                ),
             )
         )
         normalizer.update(np.asarray(observations), np.asarray(achieved_goals), desired_goal)

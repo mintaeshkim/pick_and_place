@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from envs.so101.demos import DemoDataset, ScriptedDemonstrator
-from envs.so101.env import SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101_state.demos import DemoDataset, ScriptedDemonstrator
+from envs.so101_state.env import SO101_GOAL_SPEC, SO101GoalEnv
 
 
 def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None:

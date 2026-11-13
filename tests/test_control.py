@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from envs.so101.contracts import JointAction
-from envs.so101.control import JointTargetController
-from envs.so101.env import SO101_CONTROL, SO101GoalEnv
-from envs.so101.hardware import LeRobotSO101
+from envs.so101_state.contracts import JointAction
+from envs.so101_state.control import JointTargetController
+from envs.so101_state.env import SO101_CONTROL, SO101GoalEnv
+from envs.so101_state.hardware import LeRobotSO101
 
 
 def test_command_relative_controller_brakes_at_joint_bounds() -> None:

@@ -9,17 +9,22 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MUJOCO_GL: osmesa
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
       - uses: conda-incubator/setup-miniconda@v3
         with:
           activate-environment: so101
-          environment-file: environment.yml
+          python-version: '3.12'
+          channels: conda-forge
+          channel-priority: strict
           auto-activate-base: false
       - run: sudo apt-get update && sudo apt-get install -y libosmesa6
-      - shell: bash -el {0}
-        run: ruff check .
-      - shell: bash -el {0}
-        run: ruff format --check .
-      - shell: bash -el {0}
-        run: pytest -q
+      - run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.4'
+          python -m pip install -e '.[dev,train]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python -m pytest -q

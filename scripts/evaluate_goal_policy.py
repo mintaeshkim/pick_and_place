@@ -9,10 +9,10 @@ import cv2
 import mujoco
 import torch
 
-from envs.so101.env import SO101GoalEnv
-from envs.so101.evaluation import evaluate_goal_policy as evaluate
-from envs.so101.goal_policy import GoalJointPolicy
-from envs.so101.kinematics import MujocoPathChecker
+from envs.so101_state.env import SO101GoalEnv
+from envs.so101_state.evaluation import evaluate_goal_policy as evaluate
+from envs.so101_state.goal_policy import GoalJointPolicy
+from envs.so101_state.kinematics import MujocoPathChecker
 
 
 def record_episode(policy, env, seed, scale, output):

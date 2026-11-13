@@ -8,7 +8,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from agent.sac import SACAgent, SACConfig
+from agent.sac import Actor, SACAgent, SACConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +67,16 @@ class EnsembleCritic(nn.Module):
 
 
 class RLPDAgent(SACAgent):
-    def __init__(self, state_dim, action_dim, config: RLPDConfig | None = None, device="cpu"):
-        super().__init__(state_dim, action_dim, config or RLPDConfig(), device)
+    def __init__(
+        self,
+        state_dim,
+        action_dim,
+        config: RLPDConfig | None = None,
+        device="cpu",
+        *,
+        actor: Actor | None = None,
+    ):
+        super().__init__(state_dim, action_dim, config or RLPDConfig(), device, actor=actor)
         self.critic_updates = self.actor_updates = 0
 
     def _make_critic(self) -> EnsembleCritic:
@@ -81,7 +89,7 @@ class RLPDAgent(SACAgent):
 
     @torch.no_grad()
     def _critic_target(self, batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
-        action, logp = self.actor.sample(batch["next_state"])
+        action, logp = self.actor.sample(*self._actor_inputs(batch, "next_"))
         indices = torch.randperm(self.config.num_critics, device=self.device)[
             : self.config.target_subset_size
         ]

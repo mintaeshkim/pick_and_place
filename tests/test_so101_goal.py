@@ -1,11 +1,11 @@
 import numpy as np
 import pytest
 
-from envs.so101.config import ControlConfig
-from envs.so101.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
-from envs.so101.kinematics import MujocoIK
-from envs.so101.normalization import JointPolicyCodec
-from envs.so101.simulation import HOME, build_model
+from envs.so101_state.config import ControlConfig
+from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101_state.kinematics import MujocoIK
+from envs.so101_state.normalization import JointPolicyCodec
+from envs.so101_state.simulation import HOME, build_model
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:

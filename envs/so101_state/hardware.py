@@ -8,8 +8,8 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
-from envs.so101.contracts import ALL_JOINTS, JointAction
-from envs.so101.control import JointTargetController
+from envs.so101_state.contracts import ALL_JOINTS, JointAction
+from envs.so101_state.control import JointTargetController
 
 
 class LeRobotSO101:
