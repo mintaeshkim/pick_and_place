@@ -3,8 +3,9 @@
 import csv
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
+from math import ceil
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from agent.goal import GoalNormalizer, GoalSpec
+from agent.goal import GoalNormalizer, GoalSpec, goal_policy_state
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import RLPDAgent
 from agent.sac import SACAgent
@@ -31,6 +32,47 @@ class GoalTrainingConfig:
     evaluation_interval: int = 50_000
     evaluation_episodes: int = 100
     seed: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TeacherRegularization:
+    action: Callable[[torch.Tensor], torch.Tensor]
+    initial_weight: float
+    start_step: int = 0
+    end_step: int | None = None
+
+    def __post_init__(self) -> None:
+        if not np.isfinite(self.initial_weight) or self.initial_weight <= 0:
+            raise ValueError("teacher weight must be positive and finite")
+        if self.end_step is None:
+            if self.start_step != 0:
+                raise ValueError("teacher decay start requires an end step")
+        elif not 0 <= self.start_step < self.end_step:
+            raise ValueError("teacher decay requires an increasing step range")
+
+    def weight_at(self, step: int) -> float:
+        if self.end_step is None:
+            return self.initial_weight
+        remaining = (self.end_step - step) / (self.end_step - self.start_step)
+        return self.initial_weight * min(1.0, max(0.0, remaining))
+
+
+@dataclass(frozen=True, slots=True)
+class JumpStart:
+    action: Callable[[torch.Tensor], torch.Tensor]
+    guide_steps: int
+    decay_start: int
+    decay_end: int
+
+    def __post_init__(self) -> None:
+        if self.guide_steps < 1 or not 0 <= self.decay_start < self.decay_end:
+            raise ValueError("JSRL requires positive guide steps and an increasing decay range")
+
+    def guide_limit(self, step: int, horizon: int) -> int:
+        if step < self.decay_start:
+            return horizon - 1
+        fraction = max(0.0, (self.decay_end - step) / (self.decay_end - self.decay_start))
+        return min(horizon - 1, ceil(self.guide_steps * fraction))
 
 
 class _CSVLogger:
@@ -77,20 +119,43 @@ def _lift_streak(info: dict[str, Any], streak: int) -> int:
     return streak + 1 if lifted else 0
 
 
+def _observation_slice(observation, index):
+    return {
+        name: _observation_slice(value, index) if isinstance(value, dict) else value[index]
+        for name, value in observation.items()
+    }
+
+
 class _Rollout:
-    def __init__(self, index: int, observation: dict[str, Any]):
+    def __init__(self, index: int, observation: dict[str, Any], guide_limit: int = 0):
         self.index = index
-        self.observations = [observation["observation"]]
-        self.achieved_goals = [observation["achieved_goal"]]
-        self.goal = observation["desired_goal"]
+        self.guide_limit = guide_limit
+        self.guide_steps = 0
+        self.lifted_by_guide = False
+        self.observations, self.achieved_goals = [], []
+        self.actor_observations = {name: [] for name in observation.get("actor", {})}
+        self.goal = observation["desired_goal"].copy()
+        self._record_observation(observation)
         self.actions, self.terminated, self.offsets = [], [], []
         self.total_reward = 0.0
         self.streak = self.longest_lift = 0
         self.info: dict[str, Any] = {}
 
+    @property
+    def guiding(self) -> bool:
+        return len(self.actions) < self.guide_limit and not self.lifted_by_guide
+
+    def _record_observation(self, observation) -> None:
+        self.observations.append(observation["observation"].copy())
+        self.achieved_goals.append(observation["achieved_goal"].copy())
+        for name, values in self.actor_observations.items():
+            values.append(observation["actor"][name].copy())
+
     def append(self, observation, action, reward, terminated, info) -> None:
-        self.observations.append(observation["observation"])
-        self.achieved_goals.append(observation["achieved_goal"])
+        if self.guiding:
+            self.guide_steps += 1
+            self.lifted_by_guide = bool(info["picked"])
+        self._record_observation(observation)
         self.actions.append(action)
         self.terminated.append(terminated)
         self.offsets.append(info.get("reward_offset", 0.0))
@@ -107,6 +172,7 @@ class _Rollout:
             np.asarray(self.actions, dtype=np.float32),
             np.asarray(self.terminated, dtype=np.float32),
             np.asarray(self.offsets, dtype=np.float32),
+            {name: np.stack(values) for name, values in self.actor_observations.items()} or None,
         )
 
 
@@ -234,6 +300,10 @@ def train_goal_agent(
     config: GoalTrainingConfig | None = None,
     resume: str | Path | None = None,
     demonstrations: Sequence[GoalEpisode] = (),
+    *,
+    teacher: TeacherRegularization | None = None,
+    jump_start: JumpStart | None = None,
+    save_best_checkpoint: bool = True,
 ) -> Path:
     config = config or GoalTrainingConfig()
     is_rlpd = isinstance(agent, RLPDAgent)
@@ -264,8 +334,10 @@ def train_goal_agent(
         if actor_space is not None
         else None
     )
-    if parallel and actor_shapes:
-        raise ValueError("RGB rollout collection uses one environment")
+    if teacher is not None and (not is_rlpd or not actor_shapes):
+        raise ValueError("teacher regularization requires visual RLPD")
+    if jump_start is not None and (not parallel or not actor_shapes or not spec.terminal_success):
+        raise ValueError("lift-based JSRL requires a vectorized visual placement environment")
     demo_fraction = 0.5 if is_rlpd else 0.0
     if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
@@ -355,6 +427,20 @@ def train_goal_agent(
             "mean_reward_offset_sum",
         ],
     )
+    teacher_log = (
+        _CSVLogger(run_dir / "teacher.csv", ["step", "teacher_weight", "teacher_mse"])
+        if teacher is not None else None
+    )
+    jsrl_log = (
+        _CSVLogger(
+            run_dir / "jsrl.csv",
+            [
+                "step", "episode", "guide_limit", "teacher_steps", "actor_steps",
+                "lifted_at_handoff", "success",
+            ],
+        )
+        if jump_start is not None else None
+    )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval
     checkpoint = run_dir / "checkpoint.pt"
@@ -377,7 +463,7 @@ def train_goal_agent(
             demo_replay=demo_replay,
         )
 
-    def update_agent() -> dict[str, float]:
+    def update_agent(transition_step: int) -> dict[str, float]:
         batch = sample_goal_batch(
             replay,
             demo_replay,
@@ -386,7 +472,19 @@ def train_goal_agent(
             agent.config.utd_ratio if is_rlpd else 1,
             agent.device,
         )
-        return agent.update(normalizer.normalize_batch(batch))
+        if teacher is None:
+            return agent.update(normalizer.normalize_batch(batch))
+        weight = teacher.weight_at(transition_step)
+        targets = None
+        if weight > 0:
+            online_count = config.batch_size - round(config.batch_size * demo_fraction)
+            actor_states = batch["state"][-config.batch_size :][:online_count]
+            with torch.no_grad():
+                targets = teacher.action(actor_states)
+        metrics = agent.update(
+            normalizer.normalize_batch(batch), teacher_actions=targets, teacher_weight=weight
+        )
+        return {"teacher_weight": weight, "teacher_mse": 0.0, **metrics}
 
     def save_and_evaluate() -> None:
         nonlocal next_checkpoint, next_evaluation, best_success_rate
@@ -409,17 +507,18 @@ def train_goal_agent(
             evaluations.write(evaluation)
             if evaluation["success_rate"] > best_success_rate:
                 best_success_rate = evaluation["success_rate"]
-                _save_checkpoint(
-                    best_checkpoint,
-                    agent,
-                    replay,
-                    normalizer,
-                    config,
-                    step,
-                    episode_index,
-                    rng,
-                    demo_replay,
-                )
+                if save_best_checkpoint:
+                    _save_checkpoint(
+                        best_checkpoint,
+                        agent,
+                        replay,
+                        normalizer,
+                        config,
+                        step,
+                        episode_index,
+                        rng,
+                        demo_replay,
+                    )
                 best_evaluation_path.write_text(json.dumps(evaluation, indent=2) + "\n")
             next_evaluation += config.evaluation_interval
 
@@ -435,10 +534,12 @@ def train_goal_agent(
             for offset, lane in enumerate(indices):
                 seeds[lane] = config.seed + episode_index + offset
             observation, _ = env.reset(seed=seeds, options={"reset_mask": mask})
+            guide_limit = jump_start.guide_limit(step, spec.horizon) if jump_start else 0
             for offset, lane in enumerate(indices):
                 rollouts[lane] = _Rollout(
                     episode_index + offset,
-                    {key: values[lane] for key, values in observation.items()},
+                    _observation_slice(observation, lane),
+                    guide_limit,
                 )
             episode_index += len(indices)
             return observation
@@ -450,20 +551,37 @@ def train_goal_agent(
         while step < config.total_steps:
             started = time.perf_counter()
             batch_steps = min(num_envs, config.total_steps - step)
-            random_count = min(batch_steps, max(0, config.random_steps - step))
             actions = np.zeros((num_envs, spec.action_dim), dtype=np.float32)
-            if random_count:
-                actions[:random_count] = rng.uniform(-1, 1, (random_count, spec.action_dim))
-            if random_count < batch_steps:
-                policy_observation = {
-                    key: values[random_count:batch_steps] for key, values in observation.items()
-                }
-                actions[random_count:batch_steps] = agent.act(normalizer.state(policy_observation))
+            if jump_start is not None:
+                guiding = np.array([rollouts[lane].guiding for lane in range(batch_steps)])
+                teacher_lanes = np.flatnonzero(guiding)
+                actor_lanes = np.flatnonzero(~guiding)
+                if teacher_lanes.size:
+                    observed_state = {
+                        key: observation[key][teacher_lanes]
+                        for key in ("observation", "desired_goal")
+                    }
+                    state = torch.as_tensor(
+                        goal_policy_state(observed_state, spec), device=agent.device
+                    )
+                    with torch.no_grad():
+                        actions[teacher_lanes] = jump_start.action(state).cpu().numpy()
+                if actor_lanes.size:
+                    actions[actor_lanes] = _act(
+                        agent, _observation_slice(observation, actor_lanes), normalizer
+                    )
+            else:
+                random_count = min(batch_steps, max(0, config.random_steps - step))
+                if random_count:
+                    actions[:random_count] = rng.uniform(-1, 1, (random_count, spec.action_dim))
+                if random_count < batch_steps:
+                    lanes = slice(random_count, batch_steps)
+                    actions[lanes] = _act(agent, _observation_slice(observation, lanes), normalizer)
             observation, rewards, terminated, truncated, infos = env.step(actions)
             finished = terminated | truncated
             for lane in range(batch_steps):
                 rollouts[lane].append(
-                    {key: values[lane] for key, values in observation.items()},
+                    _observation_slice(observation, lane),
                     actions[lane],
                     rewards[lane],
                     terminated[lane],
@@ -471,10 +589,10 @@ def train_goal_agent(
                 )
 
             # Update once per collected transition after warmup, with the same UTD as serial.
-            updates = max(0, step + batch_steps - max(step, config.update_after))
             if replay.size >= config.batch_size:
-                for _ in range(updates):
-                    metrics.append(update_agent())
+                first_update = max(step, config.update_after) + 1
+                for transition_step in range(first_update, step + batch_steps + 1):
+                    metrics.append(update_agent(transition_step))
             step += batch_steps
             if step == config.total_steps:
                 finished[:] = True
@@ -493,8 +611,22 @@ def train_goal_agent(
             training_seconds += time.perf_counter() - started
             if completed:
                 averaged = _mean_metrics(metrics)
+                if teacher_log is not None:
+                    teacher_log.write({"step": step, **averaged})
                 for rollout in completed:
                     info = rollout.info
+                    if jsrl_log is not None:
+                        jsrl_log.write(
+                            {
+                                "step": step,
+                                "episode": rollout.index,
+                                "guide_limit": rollout.guide_limit,
+                                "teacher_steps": rollout.guide_steps,
+                                "actor_steps": len(rollout.actions) - rollout.guide_steps,
+                                "lifted_at_handoff": int(rollout.lifted_by_guide),
+                                "success": int(info["is_success"]),
+                            }
+                        )
                     progress.write(
                         {
                             "step": step,
@@ -553,7 +685,7 @@ def train_goal_agent(
             streak = _lift_streak(info, streak)
             longest_lift = max(longest_lift, streak)
             if is_rlpd and replay.size >= max(config.update_after, config.batch_size):
-                metrics.append(update_agent())
+                metrics.append(update_agent(step))
             if terminated or truncated:
                 break
 
@@ -579,8 +711,10 @@ def train_goal_agent(
 
         if not is_rlpd and replay.size >= max(config.update_after, config.batch_size):
             for _ in range(len(actions) * config.updates_per_step):
-                metrics.append(update_agent())
+                metrics.append(update_agent(step))
         averaged = _mean_metrics(metrics)
+        if teacher_log is not None:
+            teacher_log.write({"step": step, **averaged})
         elapsed = time.perf_counter() - started
         progress.write(
             {
