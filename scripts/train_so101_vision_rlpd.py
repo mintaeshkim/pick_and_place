@@ -2,13 +2,17 @@
 
 import argparse
 import json
+from contextlib import ExitStack
 from dataclasses import asdict
+from hashlib import file_digest
 from pathlib import Path
 
+import gymnasium as gym
 import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
-from agent.training import GoalTrainingConfig, train_goal_agent
+from agent.training import GoalTrainingConfig, TeacherRegularization, train_goal_agent
+from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.policy import VisionActor
@@ -20,6 +24,7 @@ def main() -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--steps", type=int, default=50_000)
+    parser.add_argument("--num-envs", type=int, help="Parallel RGB environments (default: 1)")
     parser.add_argument("--utd-ratio", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -29,7 +34,23 @@ def main() -> None:
     parser.add_argument("--checkpoint-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-interval", type=int, default=10_000)
     parser.add_argument("--evaluation-episodes", type=int, default=100)
+    parser.add_argument("--teacher-checkpoint", type=Path, help="Frozen state actor")
+    parser.add_argument("--teacher-weight", type=float, default=0.0)
+    parser.add_argument("--teacher-decay-start", type=int, default=0)
+    parser.add_argument("--teacher-decay-end", type=int, help="Omit for a fixed teacher weight")
     args = parser.parse_args()
+    regularization = args.teacher_weight or args.teacher_decay_start or args.teacher_decay_end is not None
+    if args.teacher_checkpoint is None and regularization:
+        parser.error("teacher regularization requires --teacher-checkpoint")
+    if args.teacher_checkpoint is not None and args.teacher_weight <= 0:
+        parser.error("--teacher-checkpoint requires a positive --teacher-weight")
+    if args.teacher_decay_start and args.teacher_decay_end is None:
+        parser.error("--teacher-decay-start requires --teacher-decay-end")
+    previous = json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
+    if args.num_envs is None:
+        args.num_envs = previous.get("num_envs", 1)
+    if args.num_envs < 1:
+        parser.error("--num-envs must be positive")
 
     agent_config = RLPDConfig(utd_ratio=args.utd_ratio)
     training = GoalTrainingConfig(
@@ -50,12 +71,12 @@ def main() -> None:
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
-    with SO101VisionEnv() as env, SO101VisionEnv() as evaluation_env:
+    with SO101VisionEnv() as env, SO101VisionEnv() as evaluation_env, ExitStack() as resources:
         demos, report = load_demos(args.demos, env)
         spec = env.goal_spec
         settings = {
             "algorithm": "asymmetric visual GC-RLPD",
-            "num_envs": 1,
+            "num_envs": args.num_envs,
             "agent_config": asdict(agent_config),
             "goal_spec": asdict(spec),
             "task_config": asdict(env.task),
@@ -69,12 +90,33 @@ def main() -> None:
             "seed": args.seed,
         }
         settings = json.loads(json.dumps(settings))
-        if args.resume:
-            previous = json.loads((args.resume.parent / "run_config.json").read_text())
-            if any(previous.get(key) != value for key, value in settings.items()):
-                parser.error(
-                    "resume requires matching visual observations, demos, and run settings"
-                )
+        teacher = None
+        settings["teacher_regularization"] = None
+        if args.teacher_checkpoint is not None:
+            policy = GoalJointPolicy.load(args.teacher_checkpoint)
+            contracts = {
+                "goal_spec": policy.spec,
+                "task_config": policy.task,
+                "control_config": policy.control,
+            }
+            if any(json.loads(json.dumps(asdict(value))) != settings[key]
+                   for key, value in contracts.items()):
+                parser.error("teacher must match the visual task and control contract")
+            policy.actor.to(args.device).requires_grad_(False)
+            teacher = TeacherRegularization(
+                policy.action_batch, args.teacher_weight, args.teacher_decay_start, args.teacher_decay_end
+            )
+            with args.teacher_checkpoint.open("rb") as stream:
+                teacher_hash = file_digest(stream, "sha256").hexdigest()
+            settings["teacher_regularization"] = {
+                "teacher_step": policy.metadata.get("training_step"),
+                "sha256": teacher_hash,
+                "initial_weight": teacher.initial_weight,
+                "decay_start": teacher.start_step,
+                "decay_end": teacher.end_step,
+            }
+        if args.resume and any(previous.get(key) != value for key, value in settings.items()):
+            parser.error("resume requires matching visual observations, demos, and run settings")
         args.run_dir.mkdir(parents=True, exist_ok=True)
         config_path.write_text(
             json.dumps(
@@ -85,6 +127,7 @@ def main() -> None:
                     "demonstrations": len(demos),
                     "demo_source_sha256": report["source_sha256"],
                     "training_config": asdict(training),
+                    "teacher_checkpoint": str(args.teacher_checkpoint) if args.teacher_checkpoint else None,
                 },
                 indent=2,
             )
@@ -97,13 +140,31 @@ def main() -> None:
             args.device,
             actor=VisionActor(spec.action_dim, agent_config),
         )
+        training_env = env
+        if args.num_envs > 1:
+            training_env = gym.vector.AsyncVectorEnv(
+                [SO101VisionEnv] * args.num_envs,
+                context="spawn",
+                autoreset_mode="Disabled",
+                copy=False,
+            )
+            resources.callback(training_env.close)
         print(
-            f"Training visual GC-RLPD on {agent.device} with 1 env, UTD {agent_config.utd_ratio}, "
+            f"Training visual GC-RLPD on {agent.device} with {args.num_envs} env(s), "
+            f"UTD {agent_config.utd_ratio}, "
             f"{len(demos)} demos, and {training.total_steps} total steps.",
             flush=True,
         )
+        if teacher is not None:
+            schedule = (
+                "fixed"
+                if teacher.end_step is None
+                else f"linear decay over steps {teacher.start_step}–{teacher.end_step}"
+            )
+            print(f"Teacher actor loss weight {teacher.initial_weight:g} ({schedule}).", flush=True)
         checkpoint = train_goal_agent(
-            env, evaluation_env, agent, spec, args.run_dir, training, args.resume, demos
+            training_env, evaluation_env, agent, spec, args.run_dir, training, args.resume, demos,
+            teacher=teacher,
         )
         print(f"Saved {checkpoint}", flush=True)
 

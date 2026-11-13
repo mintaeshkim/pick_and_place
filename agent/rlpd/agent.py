@@ -99,7 +99,13 @@ class RLPDAgent(SACAgent):
         )
         return target, logp
 
-    def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+    def update(
+        self,
+        batch: dict[str, torch.Tensor],
+        *,
+        teacher_actions: torch.Tensor | None = None,
+        teacher_weight: float = 0.0,
+    ) -> dict[str, float]:
         count = len(batch["state"])
         if count < self.config.utd_ratio or count % self.config.utd_ratio:
             raise ValueError("RLPD batch must contain one full minibatch per critic update")
@@ -116,7 +122,9 @@ class RLPDAgent(SACAgent):
             self._update_target_critic()
             statistics.append(torch.stack((loss.detach(), values.detach().mean(), target.mean())))
             self.critic_updates += 1
-        metrics = self._update_actor(part)
+        metrics = self._update_actor(
+            part, teacher_actions=teacher_actions, teacher_weight=teacher_weight
+        )
         self.actor_updates += 1
         loss, data_q, target_q = torch.stack(statistics).mean(dim=0).tolist()
         return {"critic_loss": loss, "mean_data_q": data_q, "mean_target_q": target_q, **metrics}

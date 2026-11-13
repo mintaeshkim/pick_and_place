@@ -44,6 +44,10 @@ class GoalJointPolicy:
     def load(cls, path: str | Path):
         return cls(torch.load(path, map_location="cpu", weights_only=False))
 
+    @torch.no_grad()
+    def action_batch(self, state: torch.Tensor) -> torch.Tensor:
+        return self.actor.deterministic(self.normalizer.normalize_state_tensor(state))
+
     def action(self, observation):
         raw = np.r_[observation["observation"], observation["desired_goal"]]
         if not np.isfinite(raw).all():

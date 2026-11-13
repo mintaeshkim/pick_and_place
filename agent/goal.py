@@ -97,17 +97,19 @@ class GoalNormalizer:
             dtype=np.float32,
         )
 
-    def normalize_batch(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    def normalize_state_tensor(self, state: torch.Tensor) -> torch.Tensor:
         split = self.spec.observation_dim
+        return torch.cat(
+            (
+                self.observation.normalize_tensor(state[..., :split]),
+                self.goal.normalize_tensor(state[..., split:]),
+            ),
+            dim=-1,
+        )
+
+    def normalize_batch(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         for key in ("state", "next_state"):
-            state = batch[key]
-            batch[key] = torch.cat(
-                (
-                    self.observation.normalize_tensor(state[:, :split]),
-                    self.goal.normalize_tensor(state[:, split:]),
-                ),
-                dim=1,
-            )
+            batch[key] = self.normalize_state_tensor(batch[key])
         return batch
 
     def state_dict(self) -> dict[str, Any]:

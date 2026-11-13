@@ -3,6 +3,7 @@ from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
+import pytest
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -10,7 +11,14 @@ from torch.nn import functional as F
 from agent.goal import GoalSpec
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import EnsembleCritic, RLPDAgent, RLPDConfig
-from agent.training import GoalTrainingConfig, sample_goal_batch, train_goal_agent
+from agent.training import (
+    GoalTrainingConfig,
+    TeacherRegularization,
+    sample_goal_batch,
+    train_goal_agent,
+)
+from envs.so101_vision.observation import PROPRIO_DIM
+from envs.so101_vision.policy import VisionActor
 
 
 def test_batched_critics_match_independent_layernorm_networks() -> None:
@@ -166,7 +174,10 @@ class TinyGoalEnv(gym.Env):
         return self.observation(), -1.0, False, self.steps == 4, {"is_success": False}
 
 
-def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_path):
+@pytest.mark.parametrize("visual", [False, True])
+def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_path, visual):
+    rgb_shape = (2, 3, 16, 16)
+
     class PlacementEnv(TinyGoalEnv):
         action_space = gym.spaces.Box(-1, 1, (1,), np.float32)
         observation_space = gym.spaces.Dict(
@@ -176,6 +187,13 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
                 "desired_goal": gym.spaces.Box(-np.inf, np.inf, (1,), np.float32),
             }
         )
+        if visual:
+            observation_space["actor"] = gym.spaces.Dict(
+                {
+                    "rgb": gym.spaces.Box(0, 255, rgb_shape, np.uint8),
+                    "proprio": gym.spaces.Box(-1, 1, (PROPRIO_DIM,), np.float32),
+                }
+            )
 
         def reset(self, seed=None, options=None):
             self.episode_seed = seed
@@ -184,6 +202,11 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
         def observation(self):
             obs = super().observation()
             obs["observation"][1] = self.episode_seed
+            if visual:
+                obs["actor"] = {
+                    "rgb": np.full(rgb_shape, (self.episode_seed + self.steps) % 256, np.uint8),
+                    "proprio": np.full(PROPRIO_DIM, self.steps / 4, np.float32),
+                }
             return obs
 
         def step(self, action):
@@ -192,7 +215,9 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
             return obs, float(done) - 1, done, False, {"is_success": done}
 
     spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=4, terminal_success=True)
-    agent = RLPDAgent(3, 1, RLPDConfig(hidden_dims=(8,), num_critics=2, utd_ratio=4))
+    agent_config = RLPDConfig(hidden_dims=(8,), num_critics=2, utd_ratio=4)
+    actor = VisionActor(1, agent_config) if visual else None
+    agent = RLPDAgent(3, 1, agent_config, actor=actor)
     config = GoalTrainingConfig(
         total_steps=11,
         replay_capacity=32,
@@ -204,10 +229,20 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
         evaluation_interval=4,
         evaluation_episodes=2,
     )
-    env = gym.vector.SyncVectorEnv([PlacementEnv] * 2, autoreset_mode="Disabled")
+    demo, teacher = episode(-2, 0), None
+    if visual:
+        demo = replace(
+            demo,
+            actor_observations={
+                "rgb": np.zeros((5, *rgb_shape), np.uint8),
+                "proprio": np.zeros((5, PROPRIO_DIM), np.float32),
+            },
+        )
+        teacher = TeacherRegularization(lambda states: torch.zeros_like(states[:, :1]), 0.2)
+    env = gym.vector.SyncVectorEnv([PlacementEnv] * 2, autoreset_mode="Disabled", copy=False)
     try:
         checkpoint = train_goal_agent(
-            env, PlacementEnv(), agent, spec, tmp_path, config, demonstrations=[episode(-2, 0)]
+            env, PlacementEnv(), agent, spec, tmp_path, config, demonstrations=[demo], teacher=teacher
         )
     finally:
         env.close()
@@ -222,6 +257,13 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
         states = replay["observations"][index, : length + 1]
         np.testing.assert_array_equal(states[:, 0], np.arange(length + 1))
         assert np.all(states[:, 1] == states[0, 1])
+        if visual:
+            frames = replay["actor_observations"][index]
+            np.testing.assert_array_equal(frames["rgb"][:, 0, 0, 0, 0], states.sum(axis=1))
+            np.testing.assert_array_equal(frames["proprio"][:, 0], states[:, 0] / 4)
+    if teacher is not None:
+        step, weight, _ = (tmp_path / "teacher.csv").read_text().splitlines()[-1].split(",")
+        assert int(step) == 11 and float(weight) == pytest.approx(0.2)
 
 
 def test_training_records_nonzero_control_costs_in_replay_and_checkpoint(tmp_path):

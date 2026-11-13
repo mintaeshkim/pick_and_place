@@ -166,12 +166,27 @@ class SACAgent:
             ):
                 target_parameter.lerp_(parameter, self.config.tau)
 
-    def _update_actor(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+    def _update_actor(
+        self,
+        batch: dict[str, torch.Tensor],
+        *,
+        teacher_actions: torch.Tensor | None = None,
+        teacher_weight: float = 0.0,
+    ) -> dict[str, float]:
         state = batch["state"]
         self.critic.requires_grad_(False)
-        policy_action, log_probability = self.actor.sample(*self._actor_inputs(batch))
+        inputs = self._actor_inputs(batch)
+        policy_action, log_probability = self.actor.sample(*inputs)
         policy_q = self._policy_q(state, policy_action)
         actor_loss = (self.alpha.detach() * log_probability - policy_q).mean()
+        teacher_metrics = {}
+        if teacher_actions is not None:
+            # Online transitions are the prefix of each RLPD minibatch.
+            online_inputs = tuple(value[: len(teacher_actions)] for value in inputs)
+            mean_action = self.actor.deterministic(*online_inputs)
+            teacher_mse = (mean_action - teacher_actions.detach()).square().mean()
+            teacher_metrics = {"teacher_mse": float(teacher_mse.detach())}
+            actor_loss = actor_loss + teacher_weight * teacher_mse
         self.actor_optimizer.zero_grad(set_to_none=True)
         actor_loss.backward()
         self.actor_optimizer.step()
@@ -188,6 +203,7 @@ class SACAgent:
             "alpha": float(self.alpha.detach()),
             "mean_q": float(policy_q.detach().mean()),
             "mean_log_probability": float(log_probability.detach().mean()),
+            **teacher_metrics,
         }
 
     def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
