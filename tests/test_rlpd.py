@@ -13,7 +13,6 @@ from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import EnsembleCritic, RLPDAgent, RLPDConfig
 from agent.training import (
     GoalTrainingConfig,
-    JumpStart,
     TeacherRegularization,
     sample_goal_batch,
     train_goal_agent,
@@ -175,11 +174,9 @@ class TinyGoalEnv(gym.Env):
         return self.observation(), -1.0, False, self.steps == 4, {"is_success": False}
 
 
-@pytest.mark.parametrize("mode", ["state", "visual", "jsrl"])
-def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_path, mode):
-    visual = mode != "state"
+@pytest.mark.parametrize("visual", [False, True])
+def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_path, visual):
     rgb_shape = (2, 3, 16, 16)
-    training_actions, evaluation_actions = [], []
 
     class PlacementEnv(TinyGoalEnv):
         action_space = gym.spaces.Box(-1, 1, (1,), np.float32)
@@ -213,11 +210,9 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
             return obs
 
         def step(self, action):
-            trace = evaluation_actions if self.episode_seed >= 1_000_000 else training_actions
-            trace.append((self.episode_seed, self.steps, action[0]))
             obs, _, _, _, _ = super().step(action)
             done = self.steps == 2 + self.episode_seed % 2
-            return obs, float(done) - 1, done, False, {"is_success": done, "picked": self.steps > 0}
+            return obs, float(done) - 1, done, False, {"is_success": done}
 
     spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=4, terminal_success=True)
     agent_config = RLPDConfig(hidden_dims=(8,), num_critics=2, utd_ratio=4)
@@ -234,7 +229,7 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
         evaluation_interval=4,
         evaluation_episodes=2,
     )
-    demo, teacher, jump_start = episode(-2, 0), None, None
+    demo, teacher = episode(-2, 0), None
     if visual:
         demo = replace(
             demo,
@@ -243,16 +238,11 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
                 "proprio": np.zeros((5, PROPRIO_DIM), np.float32),
             },
         )
-        if mode == "jsrl":
-            jump_start = JumpStart(lambda states: torch.ones_like(states[:, :1]), 2, 4, 8)
-            assert [jump_start.guide_limit(step, 4) for step in (0, 4, 6, 8, 11)] == [3, 2, 1, 0, 0]
-        else:
-            teacher = TeacherRegularization(lambda states: torch.zeros_like(states[:, :1]), 0.2)
+        teacher = TeacherRegularization(lambda states: torch.zeros_like(states[:, :1]), 0.2)
     env = gym.vector.SyncVectorEnv([PlacementEnv] * 2, autoreset_mode="Disabled", copy=False)
     try:
         checkpoint = train_goal_agent(
-            env, PlacementEnv(), agent, spec, tmp_path, config, demonstrations=[demo],
-            teacher=teacher, jump_start=jump_start,
+            env, PlacementEnv(), agent, spec, tmp_path, config, demonstrations=[demo], teacher=teacher
         )
     finally:
         env.close()
@@ -274,11 +264,6 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
     if teacher is not None:
         step, weight, _ = (tmp_path / "teacher.csv").read_text().splitlines()[-1].split(",")
         assert int(step) == 11 and float(weight) == pytest.approx(0.2)
-    if jump_start is not None:
-        assert [row[:2] for row in training_actions if row[2] == 1] == [(0, 0), (1, 0), (2, 0), (3, 0)]
-        assert evaluation_actions and all(row[2] != 1 for row in evaluation_actions)
-        assert not (tmp_path / "teacher.csv").exists()
-        assert (tmp_path / "jsrl.csv").read_text().splitlines()[1] == "4,0,3,1,1,1,1"
 
 
 def test_training_records_nonzero_control_costs_in_replay_and_checkpoint(tmp_path):

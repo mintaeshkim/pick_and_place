@@ -11,7 +11,7 @@ import gymnasium as gym
 import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
-from agent.training import GoalTrainingConfig, JumpStart, TeacherRegularization, train_goal_agent
+from agent.training import GoalTrainingConfig, TeacherRegularization, train_goal_agent
 from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
@@ -38,17 +38,11 @@ def main() -> None:
     parser.add_argument("--teacher-weight", type=float, default=0.0)
     parser.add_argument("--teacher-decay-start", type=int, default=0)
     parser.add_argument("--teacher-decay-end", type=int, help="Omit for a fixed teacher weight")
-    parser.add_argument(
-        "--jsrl", nargs=3, type=int, metavar=("GUIDE_STEPS", "DECAY_START", "DECAY_END"),
-        help="Guide until first lift, then decrease the guide-step cap over this transition range",
-    )
     args = parser.parse_args()
     regularization = args.teacher_weight or args.teacher_decay_start or args.teacher_decay_end is not None
-    if args.teacher_checkpoint is None and (regularization or args.jsrl):
-        parser.error("teacher regularization and JSRL require --teacher-checkpoint")
-    if args.jsrl and regularization:
-        parser.error("JSRL and teacher regularization are separate training modes")
-    if args.teacher_checkpoint is not None and not args.jsrl and args.teacher_weight <= 0:
+    if args.teacher_checkpoint is None and regularization:
+        parser.error("teacher regularization requires --teacher-checkpoint")
+    if args.teacher_checkpoint is not None and args.teacher_weight <= 0:
         parser.error("--teacher-checkpoint requires a positive --teacher-weight")
     if args.teacher_decay_start and args.teacher_decay_end is None:
         parser.error("--teacher-decay-start requires --teacher-decay-end")
@@ -57,8 +51,6 @@ def main() -> None:
         args.num_envs = previous.get("num_envs", 1)
     if args.num_envs < 1:
         parser.error("--num-envs must be positive")
-    if args.jsrl and args.num_envs < 2:
-        parser.error("--jsrl requires --num-envs of at least 2")
 
     agent_config = RLPDConfig(utd_ratio=args.utd_ratio)
     training = GoalTrainingConfig(
@@ -66,7 +58,7 @@ def main() -> None:
         replay_capacity=args.replay_capacity,
         future_k=0,
         batch_size=args.batch_size,
-        random_steps=0 if args.jsrl else args.random_steps,
+        random_steps=args.random_steps,
         update_after=args.random_steps,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_interval=args.evaluation_interval,
@@ -98,7 +90,7 @@ def main() -> None:
             "seed": args.seed,
         }
         settings = json.loads(json.dumps(settings))
-        teacher = jump_start = None
+        teacher = None
         settings["teacher_regularization"] = None
         if args.teacher_checkpoint is not None:
             policy = GoalJointPolicy.load(args.teacher_checkpoint)
@@ -111,30 +103,18 @@ def main() -> None:
                    for key, value in contracts.items()):
                 parser.error("teacher must match the visual task and control contract")
             policy.actor.to(args.device).requires_grad_(False)
+            teacher = TeacherRegularization(
+                policy.action_batch, args.teacher_weight, args.teacher_decay_start, args.teacher_decay_end
+            )
             with args.teacher_checkpoint.open("rb") as stream:
                 teacher_hash = file_digest(stream, "sha256").hexdigest()
-            teacher_info = {
+            settings["teacher_regularization"] = {
                 "teacher_step": policy.metadata.get("training_step"),
                 "sha256": teacher_hash,
+                "initial_weight": teacher.initial_weight,
+                "decay_start": teacher.start_step,
+                "decay_end": teacher.end_step,
             }
-            if args.jsrl:
-                jump_start = JumpStart(policy.action_batch, *args.jsrl)
-                settings["jsrl"] = {
-                    **teacher_info,
-                    "guide_steps": jump_start.guide_steps,
-                    "decay_start": jump_start.decay_start,
-                    "decay_end": jump_start.decay_end,
-                }
-            else:
-                teacher = TeacherRegularization(
-                    policy.action_batch, args.teacher_weight, args.teacher_decay_start, args.teacher_decay_end
-                )
-                settings["teacher_regularization"] = {
-                    **teacher_info,
-                    "initial_weight": teacher.initial_weight,
-                    "decay_start": teacher.start_step,
-                    "decay_end": teacher.end_step,
-                }
         if args.resume and any(previous.get(key) != value for key, value in settings.items()):
             parser.error("resume requires matching visual observations, demos, and run settings")
         args.run_dir.mkdir(parents=True, exist_ok=True)
@@ -182,16 +162,9 @@ def main() -> None:
                 else f"linear decay over steps {teacher.start_step}–{teacher.end_step}"
             )
             print(f"Teacher actor loss weight {teacher.initial_weight:g} ({schedule}).", flush=True)
-        if jump_start is not None:
-            print(
-                "JSRL handoff at first lift; guide cap decays from "
-                f"{jump_start.guide_steps} to 0 steps over transitions "
-                f"{jump_start.decay_start}–{jump_start.decay_end}.",
-                flush=True,
-            )
         checkpoint = train_goal_agent(
             training_env, evaluation_env, agent, spec, args.run_dir, training, args.resume, demos,
-            teacher=teacher, jump_start=jump_start,
+            teacher=teacher,
         )
         print(f"Saved {checkpoint}", flush=True)
 

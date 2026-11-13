@@ -5,7 +5,6 @@ import json
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from math import ceil
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from agent.goal import GoalNormalizer, GoalSpec, goal_policy_state
+from agent.goal import GoalNormalizer, GoalSpec
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import RLPDAgent
 from agent.sac import SACAgent
@@ -55,24 +54,6 @@ class TeacherRegularization:
             return self.initial_weight
         remaining = (self.end_step - step) / (self.end_step - self.start_step)
         return self.initial_weight * min(1.0, max(0.0, remaining))
-
-
-@dataclass(frozen=True, slots=True)
-class JumpStart:
-    action: Callable[[torch.Tensor], torch.Tensor]
-    guide_steps: int
-    decay_start: int
-    decay_end: int
-
-    def __post_init__(self) -> None:
-        if self.guide_steps < 1 or not 0 <= self.decay_start < self.decay_end:
-            raise ValueError("JSRL requires positive guide steps and an increasing decay range")
-
-    def guide_limit(self, step: int, horizon: int) -> int:
-        if step < self.decay_start:
-            return horizon - 1
-        fraction = max(0.0, (self.decay_end - step) / (self.decay_end - self.decay_start))
-        return min(horizon - 1, ceil(self.guide_steps * fraction))
 
 
 class _CSVLogger:
@@ -127,11 +108,8 @@ def _observation_slice(observation, index):
 
 
 class _Rollout:
-    def __init__(self, index: int, observation: dict[str, Any], guide_limit: int = 0):
+    def __init__(self, index: int, observation: dict[str, Any]):
         self.index = index
-        self.guide_limit = guide_limit
-        self.guide_steps = 0
-        self.lifted_by_guide = False
         self.observations, self.achieved_goals = [], []
         self.actor_observations = {name: [] for name in observation.get("actor", {})}
         self.goal = observation["desired_goal"].copy()
@@ -141,10 +119,6 @@ class _Rollout:
         self.streak = self.longest_lift = 0
         self.info: dict[str, Any] = {}
 
-    @property
-    def guiding(self) -> bool:
-        return len(self.actions) < self.guide_limit and not self.lifted_by_guide
-
     def _record_observation(self, observation) -> None:
         self.observations.append(observation["observation"].copy())
         self.achieved_goals.append(observation["achieved_goal"].copy())
@@ -152,9 +126,6 @@ class _Rollout:
             values.append(observation["actor"][name].copy())
 
     def append(self, observation, action, reward, terminated, info) -> None:
-        if self.guiding:
-            self.guide_steps += 1
-            self.lifted_by_guide = bool(info["picked"])
         self._record_observation(observation)
         self.actions.append(action)
         self.terminated.append(terminated)
@@ -302,7 +273,6 @@ def train_goal_agent(
     demonstrations: Sequence[GoalEpisode] = (),
     *,
     teacher: TeacherRegularization | None = None,
-    jump_start: JumpStart | None = None,
     save_best_checkpoint: bool = True,
 ) -> Path:
     config = config or GoalTrainingConfig()
@@ -336,8 +306,6 @@ def train_goal_agent(
     )
     if teacher is not None and (not is_rlpd or not actor_shapes):
         raise ValueError("teacher regularization requires visual RLPD")
-    if jump_start is not None and (not parallel or not actor_shapes or not spec.terminal_success):
-        raise ValueError("lift-based JSRL requires a vectorized visual placement environment")
     demo_fraction = 0.5 if is_rlpd else 0.0
     if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
@@ -430,16 +398,6 @@ def train_goal_agent(
     teacher_log = (
         _CSVLogger(run_dir / "teacher.csv", ["step", "teacher_weight", "teacher_mse"])
         if teacher is not None else None
-    )
-    jsrl_log = (
-        _CSVLogger(
-            run_dir / "jsrl.csv",
-            [
-                "step", "episode", "guide_limit", "teacher_steps", "actor_steps",
-                "lifted_at_handoff", "success",
-            ],
-        )
-        if jump_start is not None else None
     )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval
@@ -534,12 +492,10 @@ def train_goal_agent(
             for offset, lane in enumerate(indices):
                 seeds[lane] = config.seed + episode_index + offset
             observation, _ = env.reset(seed=seeds, options={"reset_mask": mask})
-            guide_limit = jump_start.guide_limit(step, spec.horizon) if jump_start else 0
             for offset, lane in enumerate(indices):
                 rollouts[lane] = _Rollout(
                     episode_index + offset,
                     _observation_slice(observation, lane),
-                    guide_limit,
                 )
             episode_index += len(indices)
             return observation
@@ -551,32 +507,13 @@ def train_goal_agent(
         while step < config.total_steps:
             started = time.perf_counter()
             batch_steps = min(num_envs, config.total_steps - step)
+            random_count = min(batch_steps, max(0, config.random_steps - step))
             actions = np.zeros((num_envs, spec.action_dim), dtype=np.float32)
-            if jump_start is not None:
-                guiding = np.array([rollouts[lane].guiding for lane in range(batch_steps)])
-                teacher_lanes = np.flatnonzero(guiding)
-                actor_lanes = np.flatnonzero(~guiding)
-                if teacher_lanes.size:
-                    observed_state = {
-                        key: observation[key][teacher_lanes]
-                        for key in ("observation", "desired_goal")
-                    }
-                    state = torch.as_tensor(
-                        goal_policy_state(observed_state, spec), device=agent.device
-                    )
-                    with torch.no_grad():
-                        actions[teacher_lanes] = jump_start.action(state).cpu().numpy()
-                if actor_lanes.size:
-                    actions[actor_lanes] = _act(
-                        agent, _observation_slice(observation, actor_lanes), normalizer
-                    )
-            else:
-                random_count = min(batch_steps, max(0, config.random_steps - step))
-                if random_count:
-                    actions[:random_count] = rng.uniform(-1, 1, (random_count, spec.action_dim))
-                if random_count < batch_steps:
-                    lanes = slice(random_count, batch_steps)
-                    actions[lanes] = _act(agent, _observation_slice(observation, lanes), normalizer)
+            if random_count:
+                actions[:random_count] = rng.uniform(-1, 1, (random_count, spec.action_dim))
+            if random_count < batch_steps:
+                lanes = slice(random_count, batch_steps)
+                actions[lanes] = _act(agent, _observation_slice(observation, lanes), normalizer)
             observation, rewards, terminated, truncated, infos = env.step(actions)
             finished = terminated | truncated
             for lane in range(batch_steps):
@@ -615,18 +552,6 @@ def train_goal_agent(
                     teacher_log.write({"step": step, **averaged})
                 for rollout in completed:
                     info = rollout.info
-                    if jsrl_log is not None:
-                        jsrl_log.write(
-                            {
-                                "step": step,
-                                "episode": rollout.index,
-                                "guide_limit": rollout.guide_limit,
-                                "teacher_steps": rollout.guide_steps,
-                                "actor_steps": len(rollout.actions) - rollout.guide_steps,
-                                "lifted_at_handoff": int(rollout.lifted_by_guide),
-                                "success": int(info["is_success"]),
-                            }
-                        )
                     progress.write(
                         {
                             "step": step,
