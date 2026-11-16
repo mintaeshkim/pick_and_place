@@ -245,18 +245,15 @@ class SO101GoalEnv(gym.Env):
                 and contacts & self.world.fixed_jaw_geoms
                 and contacts & self.world.moving_jaw_geoms
             ):
-                self.picked = self.carrying = True
-            elif self.carrying and not gripper_contact:
-                self.released_inside = inside
-                self.carrying = False
-            self.released_inside &= inside
+                self.picked = True
             on_table = self.world.table_geom in contacts
             info.update(
                 picked=self.picked,
                 cube_inside_frame=inside,
                 cube_on_table=on_table,
                 is_success=(
-                    self.released_inside
+                    self.picked
+                    and inside
                     and on_table
                     and not gripper_contact
                     and self.world.cube_speed <= 0.01
@@ -296,8 +293,6 @@ class SO101GoalEnv(gym.Env):
         self.encoder.reset(joints)
         self.steps = 0
         self.picked = False
-        self.carrying = False
-        self.released_inside = False
         self.max_cube_height_m = float(self.world.cube_position[2])
         return self._observation()
 
