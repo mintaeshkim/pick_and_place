@@ -13,6 +13,7 @@ import torch
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, TeacherRegularization, train_goal_agent
 from envs.so101_state.goal_policy import GoalJointPolicy
+from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.policy import VisionActor
@@ -39,14 +40,19 @@ def main() -> None:
     parser.add_argument("--teacher-decay-start", type=int, default=0)
     parser.add_argument("--teacher-decay-end", type=int, help="Omit for a fixed teacher weight")
     args = parser.parse_args()
-    regularization = args.teacher_weight or args.teacher_decay_start or args.teacher_decay_end is not None
+    regularization = (
+        args.teacher_weight or args.teacher_decay_start or args.teacher_decay_end is not None
+    )
     if args.teacher_checkpoint is None and regularization:
         parser.error("teacher regularization requires --teacher-checkpoint")
     if args.teacher_checkpoint is not None and args.teacher_weight <= 0:
         parser.error("--teacher-checkpoint requires a positive --teacher-weight")
     if args.teacher_decay_start and args.teacher_decay_end is None:
         parser.error("--teacher-decay-start requires --teacher-decay-end")
-    previous = json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
+    previous = (
+        json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
+    )
+    previous.setdefault("scene", DEFAULT_SCENE)
     if args.num_envs is None:
         args.num_envs = previous.get("num_envs", 1)
     if args.num_envs < 1:
@@ -76,6 +82,7 @@ def main() -> None:
         spec = env.goal_spec
         settings = {
             "algorithm": "asymmetric visual GC-RLPD",
+            "scene": DEFAULT_SCENE,
             "num_envs": args.num_envs,
             "agent_config": asdict(agent_config),
             "goal_spec": asdict(spec),
@@ -99,12 +106,17 @@ def main() -> None:
                 "task_config": policy.task,
                 "control_config": policy.control,
             }
-            if any(json.loads(json.dumps(asdict(value))) != settings[key]
-                   for key, value in contracts.items()):
+            if any(
+                json.loads(json.dumps(asdict(value))) != settings[key]
+                for key, value in contracts.items()
+            ):
                 parser.error("teacher must match the visual task and control contract")
             policy.actor.to(args.device).requires_grad_(False)
             teacher = TeacherRegularization(
-                policy.action_batch, args.teacher_weight, args.teacher_decay_start, args.teacher_decay_end
+                policy.action_batch,
+                args.teacher_weight,
+                args.teacher_decay_start,
+                args.teacher_decay_end,
             )
             with args.teacher_checkpoint.open("rb") as stream:
                 teacher_hash = file_digest(stream, "sha256").hexdigest()
@@ -127,7 +139,9 @@ def main() -> None:
                     "demonstrations": len(demos),
                     "demo_source_sha256": report["source_sha256"],
                     "training_config": asdict(training),
-                    "teacher_checkpoint": str(args.teacher_checkpoint) if args.teacher_checkpoint else None,
+                    "teacher_checkpoint": str(args.teacher_checkpoint)
+                    if args.teacher_checkpoint
+                    else None,
                 },
                 indent=2,
             )
@@ -163,7 +177,14 @@ def main() -> None:
             )
             print(f"Teacher actor loss weight {teacher.initial_weight:g} ({schedule}).", flush=True)
         checkpoint = train_goal_agent(
-            training_env, evaluation_env, agent, spec, args.run_dir, training, args.resume, demos,
+            training_env,
+            evaluation_env,
+            agent,
+            spec,
+            args.run_dir,
+            training,
+            args.resume,
+            demos,
             teacher=teacher,
         )
         print(f"Saved {checkpoint}", flush=True)

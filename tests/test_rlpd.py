@@ -242,7 +242,14 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
     env = gym.vector.SyncVectorEnv([PlacementEnv] * 2, autoreset_mode="Disabled", copy=False)
     try:
         checkpoint = train_goal_agent(
-            env, PlacementEnv(), agent, spec, tmp_path, config, demonstrations=[demo], teacher=teacher
+            env,
+            PlacementEnv(),
+            agent,
+            spec,
+            tmp_path,
+            config,
+            demonstrations=[demo],
+            teacher=teacher,
         )
     finally:
         env.close()

@@ -397,7 +397,8 @@ def train_goal_agent(
     )
     teacher_log = (
         _CSVLogger(run_dir / "teacher.csv", ["step", "teacher_weight", "teacher_mse"])
-        if teacher is not None else None
+        if teacher is not None
+        else None
     )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval

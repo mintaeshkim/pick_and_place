@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 
 from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
+from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import JointAction
 from envs.so101_state.env import SO101_GOAL_SPEC, SO101GoalEnv
 from envs.so101_state.kinematics import MujocoIK
@@ -150,10 +151,25 @@ class DemoDataset:
 class ScriptedDemonstrator:
     """Use smooth IK only to collect demos; the learning environment executes joint deltas."""
 
-    def __init__(self, env: SO101GoalEnv, final_tolerance_m: float = 0.01):
+    def __init__(
+        self,
+        env: SO101GoalEnv,
+        final_tolerance_m: float = 0.01,
+        *,
+        ik_control: ControlConfig | None = None,
+        transport_control: ControlConfig | None = None,
+        descend_tolerance_m: float = 0.003,
+        transit_height_m: float | None = None,
+    ):
         self.env = env
-        self.ik = MujocoIK(env.world.model, env.control_config)
+        self.grasp_ik = MujocoIK(env.world.model, ik_control or env.control_config)
+        self.transport_ik = (
+            MujocoIK(env.world.model, transport_control) if transport_control is not None else None
+        )
+        self.ik = self.grasp_ik
         self.final_tolerance_m = final_tolerance_m
+        self.descend_tolerance_m = descend_tolerance_m
+        self.transit_height_m = transit_height_m
         self.max_cartesian_delta_m = (
             np.asarray(env.control_config.max_cartesian_velocity_m_s) / env.task.fps
         )
@@ -175,6 +191,7 @@ class ScriptedDemonstrator:
         self.failure_reason = ""
         self.done = False
         self.last_observation = observation
+        self.ik = self.grasp_ik
         self.ik.reset()
 
     def _action(self, target: NDArray, gripper: float) -> NDArray:
@@ -264,7 +281,9 @@ class ScriptedDemonstrator:
         if not self._move("pregrasp", pregrasp, 1.0, 55, tolerance_m=0.005, stable_steps=1):
             self._fail("pregrasp")
             return None
-        if not self._move("descend", grasp, 1.0, 40, tolerance_m=0.003, stable_steps=1):
+        if not self._move(
+            "descend", grasp, 1.0, 40, tolerance_m=self.descend_tolerance_m, stable_steps=1
+        ):
             self._fail("descend")
             return None
         grasp_position = self.last_observation["observation"][:3].copy()
@@ -283,7 +302,13 @@ class ScriptedDemonstrator:
 
         cube = self.last_observation["achieved_goal"].astype(np.float64)
         transit_height = max(0.10, float(cube[2]), float(goal[2]))
+        if self.transit_height_m is not None:
+            transit_height = max(self.transit_height_m, float(goal[2]))
         transit_cube = np.array([goal[0], goal[1], transit_height])
+        if self.transport_ik is not None:
+            self.transport_ik.previous_command_deg = self.ik.previous_command_deg.copy()
+            self.transport_ik.previous_velocity_deg_s[:] = self.ik.previous_velocity_deg_s
+            self.ik = self.transport_ik
 
         def transit_gripper() -> NDArray:
             cube_error = transit_cube - self.last_observation["achieved_goal"]
@@ -374,6 +399,12 @@ class ScriptedDemonstrator:
                     -self.env.world.model.actuator_biasprm[self.env.world.actuators, 2]
                 ).tolist(),
                 "demonstrator": "acceleration_continuous_ik",
+                "demo_ik": {
+                    "grasp_pitch_deg": self.grasp_ik.config.preferred_gripper_pitch_deg,
+                    "transport_pitch_deg": self.ik.config.preferred_gripper_pitch_deg,
+                    "descend_tolerance_m": self.descend_tolerance_m,
+                    "transit_height_m": self.transit_height_m,
+                },
                 "control_fps": self.env.task.fps,
                 "command_history_steps": len(self.env.encoder.command_history),
                 "max_joint_delta_rad": list(self.env.control_config.max_joint_delta_rad),

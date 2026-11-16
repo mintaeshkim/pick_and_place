@@ -11,7 +11,13 @@ from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import ALL_JOINTS
 from envs.so101_state.control import JointTarget
 
-ASSETS = Path(__file__).parent / "assets"
+DEFAULT_SCENE = "vision"
+LEGACY_STATE_SCENE = "legacy-state"
+SCENE_ASSETS = {
+    DEFAULT_SCENE: Path(__file__).parents[1] / "so101_vision" / "assets",
+    LEGACY_STATE_SCENE: Path(__file__).parent / "assets",
+}
+ASSETS = SCENE_ASSETS[DEFAULT_SCENE]
 HOME = np.array([0.0, -43.0, 38.0, 55.0, 0.0, 30.0], dtype=np.float64)
 FRAME_OUTER_HALF_M = 0.111 / 2
 FRAME_WALL_M = 0.016
