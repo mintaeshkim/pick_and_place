@@ -5,12 +5,12 @@ from gymnasium import spaces
 
 from envs.so101_state.env import SO101GoalEnv
 from envs.so101_vision.observation import PROPRIO_DIM, RGB_SHAPE, VisionObservation
-from envs.so101_vision.scene import ASSETS, RENDER_SIZE, render_views
+from envs.so101_vision.scene import RENDER_SIZE, render_views
 
 
 class SO101VisionEnv(SO101GoalEnv):
     def __init__(self):
-        super().__init__(render_mode="rgb_array", image_size=RENDER_SIZE, assets_dir=ASSETS)
+        super().__init__(render_mode="rgb_array", image_size=RENDER_SIZE)
         self.encode_actor = VisionObservation(self.control_config)
         self.observation_space = spaces.Dict(
             {

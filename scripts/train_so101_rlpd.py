@@ -20,6 +20,7 @@ from envs.so101_state.env import (
     SO101_TASK,
     SO101GoalEnv,
 )
+from envs.so101_state.simulation import DEFAULT_SCENE, LEGACY_STATE_SCENE, SCENE_ASSETS
 
 
 def main() -> None:
@@ -27,6 +28,9 @@ def main() -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument(
+        "--scene", choices=SCENE_ASSETS, help="Defaults to vision or the saved scene on resume"
+    )
     parser.add_argument(
         "--task", choices=("frame", "point"), help="Defaults to frame or the saved task on resume"
     )
@@ -66,6 +70,12 @@ def main() -> None:
     control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
+        saved_scene = previous.get("scene", LEGACY_STATE_SCENE)
+        if saved_scene not in SCENE_ASSETS:
+            parser.error(f"unknown checkpoint scene {saved_scene!r}")
+        if args.scene is not None and args.scene != saved_scene:
+            parser.error("--scene must match the checkpoint when resuming")
+        args.scene = saved_scene
         task = TaskConfig(**previous["task_config"])
         saved_num_envs = previous.get("num_envs", 1)
         if args.num_envs is not None and args.num_envs != saved_num_envs:
@@ -84,6 +94,7 @@ def main() -> None:
             != args.command_change_weight
         ):
             parser.error("changed reward or success radius requires a fresh run, without --resume")
+    args.scene = args.scene or DEFAULT_SCENE
     if args.num_envs is None:
         args.num_envs = 1
     if args.num_envs < 1:
@@ -97,6 +108,11 @@ def main() -> None:
     dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
         episode.validate(goal_spec)
+        if episode.metadata["source"] == "sim" and episode.metadata.get("scene") not in (
+            None,
+            args.scene,
+        ):
+            parser.error("simulation demonstrations must match the training scene")
         if episode.metadata.get("goal_type", "point") != task.goal_type:
             parser.error("demonstrations must match the training task")
         if frame_task and not episode.terminated[-1]:
@@ -129,13 +145,10 @@ def main() -> None:
         task=task,
         control=control,
         command_change_weight=args.command_change_weight,
+        assets_dir=SCENE_ASSETS[args.scene],
     )
     env = training_env = make_env()
-    evaluation_env = SO101GoalEnv(
-        task=task,
-        control=control,
-        command_change_weight=args.command_change_weight,
-    )
+    evaluation_env = make_env()
     try:
         world = env.world
         (args.run_dir / "run_config.json").write_text(

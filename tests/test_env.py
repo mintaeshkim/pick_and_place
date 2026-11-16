@@ -42,38 +42,39 @@ def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
         env.close()
 
 
-def test_frame_goal_rejects_a_cube_that_was_not_released_inside() -> None:
-    env = SO101GoalEnv()
-    try:
+@pytest.mark.parametrize("picked", [False, True])
+def test_settled_cube_in_frame_terminates_only_after_lift(picked) -> None:
+    with SO101GoalEnv() as env:
         env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.015]})
         world = env.world
         cube_position = world.data.qpos[world.cube_qadr : world.cube_qadr + 3]
+        env.picked = picked
         cube_position[:] = env.goal_xyz + [0, 0.045, 0]
         mujoco.mj_forward(world.model, world.data)
         assert any(
             world.model.geom_bodyid[geom] == world.frame_body for geom in world.cube_contacts
         )
-
-        # A previous pickup followed by release outside the frame cannot make a push count.
-        env.picked = env.carrying = True
-        cube_position[:] = [0.24, 0.10, 0.015]
-        mujoco.mj_forward(world.model, world.data)
-        env.step(np.array([0, 0, 0, 0, 0, -0.4]))
-        assert not env.carrying
+        assert not env._observation()[1]["is_success"]
 
         cube_position[:] = env.goal_xyz
         world.data.qvel[world.cube_dadr : world.cube_dadr + 6] = 0
         mujoco.mj_forward(world.model, world.data)
         _, reward, terminated, truncated, info = env.step(np.array([0, 0, 0, 0, 0, -0.4]))
         assert info["cube_inside_frame"] and info["cube_on_table"]
-        assert not (info["is_success"] or terminated or truncated)
-        assert reward == -1
-    finally:
-        env.close()
+        assert not info["cube_gripper_contact"]
+        assert info["is_success"] == terminated == picked
+        assert not truncated
+        assert reward == (0.0 if picked else -1.0)
 
 
 def test_environment_reset_and_step_use_cube_state() -> None:
     with SO101GoalEnv() as env:
+        table = env.world.model.geom("table")
+        np.testing.assert_allclose(
+            [table.pos[0] - table.size[0], table.pos[0] + table.size[0]],
+            [-0.024, 0.876],
+        )
+        assert env.world.renderer is None
         observation, info = env.reset(seed=7)
         assert observation["observation"].shape == (37,)
         np.testing.assert_allclose(observation["achieved_goal"], info["cube_position_true_m"])

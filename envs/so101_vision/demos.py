@@ -11,6 +11,8 @@ from numpy.lib.format import open_memmap
 
 from agent.replay import GoalEpisode
 from envs.so101_state.demos import DemoDataset, DemoEpisode
+from envs.so101_state.env import SO101GoalEnv
+from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE
 
@@ -22,7 +24,7 @@ def _sha256(path: Path) -> str:
         return file_digest(stream, "sha256").hexdigest()
 
 
-def _check_demos(dataset: DemoDataset, env: SO101VisionEnv) -> None:
+def _check_demos(dataset: DemoDataset, env: SO101GoalEnv) -> None:
     control = json.loads(json.dumps(asdict(env.control_config)))
     for episode in dataset.episodes:
         episode.validate(env.goal_spec)
@@ -35,7 +37,7 @@ def _check_demos(dataset: DemoDataset, env: SO101VisionEnv) -> None:
             raise ValueError("expected successful frame demonstrations with matching joint control")
 
 
-def _replay_episode(env, demo, rgb, proprio) -> DemoEpisode:
+def _replay_episode(env, demo, rgb=None, proprio=None) -> DemoEpisode:
     seed = int(demo.metadata["seed"])
     observation, info = env.reset(seed=seed)
     if not (
@@ -44,27 +46,33 @@ def _replay_episode(env, demo, rgb, proprio) -> DemoEpisode:
     ):
         raise ValueError(f"demo {seed} reset does not match the recorded cube and frame")
     states, achieved, rewards = [], [], []
+    terminated = truncated = False
     for step in range(len(demo.actions) + 1):
-        rgb[step] = observation["actor"]["rgb"]
-        proprio[step] = observation["actor"]["proprio"]
+        if rgb is not None:
+            rgb[step] = observation["actor"]["rgb"]
+            proprio[step] = observation["actor"]["proprio"]
         states.append(observation["observation"])
         achieved.append(observation["achieved_goal"])
-        if step < len(demo.actions):
-            observation, reward, terminated, truncated, info = env.step(demo.actions[step])
-            if truncated or terminated != bool(demo.terminated[step]):
-                raise ValueError(f"demo {seed} ended differently at step {step + 1}")
-            rewards.append(reward)
-    if not (info["picked"] and info["is_success"]):
-        raise ValueError(f"demo {seed} did not lift and release the cube inside the frame")
+        if terminated or truncated or step == len(demo.actions):
+            break
+        observation, reward, terminated, truncated, info = env.step(demo.actions[step])
+        rewards.append(reward)
+    if not (terminated and info["picked"]):
+        raise ValueError(f"demo {seed} did not finish with a successful frame placement")
+    if rgb is not None and step != len(demo.actions):
+        raise ValueError(f"demo {seed} ended at a different step during RGB capture")
+    terminal = np.zeros(step, dtype=np.float32)
+    terminal[-1] = 1
     return DemoEpisode(
         np.stack(states),
         np.stack(achieved),
         demo.desired_goal,
-        demo.actions,
+        demo.actions[:step],
         np.asarray(rewards, dtype=np.float32),
-        demo.terminated,
+        terminal,
         {
             **demo.metadata,
+            "scene": DEFAULT_SCENE,
             "final_error_m": info["goal_distance_m"],
             "max_cube_height_m": info["max_cube_height_m"],
         },
@@ -75,8 +83,12 @@ def replay_demos(source: Path, output: Path) -> dict:
     if output.exists():
         raise FileExistsError(output)
     dataset = DemoDataset.load(source)
-    transitions = sum(len(demo.actions) for demo in dataset.episodes)
-    count = transitions + len(dataset.episodes)
+    # Find the current terminal step before allocating RGB for each episode.
+    with SO101GoalEnv() as env:
+        _check_demos(dataset, env)
+        demos = [_replay_episode(env, demo) for demo in dataset.episodes]
+    transitions = sum(len(demo.actions) for demo in demos)
+    count = transitions + len(demos)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix=".vision-demos-") as temporary:
         stage = Path(temporary) / "dataset"
@@ -85,8 +97,7 @@ def replay_demos(source: Path, output: Path) -> dict:
         proprio = open_memmap(stage / "proprio.npy", "w+", np.float32, (count, PROPRIO_DIM))
         episodes, start = [], 0
         with SO101VisionEnv() as env:
-            _check_demos(dataset, env)
-            for demo in dataset.episodes:
+            for demo in demos:
                 stop = start + len(demo.actions) + 1
                 episodes.append(_replay_episode(env, demo, rgb[start:stop], proprio[start:stop]))
                 start = stop
@@ -95,6 +106,7 @@ def replay_demos(source: Path, output: Path) -> dict:
         DemoDataset(tuple(episodes)).save(stage / "state.npz")
         report = {
             "schema_version": 1,
+            "scene": DEFAULT_SCENE,
             "source_sha256": _sha256(source),
             "episodes": len(episodes),
             "successful_placements": len(episodes),
@@ -114,6 +126,7 @@ def load_demos(path: Path, env: SO101VisionEnv) -> tuple[tuple[GoalEpisode, ...]
     report = json.loads((path / "validation.json").read_text())
     if (
         report["schema_version"] != 1
+        or report.get("scene", DEFAULT_SCENE) != DEFAULT_SCENE
         or report["camera_order"] != list(CAMERAS)
         or report["rgb_shape"] != list(RGB_SHAPE)
         or report["proprio_dim"] != PROPRIO_DIM

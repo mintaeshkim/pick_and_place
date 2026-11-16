@@ -13,6 +13,7 @@ from envs.so101_state.env import SO101GoalEnv
 from envs.so101_state.evaluation import evaluate_goal_policy as evaluate
 from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_state.kinematics import MujocoPathChecker
+from envs.so101_state.simulation import LEGACY_STATE_SCENE, SCENE_ASSETS
 
 
 def record_episode(policy, env, seed, scale, output):
@@ -66,6 +67,9 @@ def record_episode(policy, env, seed, scale, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, required=True)
+    parser.add_argument(
+        "--scene", choices=SCENE_ASSETS, help="Override the policy's training scene"
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=1_000_000)
@@ -76,19 +80,24 @@ def main():
         parser.error("episodes must be positive and action scale must be in (0, 1]")
     if args.output.exists() and any(args.output.iterdir()):
         parser.error("output must be new or empty")
-    args.output.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
     policy = GoalJointPolicy.load(args.policy)
+    scene = args.scene or policy.metadata.get("scene", LEGACY_STATE_SCENE)
+    if scene not in SCENE_ASSETS:
+        parser.error(f"unknown policy scene {scene!r}")
+    args.output.mkdir(parents=True, exist_ok=True)
     env = SO101GoalEnv(
         task=policy.task,
         control=policy.control,
         command_change_weight=policy.command_change_weight,
+        assets_dir=SCENE_ASSETS[scene],
     )
     try:
         result = evaluate(policy, env, args.episodes, args.seed, args.arm_action_scale)
         result.update(
             policy=str(args.policy.resolve()),
             training_step=policy.metadata["training_step"],
+            scene=scene,
             goal_spec=asdict(policy.spec),
         )
         if args.record_seed is not None:
