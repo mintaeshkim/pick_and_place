@@ -1,0 +1,2440 @@
+{
+  "source_directory": "C:\\Users\\Huitae\\lerobot",
+  "repository": "https://github.com/huitaehan/HRL_SO101",
+  "commit": "54633d85adba46f70f15e276412f326fb5fc89dd",
+  "description": "Local source snapshot; no git metadata, environments, calibration, outputs or datasets copied.",
+  "files": [
+    {
+      "path": "AGENT_GUIDE.md",
+      "sha256": "8ab30cb5b9a33da7ebadb9732224ae63f39a3b7b05ef3df718cfad190ff54184"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "8ef440986d3aae0435a2a2515f3d9f3603e48654f2f39c7f1b0891650e1c20d5"
+    },
+    {
+      "path": "AI_POLICY.md",
+      "sha256": "5a963ec3b4d41dde55d26486f329bda95999ecfd53cc4d00a51aca2eb7146ca0"
+    },
+    {
+      "path": "MANIFEST.in",
+      "sha256": "c496d8d6112df7c1860b18e5534e3406d9d8fc8fdd7d14c0cffff52b8f685545"
+    },
+    {
+      "path": "pyproject.toml",
+      "sha256": "e0c7ca7ee336fc0fc7a1c62f61573b12b8f2bb5b62c0594bb448731203eb1695"
+    },
+    {
+      "path": "README.md",
+      "sha256": "2c2d54b353d51dd3a2320d0446ed4ccae542b6a05d8663b8339b0e349df46015"
+    },
+    {
+      "path": "setup.py",
+      "sha256": "dc425276c18e98b9140e2fb25c6cf7f9a739bfe44c34dadabbefae69363e9cf9"
+    },
+    {
+      "path": "src/lerobot/__init__.py",
+      "sha256": "5c2fb7720e0a0a26bc13a15ac2089f62d8f7ba9f531923d5a550dd95d8b8f1a0"
+    },
+    {
+      "path": "src/lerobot/__version__.py",
+      "sha256": "a1cb76dbda2549b9bad669c647b49d9ccd03c0a8af9477925c95d516d2a7365c"
+    },
+    {
+      "path": "src/lerobot/annotations/__init__.py",
+      "sha256": "4a52fc67d23d57d02be88643e53b36873b79ff62972ccc20983a7660131c27f3"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/__init__.py",
+      "sha256": "95bf90671b39313451063d37b0052f4ec649ca74570e01386b52d52f29ec6e07"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/config.py",
+      "sha256": "a57bf3f350968554064978feb71beea30ebb109d12692de914d60889a5a86799"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/executor.py",
+      "sha256": "7ccc95cbd9c361c95af0164c70efcc78d4fbec66da568b2ca2fc09960c3dbb5e"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/frames.py",
+      "sha256": "66355f776b51003f4ff1c0572b4e019ae5c9bfcc10d25d9e509eeac8ca9369c9"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/modules/__init__.py",
+      "sha256": "4d7f453c2b5dc278e9dd6466ece90a31f1819fe887a3727456e49b73eafbc87e"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/modules/general_vqa.py",
+      "sha256": "d25cb439730e4a38a51e4ab8f10b962da5a1392b4695593de64d543d714aaea7"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/modules/interjections_and_speech.py",
+      "sha256": "da2be033f6075d88601c14764ed7171af36519aa01d2437fb3c8856e27ea3590"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/modules/plan_subtasks_memory.py",
+      "sha256": "0a50bf168f89a2ad3f2362f1310e228dc2339b30f9e67df9ce8bd73248637a00"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/__init__.py",
+      "sha256": "1006d187b28af9f017fc4e58ed77e64dceaa27d95c7adb7005ef793e5285830c"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/interjections_initial_speech.txt",
+      "sha256": "9bf61cf12588f6cf8b6b75eeebcff315a97498d57432418643fa5dca82323ebb"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/interjections_interjection.txt",
+      "sha256": "c1ea366d33a551ba9ab2b4cc908a31ac5294ee89fecbc108bccf2673e8013c73"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_memory.txt",
+      "sha256": "51ab924402759622e7941d4bcacd2ff4b9ce327489cca1cfc2f2351fa9ecd9b0"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_subtask_describe.txt",
+      "sha256": "5c57d0828affee94776bd20a7a265698349760f822a413fab95f377db99ed2cd"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_subtask_relabel.txt",
+      "sha256": "b7c85cdaaff8bb6873c5718bb6c2b72d054e9e546012666e9823e9b3a25af275"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_subtasks.txt",
+      "sha256": "8406124ebce38a76b83850592fc2dff3ae1e6a62b1fbde02704f9930a051c110"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_task_aug_axes.txt",
+      "sha256": "42cd0f343522b61b8f7af2f12cfd0e2490f2561acb4be54ddcf0ca7ba7c4926a"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_task_rephrasings.txt",
+      "sha256": "c0502d97e86866102851663ffd426855a8abe1a63e4eecf8dc888ec9127906bf"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/plan_video_task.txt",
+      "sha256": "236b2be7049d31dd41dccc60a23e971a661600dbf8931eda26e89bb27bc9c276"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/prompts/vqa.txt",
+      "sha256": "b3231754cf9f2bb73debb34495960eecbdd6a30031bec426c0e0ce47b8838dca"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/reader.py",
+      "sha256": "8a2d40f5c912796b46b7c9626202a9ad47283c89d2db06a01cc2425d5f0b001a"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/staging.py",
+      "sha256": "53213e3194b72ac1b29475b1e912ea19856cf5233cf807c02e5fd98f3a2f2646"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/validator.py",
+      "sha256": "cf634c368b7214d6843f796b00949ebca150ae3a128d3ba60ac8958e1a903cef"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/vlm_client.py",
+      "sha256": "e84ec66fa204a64894a185d6b8723f83a7734356ef94971a01c926db5abe8ebb"
+    },
+    {
+      "path": "src/lerobot/annotations/steerable_pipeline/writer.py",
+      "sha256": "99303d3510ff81322726fa629386b16a9dbeb60fac7ebd5d1cf28bb6d3694c89"
+    },
+    {
+      "path": "src/lerobot/async_inference/__init__.py",
+      "sha256": "deb753d7d86895e1435a3207ea25453315d9f4d502dc5205cb15399dd820fc19"
+    },
+    {
+      "path": "src/lerobot/async_inference/configs.py",
+      "sha256": "cc3a84e8b5e058d184d4a9a4132a18e90a2ccd3adb761852c5ac5450cb535c4e"
+    },
+    {
+      "path": "src/lerobot/async_inference/constants.py",
+      "sha256": "f452d52693f99474e81d40641a22653df586322080eaf1f61d95a1d869615339"
+    },
+    {
+      "path": "src/lerobot/async_inference/helpers.py",
+      "sha256": "19b738f995d377b780060baa2594834bd65ba3b200dd8e1ac6487e7be210c3b2"
+    },
+    {
+      "path": "src/lerobot/async_inference/policy_server.py",
+      "sha256": "6a76523f7f1dcb8de30bf26c1d77a0b3a68f0be31042bf8027838f0e43665df2"
+    },
+    {
+      "path": "src/lerobot/async_inference/robot_client.py",
+      "sha256": "48746ea3d567374af914ee6f5639ec982d13a74a7505cfb93b1e0dba359ab2d3"
+    },
+    {
+      "path": "src/lerobot/cameras/__init__.py",
+      "sha256": "4a867660ffd4f8373ac18072b4ff7a6493badbb5e126c0d21b2afe1df3d3bdb7"
+    },
+    {
+      "path": "src/lerobot/cameras/camera.py",
+      "sha256": "1450c5a2f9557af4490f9a57f47f13388b2331d8904038732ddedddd24616f69"
+    },
+    {
+      "path": "src/lerobot/cameras/configs.py",
+      "sha256": "c4d160b67d0e0cdc460c834f61cf7cf5743476a60dff19598180fc48106cec18"
+    },
+    {
+      "path": "src/lerobot/cameras/opencv/__init__.py",
+      "sha256": "ad31122c9615f5c79cbf94a11bc11fab4b9314d4d0f8c811216a8b5791b31aea"
+    },
+    {
+      "path": "src/lerobot/cameras/opencv/camera_opencv.py",
+      "sha256": "25e37b1ac1a3d830dbb340c3120b37d330eccff2764bd513283113a11a685e1f"
+    },
+    {
+      "path": "src/lerobot/cameras/opencv/configuration_opencv.py",
+      "sha256": "1697709b957282204216e922e05d98e12a006450cd892bc9fa5529cf5e865287"
+    },
+    {
+      "path": "src/lerobot/cameras/reachy2_camera/__init__.py",
+      "sha256": "0d08e48b0def1b8b9c43a04fae491b367c54a7d082054f2e7edd2d9206b3c99b"
+    },
+    {
+      "path": "src/lerobot/cameras/reachy2_camera/configuration_reachy2_camera.py",
+      "sha256": "c46abd2f0dae8afd7a84e0fee05cdbc359b74c296d145c4c3600e136b82f28c4"
+    },
+    {
+      "path": "src/lerobot/cameras/reachy2_camera/reachy2_camera.py",
+      "sha256": "eed8bc9e312b1a722121a119e59ff7873b4436998cde87b706ca0e88737c0bc8"
+    },
+    {
+      "path": "src/lerobot/cameras/realsense/__init__.py",
+      "sha256": "4d14134298629b5003c3b527f905aa410802750d8731c8020b4e21c93134e7ba"
+    },
+    {
+      "path": "src/lerobot/cameras/realsense/camera_realsense.py",
+      "sha256": "adde082eaca1077e2fdb699cac412c1536a332bca805cb46941ae928a0897c8a"
+    },
+    {
+      "path": "src/lerobot/cameras/realsense/configuration_realsense.py",
+      "sha256": "bbda076a37566aaf651a5e776881856875a6eb0e5370678694ef171f2e426858"
+    },
+    {
+      "path": "src/lerobot/cameras/utils.py",
+      "sha256": "c72db63b090cfd4a1ba60d2f345a5a88d762d66c6a4d8ff0243f1df6a7965926"
+    },
+    {
+      "path": "src/lerobot/cameras/zmq/__init__.py",
+      "sha256": "2f164711f1b7eb542b08b3a3fa91c439fe1badc1d1e094e57c5a5ae06a2b073a"
+    },
+    {
+      "path": "src/lerobot/cameras/zmq/camera_zmq.py",
+      "sha256": "5528fbceac1ba95a65deaba77df90c8b8653d8d3fb69da883350be65c0ec5f3b"
+    },
+    {
+      "path": "src/lerobot/cameras/zmq/configuration_zmq.py",
+      "sha256": "b8316282dc179728b488cecfc52195f732ccb83e1003fb5462b64691ceb78f4a"
+    },
+    {
+      "path": "src/lerobot/cameras/zmq/image_server.py",
+      "sha256": "a5ffc891553ee64c417e85eeb9afa42946ab575e096e09ec95207fb104531f2b"
+    },
+    {
+      "path": "src/lerobot/common/__init__.py",
+      "sha256": "e1425e48bce8447144a0b5d2ce206a4702e1e8884d38cdbb4eaf4f05996da40f"
+    },
+    {
+      "path": "src/lerobot/common/control_utils.py",
+      "sha256": "2a27798e3086b9460127e5617752a027ffd50ad9865e67c9690b41a003c9679e"
+    },
+    {
+      "path": "src/lerobot/common/train_utils.py",
+      "sha256": "b8453974f896200b8c32a4d17c6563081c11ce58df23f03449c86dbffa38c32f"
+    },
+    {
+      "path": "src/lerobot/common/wandb_utils.py",
+      "sha256": "a4c386ac61e860d4a9103ff0da6c2ef46750570acb43bed4952c8d1977b7f782"
+    },
+    {
+      "path": "src/lerobot/configs/__init__.py",
+      "sha256": "fda081ace60a4763688aecf688a0011d66c7210c5c5e6979784ea10f7d1f8cf9"
+    },
+    {
+      "path": "src/lerobot/configs/accelerator.py",
+      "sha256": "badc292dd45c3624f84e04c1048865a639a3c51b3ea00601dad37472856e1b73"
+    },
+    {
+      "path": "src/lerobot/configs/dataset.py",
+      "sha256": "bff656ef53ac8a53edf553c8d15a1017ed8b1ec1a0d9f66ce9f289f55a4ea287"
+    },
+    {
+      "path": "src/lerobot/configs/default.py",
+      "sha256": "ef6847438ce074789702f859782cb52962c5bedc2c5bc452c5ea0b9b0bdcca57"
+    },
+    {
+      "path": "src/lerobot/configs/eval.py",
+      "sha256": "6f213a0ac20b78f23d72a7329b6a300b9b2aeb9e89da04494d8b1d767dc81859"
+    },
+    {
+      "path": "src/lerobot/configs/parallelism.py",
+      "sha256": "5ddbe29ec6a6fb819e0843b7579b661d3f3944eeada8af21f88948fee75f698b"
+    },
+    {
+      "path": "src/lerobot/configs/parser.py",
+      "sha256": "b64fcb0feb39a00c42b4f1bced34afe5bcb94d6ee3a275240e3c3a9e4d8d497d"
+    },
+    {
+      "path": "src/lerobot/configs/policies.py",
+      "sha256": "98eb6423859a01ebb186d09aa56218b84ceb79b526d491d9ec019c50b839536b"
+    },
+    {
+      "path": "src/lerobot/configs/recipes/subtask.yaml",
+      "sha256": "657893533c9fad31906ec584f45e7bae1060961336827a00555baf8797100e06"
+    },
+    {
+      "path": "src/lerobot/configs/recipes/subtask_joint.yaml",
+      "sha256": "d873712f22d2ddc721c24fa40f1967ea9b9e61caf276e3cc32b38652bc4416fc"
+    },
+    {
+      "path": "src/lerobot/configs/recipes/subtask_mem.yaml",
+      "sha256": "8dd6f2653eaf10b9b6e564fabcfa9e770bfd4ddc829c6da6cb08ed8e590910cb"
+    },
+    {
+      "path": "src/lerobot/configs/recipes/subtask_mem_vqa_speech.yaml",
+      "sha256": "15e2ddb5f8dce2bb3681cb76aedd86a7f8b4d28642e0339bef79796a789df3e0"
+    },
+    {
+      "path": "src/lerobot/configs/rewards.py",
+      "sha256": "a4c2a5444389367422d10bc2c56862fbacae48d2c3026a8a34d0d2263f885242"
+    },
+    {
+      "path": "src/lerobot/configs/train.py",
+      "sha256": "9258a0674f181c8b8ee4057a83801b63cfa45d5f151e536001e9dd6601f2c0a2"
+    },
+    {
+      "path": "src/lerobot/configs/types.py",
+      "sha256": "ceb6d583dd512386a1ff3208711befc72f3aac69f0c2764a917a765ab1d5ed72"
+    },
+    {
+      "path": "src/lerobot/configs/video.py",
+      "sha256": "feaf7e13bf3bec0cd7b236e8e389e00922440ac44b802f22c1edff4547ce3b2c"
+    },
+    {
+      "path": "src/lerobot/data_processing/__init__.py",
+      "sha256": "50cad17bc4345f7a3fa98471981d0ab4815f9bd7848c47fd96f27911793125c2"
+    },
+    {
+      "path": "src/lerobot/data_processing/sarm_annotations/__init__.py",
+      "sha256": "8a8438115f6d425fbe0bb322ab6c638feb1588eb6a34a31f02a2a04742308352"
+    },
+    {
+      "path": "src/lerobot/data_processing/sarm_annotations/subtask_annotation.py",
+      "sha256": "615ee6ae6589426038dae6297a44df1b42ca2b95d474d6394caccc8c1d7d488a"
+    },
+    {
+      "path": "src/lerobot/datasets/__init__.py",
+      "sha256": "064b858e3e0b23acbcfd265a6875f02d6ef0ed3bd4e31aaf9e575da901e62ec6"
+    },
+    {
+      "path": "src/lerobot/datasets/aggregate.py",
+      "sha256": "98fb56f0c25777bb23f9b3d8def6b5ae4e2d5a00bab84a772180b4a311ef67dc"
+    },
+    {
+      "path": "src/lerobot/datasets/card_template.md",
+      "sha256": "634315afe3802cec168d3e926a71b523f04a1e14d2ad3a4e6df46a3f633d3b78"
+    },
+    {
+      "path": "src/lerobot/datasets/compute_stats.py",
+      "sha256": "fe2ed1b4a8f05a7259b51331592e910719a8599c005896483965352597719270"
+    },
+    {
+      "path": "src/lerobot/datasets/dataset_metadata.py",
+      "sha256": "b87e542f7f5a96f968dca0e9182f25f983319dbed3a317de58281d1e2e492625"
+    },
+    {
+      "path": "src/lerobot/datasets/dataset_reader.py",
+      "sha256": "a8bf3168c3e4a757524d49349c2773827ae39e12034b929ac42a95f626442aaa"
+    },
+    {
+      "path": "src/lerobot/datasets/dataset_tools.py",
+      "sha256": "f40bab00a238b8e9006432c88f0289248610798f2e443bfcdf29cbefd29f5bee"
+    },
+    {
+      "path": "src/lerobot/datasets/dataset_writer.py",
+      "sha256": "4e79d5f4dea21e39a7918466fb12003cf01dfa5a24fd183cdc8a2a005c540af8"
+    },
+    {
+      "path": "src/lerobot/datasets/depth_utils.py",
+      "sha256": "ee560f1ffe0f9d990da051db35aabab766feb416a16993599a507d61d4981393"
+    },
+    {
+      "path": "src/lerobot/datasets/factory.py",
+      "sha256": "e141296652be0021d08575ba03379ce53ed3aa627f71d805347bbdaad058c6f3"
+    },
+    {
+      "path": "src/lerobot/datasets/feature_utils.py",
+      "sha256": "5727d6a6f92b7d8b03cf8f442c08b52ab1eef89726e2d104e20136946357eccd"
+    },
+    {
+      "path": "src/lerobot/datasets/image_writer.py",
+      "sha256": "a4abc4ea8500a48c7d898a7640ea22b48314e055e0201506f0a04b0c02d7f6a5"
+    },
+    {
+      "path": "src/lerobot/datasets/io_utils.py",
+      "sha256": "fc7b8737e7d407683ca1884dce7e421b86eff511e33e62104193c2cc24ef7ad8"
+    },
+    {
+      "path": "src/lerobot/datasets/lance_backend.py",
+      "sha256": "d4706024c96f744f1624c092dd5b77b708e0b0ce44da7512c6229c54031a60c1"
+    },
+    {
+      "path": "src/lerobot/datasets/lance_utils.py",
+      "sha256": "d1acd37a11125d12648891ef3d951a460dc29c0c2a834d636de297885c90959c"
+    },
+    {
+      "path": "src/lerobot/datasets/language.py",
+      "sha256": "f8d71a9c61c228c5107931e9b94c57d39a7fadc552ee5ea2fda8c2ac6f3a722d"
+    },
+    {
+      "path": "src/lerobot/datasets/language_render.py",
+      "sha256": "35df7532d991c393b858c4e3b544371ed37f9b7aec46de7b64c1b45c1078111f"
+    },
+    {
+      "path": "src/lerobot/datasets/lerobot_dataset.py",
+      "sha256": "ea6a15eb19553a5c5dc172088a540c70d490f9535568b840f51c9404f25b904c"
+    },
+    {
+      "path": "src/lerobot/datasets/multi_dataset.py",
+      "sha256": "e4892107ace3941c589c47a6f2160b9a7d55105ddc6cd2092633a8849bb72d1f"
+    },
+    {
+      "path": "src/lerobot/datasets/pipeline_features.py",
+      "sha256": "630cd7d189360bc34fe541c78f0ec6c3851ac7a1f0c33f4684538c39f669a241"
+    },
+    {
+      "path": "src/lerobot/datasets/pyav_utils.py",
+      "sha256": "c4906c9d2335e9a891e85c878731f2a68d91350aba2ce7dac84ae211d4ec7176"
+    },
+    {
+      "path": "src/lerobot/datasets/recipe.py",
+      "sha256": "28bd7feba7681e56f1f989dca15ef12f4535e6b8a548d84e2040cba28531ce85"
+    },
+    {
+      "path": "src/lerobot/datasets/sampler.py",
+      "sha256": "da5233746725a700aef583624b0f5b7ab05013719052d8cb2b0d5c82de9a782c"
+    },
+    {
+      "path": "src/lerobot/datasets/storage.py",
+      "sha256": "531c96795e8ff685c79e8f796bd25b8866a8b7d8fd3497108acdf8143e89a66b"
+    },
+    {
+      "path": "src/lerobot/datasets/streaming_dataset.py",
+      "sha256": "2e94f93ab1d5ff7aabf70c4a2afdbf1f3604754ab1170eebf3082711081e64d2"
+    },
+    {
+      "path": "src/lerobot/datasets/utils.py",
+      "sha256": "d613df6de3e1a749d026fe74cc26c010691f73527f3969a627b77d9aa28fe270"
+    },
+    {
+      "path": "src/lerobot/datasets/video_utils.py",
+      "sha256": "b1d6aa34ca02235b2004eb8a74e08e979153bf7e36862a3b374ea6fc3a6c238f"
+    },
+    {
+      "path": "src/lerobot/distributed/__init__.py",
+      "sha256": "2fc61aec06e3772938f0e4ee2e68dcf1daac4a963b2a67abd886dc5a658c116b"
+    },
+    {
+      "path": "src/lerobot/distributed/checkpoint.py",
+      "sha256": "c9e57817a2d1be0f929720581ad376229ea0223c33c8cc15ef1ca9764143f902"
+    },
+    {
+      "path": "src/lerobot/distributed/factory.py",
+      "sha256": "050775b51a374d32e27ed9ebe24035707d931627a111d1bf8d6fe16e607784ab"
+    },
+    {
+      "path": "src/lerobot/distributed/parallel_dims.py",
+      "sha256": "75c7790422c87b5e68eba5d14994ab831d4b2b10785f7153ffbf026cdf0976dc"
+    },
+    {
+      "path": "src/lerobot/distributed/utils.py",
+      "sha256": "1599c5bb37a61c8093eaf3eabadabd023f6dc3e077d3aec1c89ca2991c7e068c"
+    },
+    {
+      "path": "src/lerobot/envs/__init__.py",
+      "sha256": "44721094193f6579c37597d8658531eee95b09fd5ad9f501f6cd4416d7ac0330"
+    },
+    {
+      "path": "src/lerobot/envs/configs.py",
+      "sha256": "05380398b460b073c79f35a97e5ec03647d91d9e16d01a8c68cafdfddf1a2914"
+    },
+    {
+      "path": "src/lerobot/envs/factory.py",
+      "sha256": "09bd9c7389080c1aa7853c9132801849d2106b567ef2316502debccb37901126"
+    },
+    {
+      "path": "src/lerobot/envs/libero.py",
+      "sha256": "569cdb296ba9fabaaa00c98f8313ecda8961d295c008b88d6fb7f49f27baed3f"
+    },
+    {
+      "path": "src/lerobot/envs/metaworld.py",
+      "sha256": "7aec1b99faec9b50fee300f6588925dcbfadcf14020dc035648cbbf0c9bcb2f0"
+    },
+    {
+      "path": "src/lerobot/envs/metaworld_config.json",
+      "sha256": "2ae266976ee85476f45da110caa77f49a0e953d821f36f6f56ea8549b54ccef3"
+    },
+    {
+      "path": "src/lerobot/envs/robocasa.py",
+      "sha256": "096c771a5e89629169509b0634f4de49589645134908981e83a80ce6647d378a"
+    },
+    {
+      "path": "src/lerobot/envs/robomme.py",
+      "sha256": "faea0e10826da52648b9e2ae560198c00c2cb08a8a0ae6c6fc148d0ea687c2d9"
+    },
+    {
+      "path": "src/lerobot/envs/robotwin.py",
+      "sha256": "18624b76d15f9ca8d1014bbfe4a7a6387124c018cd88046defd4f18c89427bba"
+    },
+    {
+      "path": "src/lerobot/envs/utils.py",
+      "sha256": "753b16eb6334bf018a1d6ddb75e1edfd7f42900919680cd22c764ee008f359be"
+    },
+    {
+      "path": "src/lerobot/envs/vlabench.py",
+      "sha256": "276c4978488d2768e60fa32275df6a1b7d5ab12817083527940d4345bbb3f378"
+    },
+    {
+      "path": "src/lerobot/jobs/__init__.py",
+      "sha256": "9298697018d79ec1624e0ac7b372d961cc782837c605d2e495c9293bd87e3248"
+    },
+    {
+      "path": "src/lerobot/jobs/annotate.py",
+      "sha256": "64a59269e82e38f176bbf98faf58d1b2e9f46d40fd7fd95c3a059b6ffc7c16d8"
+    },
+    {
+      "path": "src/lerobot/jobs/dataset.py",
+      "sha256": "141636b364deab045cbdf440c4b1dfd565a246955b7777acfa3abc8bbfdd8223"
+    },
+    {
+      "path": "src/lerobot/jobs/hf.py",
+      "sha256": "45ed102d4cc6e9286c02d6ffb8940b8e4dec297f258dda1eb8d553db675cedf2"
+    },
+    {
+      "path": "src/lerobot/lerobot_types.py",
+      "sha256": "becce4ed811433b485944dfdfe905cd9c442a3a71f11e7e03355dca1111ab4e9"
+    },
+    {
+      "path": "src/lerobot/model/__init__.py",
+      "sha256": "36d553b59d87b368c3eb3324da0967fc3c3465bee34a72c73c93d87d627ad69a"
+    },
+    {
+      "path": "src/lerobot/model/kinematics.py",
+      "sha256": "6b914e2ec0aa344cf54e70203da333ca273dbf10a5bbd90956098b584d7e81b8"
+    },
+    {
+      "path": "src/lerobot/motors/__init__.py",
+      "sha256": "3f484249761f33e301956930eb86bdc192099efc07f90c2e1f81a124b4f96427"
+    },
+    {
+      "path": "src/lerobot/motors/calibration_gui.py",
+      "sha256": "48419df7c62711da5656eb902b32a7c0d6ad1ae97b7f3d5c2c58db27c7b6480d"
+    },
+    {
+      "path": "src/lerobot/motors/damiao/__init__.py",
+      "sha256": "e933951bd698bb09acfc2c9daa6287fc554f4e51ed9ddc8d867b9b2adf0d7bcd"
+    },
+    {
+      "path": "src/lerobot/motors/damiao/damiao.py",
+      "sha256": "cb6b352bcab350b3a6a3421b8c4cbe66abdd67c1ae0a1b715b526f41ed99becc"
+    },
+    {
+      "path": "src/lerobot/motors/damiao/tables.py",
+      "sha256": "72abab45718e7c96cc46af9277292cdd926812492c47b5e18937a63b475c7847"
+    },
+    {
+      "path": "src/lerobot/motors/dynamixel/__init__.py",
+      "sha256": "18e5018bbefd5ad7ba69a8ae45f268dcbfb6ee0bf2054f2df62ea56e4a7d9a1f"
+    },
+    {
+      "path": "src/lerobot/motors/dynamixel/dynamixel.py",
+      "sha256": "e166779f68091e6963883640f937951a41e60f0a0da980f3f753d4f0585b7f0b"
+    },
+    {
+      "path": "src/lerobot/motors/dynamixel/tables.py",
+      "sha256": "e0a0671e512e36836e7e77df3e75cb41cf24ec4628d7dbfbb11073b5233e8ea5"
+    },
+    {
+      "path": "src/lerobot/motors/encoding_utils.py",
+      "sha256": "3f14c41258e8440762b59f990cb4799bec810e793d74c4ae4b3b2345ca6bcb35"
+    },
+    {
+      "path": "src/lerobot/motors/feetech/__init__.py",
+      "sha256": "108fa8246af48c0656bab18d0bcdbb60b62f5e89500785cbd91af3e2fa650297"
+    },
+    {
+      "path": "src/lerobot/motors/feetech/feetech.py",
+      "sha256": "9f561aab79be7560e8617d6dea0871a0f3b174202a904fd65c018fdcc4a1a4d7"
+    },
+    {
+      "path": "src/lerobot/motors/feetech/tables.py",
+      "sha256": "3913700df66f7f3d02f4587266427c68f848d86592801b21f3fcf20347dc4d66"
+    },
+    {
+      "path": "src/lerobot/motors/motors_bus.py",
+      "sha256": "5378c66576dea7b8ab8d02d204851b4d2941ece76c0b2936f3d09d95d92b5561"
+    },
+    {
+      "path": "src/lerobot/motors/robstride/__init__.py",
+      "sha256": "facc29323e06eee70ee59385a787bffe6363958b8abce528aacebf4510de7be1"
+    },
+    {
+      "path": "src/lerobot/motors/robstride/robstride.py",
+      "sha256": "79f7ea4d8039305d923f059eae914fbb46c05f04a12c7161fa5d853d4b3d3aa7"
+    },
+    {
+      "path": "src/lerobot/motors/robstride/tables.py",
+      "sha256": "956e1bdc6acaa29af4de2f9c5aecc1c9c54b6f4afc26c78e1b7570e7a68a5b48"
+    },
+    {
+      "path": "src/lerobot/optim/__init__.py",
+      "sha256": "5dbf0f2811753c2022fcd6373caee66e7199c8376f5a0873570f959635497744"
+    },
+    {
+      "path": "src/lerobot/optim/factory.py",
+      "sha256": "7f9186d250e5431d557633740113f9cfcaae498734a5ad3ae9767d28d73112bc"
+    },
+    {
+      "path": "src/lerobot/optim/grad_scaler.py",
+      "sha256": "990da9bb6b9b3cf0e409b1bf4aa3aee2013eed64a89b730f6c87ab61d4d71f10"
+    },
+    {
+      "path": "src/lerobot/optim/optimizers.py",
+      "sha256": "d8f4977606c88ca9b6eb840acbcdec24e2b92bd4ae4c233c940628a44a03d333"
+    },
+    {
+      "path": "src/lerobot/optim/schedulers.py",
+      "sha256": "17e2cefec374fabc18b73698be228c44a629fec8fc6a45aabbdf261318c3eb4b"
+    },
+    {
+      "path": "src/lerobot/policies/__init__.py",
+      "sha256": "f903f07f7e9309bfe35f92e5a7b6381835e3798c2f1f8f9fdcdb43c7bf0594c8"
+    },
+    {
+      "path": "src/lerobot/policies/act/__init__.py",
+      "sha256": "12f9d194b2e6c149e0626ed15d83589a700451c3ade9ba0daef66382c60d51c3"
+    },
+    {
+      "path": "src/lerobot/policies/act/configuration_act.py",
+      "sha256": "d3e0cdce8a9ea6416d6b465babeb8eef201af2bad5421d7429422e8ab2797bb3"
+    },
+    {
+      "path": "src/lerobot/policies/act/modeling_act.py",
+      "sha256": "c53a2fe1d89f3436810273b6956ba4b5f8d3193b106b215fb56aa0f2ea0e22a4"
+    },
+    {
+      "path": "src/lerobot/policies/act/processor_act.py",
+      "sha256": "d256af63b0fcdc5e3c6a60bdc7f864c0c4ee3af491605da1c4406f57dcea3581"
+    },
+    {
+      "path": "src/lerobot/policies/act/README.md",
+      "sha256": "31ac5eaed43f5de5729d6893cf2c848aa63f647dbefb4c3baae7236b45f923d8"
+    },
+    {
+      "path": "src/lerobot/policies/common/flow_matching.py",
+      "sha256": "bbd63efd4e26f8d5463b926d6eda56921e5458205dc17c0789805bef8288ba2d"
+    },
+    {
+      "path": "src/lerobot/policies/common/vla_utils.py",
+      "sha256": "6585fb18d1a98f74134d4c6414d39076bfc06695d4df07194d3b72e3c46608a3"
+    },
+    {
+      "path": "src/lerobot/policies/diffusion/__init__.py",
+      "sha256": "b6ca38b40276c18eeb3632478c59e995239501f64e3f83ebf519aa65119285e8"
+    },
+    {
+      "path": "src/lerobot/policies/diffusion/configuration_diffusion.py",
+      "sha256": "205f65771bc2421aaba5f25fed3b1c3f29d548b77a4f8ad5001234478a857891"
+    },
+    {
+      "path": "src/lerobot/policies/diffusion/modeling_diffusion.py",
+      "sha256": "c1b00561983d2cd092a5dc813c95fe35095a8a19531f7c15343d9b136701a9c3"
+    },
+    {
+      "path": "src/lerobot/policies/diffusion/processor_diffusion.py",
+      "sha256": "e5769fea13f7722d430c0db09624817528b0f89639d3f654255ec36badb16e14"
+    },
+    {
+      "path": "src/lerobot/policies/diffusion/README.md",
+      "sha256": "6f0590a0619341b01dc72b6d61a90fdaa224c51ede9e9a553a8577903c9fadcd"
+    },
+    {
+      "path": "src/lerobot/policies/eo1/__init__.py",
+      "sha256": "760675d861488073821b27f015b30cd85601c6f079ad5580bf1bb6aa3650dc09"
+    },
+    {
+      "path": "src/lerobot/policies/eo1/configuration_eo1.py",
+      "sha256": "12a02f92f7c096758288ea35829dab9994e132772f2f11599f9fe52060b42a99"
+    },
+    {
+      "path": "src/lerobot/policies/eo1/modeling_eo1.py",
+      "sha256": "73d2821b0643ec2aa60daf42ca09ab6a8c1f1c64e16921ca3bb98ed86bb749b4"
+    },
+    {
+      "path": "src/lerobot/policies/eo1/processor_eo1.py",
+      "sha256": "63b1c35cfd305ef321b4a3016125a5855ef587f298a91cd7ecf9adc5161ebdd1"
+    },
+    {
+      "path": "src/lerobot/policies/eo1/README.md",
+      "sha256": "3f5ddb32383b0bcfc360d4c5b3d3f7d7250795831e1753be5a6a38c2110b821d"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/__init__.py",
+      "sha256": "8c4f9ad1ac22132b6fb9cf2a3baea432d9591864f1bbf0cfbb1721089bab08ae"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/configuration_evo1.py",
+      "sha256": "03051d5e77a34b196eced5e1cd651bda07b2d9d4705d01075cc0adb9f6c32a8c"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/evo1_model.py",
+      "sha256": "560d27d25925a4940c7171725c661d008ca2b9aa967baae9aff83faf92df2d5d"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/flow_matching.py",
+      "sha256": "b0591dca76d8df2240c0b0af8c0d436cd7ec0dde59a44bb3286def271ec28983"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/internvl3_embedder.py",
+      "sha256": "1b50b5cde53ab204e3f9dea87930ba5b5b163efe01440bc61b9ed6dc47983fc0"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/modeling_evo1.py",
+      "sha256": "dd615bc79cb49533f8126a4a9e02127fabc7ee82bce920aeac32dfdd584dbe4f"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/processor_evo1.py",
+      "sha256": "c114f21d9f7a8b0e0f26d54f27cc1aa3f0660960f99aede8c53a19be81f3daac"
+    },
+    {
+      "path": "src/lerobot/policies/evo1/README.md",
+      "sha256": "9f745509d152ed6b1ec6a69c28bad21a65471f24145e101785c5159958840103"
+    },
+    {
+      "path": "src/lerobot/policies/factory.py",
+      "sha256": "ac8d06acaa996eb1d96c1e56c69dc5b06e3d0785a902c1e107624005c5d08554"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/__init__.py",
+      "sha256": "c6afb0673537a6d575411e5875b0d8b89698780f3d91d0a2d47943b148baa660"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/configuration_fastwam.py",
+      "sha256": "429c7c6acb795250bb31d16f785293d9a5a4d89d0b32d4c331da1e5dd8337aa4"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/modeling_fastwam.py",
+      "sha256": "71edf2be012e57d0f396212e201e30021bf96f047a375a21a81728095372f204"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/processor_fastwam.py",
+      "sha256": "597492fbb3d3fccc8cc85fe60e2864f21a09e9caae41bfbf7884206a28a53c55"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/README.md",
+      "sha256": "6e453acea6579d3c3fe4899aedebdf293b3c9e4a89565a62f2d3684eb977dabd"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/__init__.py",
+      "sha256": "2386701c66f9e76881ae4e2d32621ec71f540689f8128e65baa74f196e646666"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/adapters.py",
+      "sha256": "f4f5e5784e75f4fdaff9ebc8475736c44996746a272d66a84fe3dc6c6a108fc4"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/components.py",
+      "sha256": "61eb4832f71e2cf6af430ff3e106d22cf50c3838742bef75b88c5a2ef7a993c5"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/model.py",
+      "sha256": "48b9262df8c257691aaac8adffef4a922f6b8e7d3f261828b3b53bd2110acb51"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/modular.py",
+      "sha256": "7835db669cb36e615e083bc91464957783b933b5369e69afd309fbcd66298b76"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/README.md",
+      "sha256": "31f96d8efbf5977f5c315a24df421fdd689d94c75bb750e7a7e990f066f34b09"
+    },
+    {
+      "path": "src/lerobot/policies/fastwam/wan/video_dit.py",
+      "sha256": "94a790d6edd9558be020be787b96c144e2cdade0f307a307c1ec8e5c3397fbca"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/__init__.py",
+      "sha256": "d633e2d5c876afa1720b6dbc96a8439b3f114a5a865a3eeae1be4afb617acb7a"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/configuration_flux3.py",
+      "sha256": "7dc7d98e9c99e63294bd493e0c8ed411f4f60bbbeda087c8d0cfef19c14d2eae"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/__init__.py",
+      "sha256": "295fe17c003c8c58e87d6984a22fd510b51eb7ad315e6ae129ccf4ada73334e3"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/packing.py",
+      "sha256": "51f36ca0ed88b760ac158ada8880e1f44bedde4d9fa494ac6bbc3afdc6e397a5"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/positional.py",
+      "sha256": "3b1470354e4fe8abf878255008f96998af30bcbc3ecda1749332888896b25b0e"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/runtime.py",
+      "sha256": "6f5057f9fe4f880a4d6cc254552e809c28ad7724c23219b33fd67a2021e0bfe3"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/sampling.py",
+      "sha256": "0cdaa6429e7656392185afcbfb9ca103ed0b54634abcdc3a36c03d8ea0f9edf8"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/text_encoder.py",
+      "sha256": "043d065c634bf15d747906bf4579e5b7bcf68fdcdbf6c1d8f3d643d99218d086"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/transformer.py",
+      "sha256": "3e1f90c824b3935ff737f8ceff0fd7b58c6ea1e2bb8c9df314ac3c581027adcf"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/video_vae.py",
+      "sha256": "90b5a8b733174e1dac9f76abad2efc860975f90a35e7daaef56e04a4f11e327b"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/f3/wiring.py",
+      "sha256": "005fcdf1a130ecf2363dedf2a4465a2834b536f688b7d6f4edb61bed7811bff4"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/modeling_flux3.py",
+      "sha256": "462cb96937e054f7b1cc9546b28b645872803559b81c7d37b8f866423b3adb66"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/processor_flux3.py",
+      "sha256": "28f8d15cb9a4fb53a6e48da3a6bbfebe0c2fb8497f6a7d499010b888da152d67"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/README.md",
+      "sha256": "ff43a3bb2c54f43779e0f5d4eb10490638ba674e9398ae0e42ee80802895e918"
+    },
+    {
+      "path": "src/lerobot/policies/flux3/utils.py",
+      "sha256": "3e37bb306930a81e6f7be1fa0ce56e9c5a7beb7ff15f801fa5348686bb8de803"
+    },
+    {
+      "path": "src/lerobot/policies/gaussian_actor/__init__.py",
+      "sha256": "728e133b1fb158b0d4a666d3ef88d97d9ff2b093eb09befbf831b1503c2a7753"
+    },
+    {
+      "path": "src/lerobot/policies/gaussian_actor/configuration_gaussian_actor.py",
+      "sha256": "69fa9acea22836efe3c21f7d5422cf1959bb838cf5083c2f5b62ca46ee6b2e8d"
+    },
+    {
+      "path": "src/lerobot/policies/gaussian_actor/modeling_gaussian_actor.py",
+      "sha256": "1e0f9a9cb88ab50b92b174709528c2d149151a7bf43595032c60e1268edaf2c1"
+    },
+    {
+      "path": "src/lerobot/policies/gaussian_actor/processor_gaussian_actor.py",
+      "sha256": "501333df789a60f7d7e15b687047b655885e84b91648d6ac578019a48f04278a"
+    },
+    {
+      "path": "src/lerobot/policies/groot/__init__.py",
+      "sha256": "873e027521f97fef867be40cd0512ff81388c75316ff6eb2d96804fe4a60c7fb"
+    },
+    {
+      "path": "src/lerobot/policies/groot/action_head/__init__.py",
+      "sha256": "d8e28dc0cec9164c1f84b5224fb8a4a17ee7bc9718fb6f25b6db3957007743a1"
+    },
+    {
+      "path": "src/lerobot/policies/groot/action_head/cross_attention_dit.py",
+      "sha256": "59f43ea49cf52ac22fd528257b9bdf9c720f4a6125be644b04532ceaa3d910bb"
+    },
+    {
+      "path": "src/lerobot/policies/groot/configuration_groot.py",
+      "sha256": "014f1c4af0fc0afed613596acc0673a948f015f94176677e68899d45d2de0c81"
+    },
+    {
+      "path": "src/lerobot/policies/groot/groot_n1_7.py",
+      "sha256": "ae4c0d0994c0c72dfd8fb0a93b15426affb16e4ab63fced9f0634aeac82a65b7"
+    },
+    {
+      "path": "src/lerobot/policies/groot/modeling_groot.py",
+      "sha256": "1f278f01e1b589fff5a101bdf87652f1fde3115ba00de65d1479db9e2e33c97c"
+    },
+    {
+      "path": "src/lerobot/policies/groot/processor_groot.py",
+      "sha256": "433c655a5ac7e94072631561286c4f7c75c06639bdbb05058de4ed4c87955627"
+    },
+    {
+      "path": "src/lerobot/policies/groot/README.md",
+      "sha256": "ac8a74186b0eaf1e342c706cf09778c77b70bde93a45ad67c97ea3a51474ff26"
+    },
+    {
+      "path": "src/lerobot/policies/groot/utils.py",
+      "sha256": "7ee4b872b9edb755a62b32c0caac569f9334b4f5db7174c722fc8b479f703b56"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/__init__.py",
+      "sha256": "58d9105c403238bff028122a8a85b3316033aefe3e37c62a6eee495552493d5c"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/configuration_lawam.py",
+      "sha256": "5f5d771012f0b3acbf1817231ed53e10cb8b028d9261afe1069bf914a1047f06"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/__init__.py",
+      "sha256": "476884a973c707fb78a040a74366254bfeffe2bcb8b1ce31cda48d87e7643da2"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/lam_model.py",
+      "sha256": "9cff28b73678af21bd1c92edfcb718652289cdcc49830cc870e4210210aae639"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/utils/lam_decoder.py",
+      "sha256": "0fc3c67cc7951837b6673226a86131c58eded90abf450c0a8cb4281628eaa5ac"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/utils/lam_encoder.py",
+      "sha256": "0824bbb149cf718cbd27e765f0b0c8cb7e8b7fd7eeac15c08d58f56bcfa02ef7"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/utils/modules.py",
+      "sha256": "4aa3558eed795f069f8857af174297948ae47f6ef7ad60c7efbfb6baf8edbdf8"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/utils/pos_embs.py",
+      "sha256": "a270e197c8d707f18ede0d5eb49ee6958fd6f04f25107e9fd3c54594f3461214"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/vjepa_encoder.py",
+      "sha256": "c70ccd28c02f9c7385b4e0b0dd70337c1ab4cb8488a81c4841c742bcabf1297f"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/lam_core/core/vq.py",
+      "sha256": "4f5f666b36331fc6d463b7254083295957dbe6899c13a1e5e4fb1bff61ef8517"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/__init__.py",
+      "sha256": "5ea9941aeaa2e8e31c962dc7c9e1246f7d924b4c474e765044997043fb91f323"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/batch_utils.py",
+      "sha256": "d4f6aba4021409338c514d8462ccbfff162c0e150565f94467afefa2de41aeb6"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/processor_utils.py",
+      "sha256": "f2de5abd32ef4027e49f56d4b1013f5c4da8736662ceab24f77e7c19e0f0d92e"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/runtime/__init__.py",
+      "sha256": "20f87b1bd6ce86ad6389619b7e66e2d9c6bc1e1ac69b0a52de412bd1a19971a5"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/runtime/freeze_policy.py",
+      "sha256": "44d953360f62a3ee921308e667ea6ddb5c5a3aeb391eef4e88d0d24d47ff6b2b"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/types.py",
+      "sha256": "2fe3c1ea0de5d365e206e5621fccbc9ad51d61b07c1a3c5fdd7fed812434ac35"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/latent_world/vlm_adapter.py",
+      "sha256": "02d03dd17c4890a2362d51c7ae41563d4b828e44aa0060a9a7c0b8b7e8d3f7ad"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/modeling_lawam.py",
+      "sha256": "af2b45d5246be831a8264b9b084bc6b98597e7478a8cdf5336016522ca30d968"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/processor_lawam.py",
+      "sha256": "67d94827513fbeadf42ce894c5de00acd643f2ea06711560df405dc4ed9dbb29"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/README.md",
+      "sha256": "78596cdaf0c73fdfeb69bfc1fbc5ca93e2abaec86147568a70ea905f8c7787f5"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/utils.py",
+      "sha256": "123197d2b2c4750100764023dac0053481ff50172c8b87ac866264f514326353"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/vlas/__init__.py",
+      "sha256": "30e65945dc239af44271d197b40c78cb06176b3d26e5041d8968230883fd65f6"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/vlas/cross_attention_dit.py",
+      "sha256": "b77a49839c8f63a5eed70a06191b4a741421064f83804171781024a5e9ec1ce7"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/vlas/flowmatching_expert.py",
+      "sha256": "78607e13221795f0f0aff3c9d0c1b42003817883e4f12a839b599704fa4e85ed"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/vlas/lawam.py",
+      "sha256": "b220d2478c79ae335a5ac5293529dccea66928e73341a669156fa2cc81822f7e"
+    },
+    {
+      "path": "src/lerobot/policies/lawam/vlas/qwen3vl.py",
+      "sha256": "089abc64d58923914ed13e1a95ad6abfba1f442833a00971b9cfaee30f2b08e1"
+    },
+    {
+      "path": "src/lerobot/policies/lingbot_va/__init__.py",
+      "sha256": "7425dc96b8ddfaf85569ce2ef7d19b2fd0e26e060e43944014324e4c0798def8"
+    },
+    {
+      "path": "src/lerobot/policies/lingbot_va/configuration_lingbot_va.py",
+      "sha256": "35772703cb314ba25e450da272dec67595617211bfa1740e20b4090dc3a231cd"
+    },
+    {
+      "path": "src/lerobot/policies/lingbot_va/modeling_lingbot_va.py",
+      "sha256": "1c4d28dd240f5a45b58cf1700631f541a348968b5ef7a853566bbbd7c9d21d25"
+    },
+    {
+      "path": "src/lerobot/policies/lingbot_va/processor_lingbot_va.py",
+      "sha256": "dc9bbeaef18cfd9ad4fbc66601e332e37a6c3c8d436c55745e7559d0c1201416"
+    },
+    {
+      "path": "src/lerobot/policies/lingbot_va/README.md",
+      "sha256": "be7ce2c88ba4882e4954d57b8b66133fe99667b1687f4a0945bd4db15c276961"
+    },
+    {
+      "path": "src/lerobot/policies/lingbot_va/utils.py",
+      "sha256": "a2d1da57eebaa4701a125e1a07922a07e71d3a447e203fc56286e07ee1330c4e"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/__init__.py",
+      "sha256": "506ee37ec61a730de02e7a31209eb1620d655e707a1dbe7b6524b4f0c332801d"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/configuration_molmoact2.py",
+      "sha256": "cf4973734f80cce34091702c73c1273975671f5afc6a839478f0df9fac44e487"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/modeling_molmoact2.py",
+      "sha256": "d905c7ef6dc3289a9e0a64baa7f0c68d36e8565a46546fd12ee0fd099dcc73db"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/__init__.py",
+      "sha256": "60dd85923c30a61b87e128e89936daa1ff8114c9d5df2906afedbdd32d3214c8"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/action_tokenizer.py",
+      "sha256": "9218cf404f7828bb214e96b6c80dbf52488091cb8ebc1b79a7ea7c6c2cc28c05"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/configuration_molmoact2.py",
+      "sha256": "415377c45129e4e322b3977c03f62485037a5336e73d3585c5e7ebc21b8d5d0a"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/image_processing_molmoact2.py",
+      "sha256": "97b5945beffdef0cf74e90f43a105a3b51e889609f6ac6cdc1fab495c766320a"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/inference.py",
+      "sha256": "727b808d8730fe95e875bc316d36efd10b53d6cf225859c3ffc0d344b56d07df"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/modeling_molmoact2.py",
+      "sha256": "d75d8189fc05640ca2d51b9a6bda2e2aa651ceee3de92147764111acb1b79f0a"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/processing_molmoact2.py",
+      "sha256": "82c49a9c4407fd8ff8389a6452d6d83f962896efcc27896b033d85db1b0039aa"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/molmoact2_hf_model/video_processing_molmoact2.py",
+      "sha256": "ac3d90111750b59c8d7fce9e53b4e29bcb0e0b7ea76bf966c24f1b5ccce9caee"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/processor_molmoact2.py",
+      "sha256": "2da9443d6c68226850a259954156e054d9f4d7427134ba828abb6339e42a7587"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/README.md",
+      "sha256": "01de1f9b31f5e80a46e51fb0c7329ee2d9c48ae01c329131957e4ba083804c65"
+    },
+    {
+      "path": "src/lerobot/policies/molmoact2/utils_molmoact2.py",
+      "sha256": "8040abfab94dcace7608263468b8265b5d58b0e48656d5b65c43bdeb0762359d"
+    },
+    {
+      "path": "src/lerobot/policies/multi_task_dit/__init__.py",
+      "sha256": "7f6bc3cb26d5ab436f218f30431e441c3f55f6915d735ad29051cb4f7bd793a3"
+    },
+    {
+      "path": "src/lerobot/policies/multi_task_dit/configuration_multi_task_dit.py",
+      "sha256": "6d1b22ae3957bb55e8212c84a34975b432382a5dc98d067fbc88d481bc3698c9"
+    },
+    {
+      "path": "src/lerobot/policies/multi_task_dit/modeling_multi_task_dit.py",
+      "sha256": "4d5a21baf76301889e803ed5b324450399b26d5a0e7f80fda48edd9c7b2f759a"
+    },
+    {
+      "path": "src/lerobot/policies/multi_task_dit/processor_multi_task_dit.py",
+      "sha256": "c54ce6742ece4e165827b8398e6ae0641b08753dd4be6f491674b4e7559a6135"
+    },
+    {
+      "path": "src/lerobot/policies/multi_task_dit/README.md",
+      "sha256": "03c0c8af93fb908f8d0638b08aa301a23ce87a629780eaa2e8cb9ec9a4201d06"
+    },
+    {
+      "path": "src/lerobot/policies/pi0/__init__.py",
+      "sha256": "dfba47b48b4337ae117ca253bbb7ad103ade59a5f222f44da6f70d1c5f60cb8d"
+    },
+    {
+      "path": "src/lerobot/policies/pi0/configuration_pi0.py",
+      "sha256": "7e7594af27d16b91f83bfcfc15dce8a4f9922619a112b28a87bb1082d4bb2782"
+    },
+    {
+      "path": "src/lerobot/policies/pi0/modeling_pi0.py",
+      "sha256": "1e727bdc5e8b05ffa4a5b4258930db6b169ebf0d7c882425e5704aea3cd3f10d"
+    },
+    {
+      "path": "src/lerobot/policies/pi0/processor_pi0.py",
+      "sha256": "d4f0a142b6dd92b8d4e2b2c92b502bc79f9cb182dc08558a4ed57eea04b39770"
+    },
+    {
+      "path": "src/lerobot/policies/pi0/README.md",
+      "sha256": "9f668e4a5771024ad27894e60bae73c8e6ca9725b1e6e9278a2acccc4dd50c13"
+    },
+    {
+      "path": "src/lerobot/policies/pi05/__init__.py",
+      "sha256": "0d9997fc1b14205367d6b254a8a4eb6f53d1949a529d7be91109a2e9f799659e"
+    },
+    {
+      "path": "src/lerobot/policies/pi05/configuration_pi05.py",
+      "sha256": "aeef8c92bd3329e4970dfc45ef906f739e8869f3400104259ca921960ac5be3a"
+    },
+    {
+      "path": "src/lerobot/policies/pi05/memory.py",
+      "sha256": "ad088e5f887850e60352c5170779509859f4eb12f731d12786cc0409715edd2d"
+    },
+    {
+      "path": "src/lerobot/policies/pi05/modeling_pi05.py",
+      "sha256": "b316a36172fc27ce27b2c91c24aebf160c0372f24a56e3dd2e0cc090c263cdef"
+    },
+    {
+      "path": "src/lerobot/policies/pi05/processor_pi05.py",
+      "sha256": "fbf05b3911631ded3088e75f371edfb7fff2eb2e3dfe186faa5b03cca19c594b"
+    },
+    {
+      "path": "src/lerobot/policies/pi05/README.md",
+      "sha256": "0632c1c2f764bd24c4011a427852fdc5c7df75252428c18cf3d0c03f418b858a"
+    },
+    {
+      "path": "src/lerobot/policies/pi0_fast/__init__.py",
+      "sha256": "1a8ba8345f7b8b2a0aca940397b329f722ed95df4a983e8b56330f39eb89849a"
+    },
+    {
+      "path": "src/lerobot/policies/pi0_fast/configuration_pi0_fast.py",
+      "sha256": "ebb65b530fc68fa0a31065d94ad19552196782343c5d17602a75b6e3b27ea0c9"
+    },
+    {
+      "path": "src/lerobot/policies/pi0_fast/modeling_pi0_fast.py",
+      "sha256": "ddedbe2726487e4f3897ab89fb6a4502ed42e0d5b539decd50a7d1ded3a3c983"
+    },
+    {
+      "path": "src/lerobot/policies/pi0_fast/processor_pi0_fast.py",
+      "sha256": "395b729a58aca5e5bbc4b667cf4630610370fefb3f36267a030effcf65b07099"
+    },
+    {
+      "path": "src/lerobot/policies/pi_gemma.py",
+      "sha256": "5bf6e3df2b8877ced9ee4e8d5ec9f63dd449e14dbd3620c03d78d1534c829938"
+    },
+    {
+      "path": "src/lerobot/policies/pretrained.py",
+      "sha256": "0c4a0629821db9ca4a6c5249231ab291baaa49f3729cf3cc94e389a2167709c2"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/__init__.py",
+      "sha256": "9f01f4c66b2eb7816293bb36f42df00317530f2b61addebc5e1942794694eb30"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/action_interpolator.py",
+      "sha256": "6e0d7f1a1adf19c9702997cf45c5deaa409fa39ff825bb7840235c40693d23b2"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/action_queue.py",
+      "sha256": "4dcfb82b07d4443c2cdb82a14b67838cd065c3c9756cbfb753fdd50719681b55"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/configuration_rtc.py",
+      "sha256": "a3b6210a0f24ba552e6233601a4d5a443934eeaf8875dbbc321713b2619052f1"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/debug_tracker.py",
+      "sha256": "de08a20f1371611c283f677b116696f479900383cd7c78b6e3a764557c65d704"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/debug_visualizer.py",
+      "sha256": "47d89c1d8fd89eb950546ab2484a2c5ab4d3ed4059a5cc8658a6ac36c01077e0"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/latency_tracker.py",
+      "sha256": "567b4ec8508814cba0f5ddcb1ef29e153826c741cbe848f11a9ebbb5102f0092"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/modeling_rtc.py",
+      "sha256": "bab05408aabd5f20dae63c6e1a4addf22fb53ac687a621877fd5a0dc5f6ac3da"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/README.md",
+      "sha256": "d41b3078219b1071e7b6f313aaee85bf72e4c1f6d9cf26aea3593b53e483e692"
+    },
+    {
+      "path": "src/lerobot/policies/rtc/relative.py",
+      "sha256": "cda3b0df07acf914aaaf22dd89572521fd21f1e45b64c200abf68f3602da0831"
+    },
+    {
+      "path": "src/lerobot/policies/smolvla/__init__.py",
+      "sha256": "2acd64aa06b6d43c0c419a2c4161433b335b3f787f6068830821e333cd23569b"
+    },
+    {
+      "path": "src/lerobot/policies/smolvla/configuration_smolvla.py",
+      "sha256": "9875475a205b913f39b69425b68096f4a77129aa6d8290c1c3ffbb5727b60900"
+    },
+    {
+      "path": "src/lerobot/policies/smolvla/modeling_smolvla.py",
+      "sha256": "0a177c8127c1b1fecf8165be2fe367498bca4ec94a20c36183a67f571e429e2b"
+    },
+    {
+      "path": "src/lerobot/policies/smolvla/processor_smolvla.py",
+      "sha256": "a69dedb81bdf7650e84fb2848c2132ad200b9d5aab15e9c08258331300c4dffc"
+    },
+    {
+      "path": "src/lerobot/policies/smolvla/README.md",
+      "sha256": "9aa0666e77cd7de3612c06c2f74a226e114921a1bc5bf367ecb36a0c32f37e98"
+    },
+    {
+      "path": "src/lerobot/policies/smolvla/smolvlm_with_expert.py",
+      "sha256": "7867868378dc500c08e78d7bebf8ca0e4afe349b64495fc95a4a7e1b6aa40213"
+    },
+    {
+      "path": "src/lerobot/policies/tdmpc/__init__.py",
+      "sha256": "f938443a4b86df085295b4fb2368abf641df19502eea26a0c8615b913262e768"
+    },
+    {
+      "path": "src/lerobot/policies/tdmpc/configuration_tdmpc.py",
+      "sha256": "3a1e3c4e5908bdc0d834af546c9a31d677fae18952446b55c2038a231c629974"
+    },
+    {
+      "path": "src/lerobot/policies/tdmpc/modeling_tdmpc.py",
+      "sha256": "d2e6308be98d11a30c5e51115ca11b9c2f0ce9e725dbbf16b30d02377bbc0013"
+    },
+    {
+      "path": "src/lerobot/policies/tdmpc/processor_tdmpc.py",
+      "sha256": "0a1951acb6dbaca8f9c6c57492b085c1b2be7da35a07ff8ff0238f950560437c"
+    },
+    {
+      "path": "src/lerobot/policies/tdmpc/README.md",
+      "sha256": "036b10e393c121f06080ed67fe68741ff83ea3ee1488c60f3d8d279db0863076"
+    },
+    {
+      "path": "src/lerobot/policies/utils.py",
+      "sha256": "bb0cbcb96de390c9d2a87b5355fa88e4827a4b50c7068059673da35bda15d5f5"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/__init__.py",
+      "sha256": "3316e757d7e40c37b2fda4ccad9411c4a7146a5398af24dd9ffeeb8a8b105467"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/action_head.py",
+      "sha256": "631fd767d353360ea4c97e9e8e5473853db42ac42aed9b4d7af5066e21970149"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/configuration_vla_jepa.py",
+      "sha256": "3bd8088269ac58611c8192d65a012118c177802048e37f270c819695a73dd838"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/modeling_vla_jepa.py",
+      "sha256": "fbe318fc01cf66abafa4c8bfa77647e689c0048360ae46680ed02f9486b1c7db"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/processor_vla_jepa.py",
+      "sha256": "7395d404c6d3fcea800470ccbf61f6258488e2b865508c4fa052e97a742c7d21"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/qwen_interface.py",
+      "sha256": "a83e9510278d64c0366aa308839feb127773d3a208cded53ee0ed8716f959c75"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/README.md",
+      "sha256": "73ba1a801156947d4d0c66f3d33584e1c81f51679bc6b476b05d3d4d92e13e66"
+    },
+    {
+      "path": "src/lerobot/policies/vla_jepa/world_model.py",
+      "sha256": "90b9b6a22b4e994aad1a6696dca6d5ba4d0fa0d51ff89a5935a7238440342689"
+    },
+    {
+      "path": "src/lerobot/policies/vqbet/__init__.py",
+      "sha256": "4a2450f9edc242657ab6d640eac9aa718274724a59f124e72a78d6a068cf9225"
+    },
+    {
+      "path": "src/lerobot/policies/vqbet/configuration_vqbet.py",
+      "sha256": "3ff9b713f2d2a4682e93237b43a5f73564b01e94bd0e958ac21c9d6322fe62b1"
+    },
+    {
+      "path": "src/lerobot/policies/vqbet/modeling_vqbet.py",
+      "sha256": "eb639e748d0e5eeb6fa968e7bdbe3617929376ef6f2103ce5c8f207fe6f48382"
+    },
+    {
+      "path": "src/lerobot/policies/vqbet/processor_vqbet.py",
+      "sha256": "15b87431167e00b1906e6c0b5b82c512c4d70544e6ec5df57bdc01e2bb77e130"
+    },
+    {
+      "path": "src/lerobot/policies/vqbet/README.md",
+      "sha256": "923d0de3dc70661616f6240a8430588b07aa4b3ec2a1e746b03f63e91cc53f32"
+    },
+    {
+      "path": "src/lerobot/policies/vqbet/vqbet_utils.py",
+      "sha256": "77cf1f22d04d708175c3f2c4bf321a31e86392ff953e28641c5ee9f28c9da6d6"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/__init__.py",
+      "sha256": "6053bc32a6851eb86c3c121de54db1c0cd1cb594b294bbc4099e7b9585da0830"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/configuration_wall_x.py",
+      "sha256": "03b2a9acee1a8a9758abaa2d88d21149713e609390318d5317ae5da763665515"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/constant.py",
+      "sha256": "510d636319f4f38802cde9616b163f5f5d00715b8b07d88808265208eb712219"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/modeling_wall_x.py",
+      "sha256": "dd4213d4c92bbb5771eb373fb7ce3ec220e58b34810269da493d6fad456c70b7"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/processor_wall_x.py",
+      "sha256": "aae50f9ebca5e0ef62268adfb95f4ccaa82c5cd6efa8f315c57bb97d8607b88e"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/qwen_model/__init__.py",
+      "sha256": "b784c00f39eaef12f873dd0495bfd5a841ade611fa1233cef4cd8c32e0a2cfc7"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/qwen_model/configuration_qwen2_5_vl.py",
+      "sha256": "b6fac31e14123ff7df09d11a32b29fd19550c5bb043f60fc82264e0bfebec310"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/qwen_model/qwen2_5_vl_moe.py",
+      "sha256": "6e487d70e54c39e13477d7662c2e2e69254d35e7db7b4bb40265fba124a6d1cb"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/qwen_model/vision_attention.py",
+      "sha256": "6dda246d3afb7660672686de2405b513ac0846a0bf397f6422f5f5d9ae900655"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/README.md",
+      "sha256": "05492e65b689aa9cfd27cb533dc074a44628895ff0b5b86ab493a1f2b4d5708d"
+    },
+    {
+      "path": "src/lerobot/policies/wall_x/utils.py",
+      "sha256": "d372d117445ca8c78362b7ec7bebfa407158a503b31cddc7d3b86f1766f21c15"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/__init__.py",
+      "sha256": "80e6b6e587553a0987011717fedf76b0666880085bad45d526b6813ceba1a77d"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/action_hub.py",
+      "sha256": "cb6a455b74ad41bd3147786fdb34c203bf6beebe50e845d9c02f0165a23f7315"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/configuration_xvla.py",
+      "sha256": "b61a2062bb1c9cf92e43f001402367fade1208efa997ff5a3969847b5ef5e02a"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/modeling_xvla.py",
+      "sha256": "2270d045d4cd083bf7942ee66deec14eb1182707e938cc4afe55a8ad2e4fe47f"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/processor_xvla.py",
+      "sha256": "0a48c72c08f8105ea3ae7584a3d4fb13e77a1f6407fb6692d1a7dc2d8b868ea2"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/soft_transformer.py",
+      "sha256": "91f0c820d3624779414eb0535e751094cc32526d7ecc092d20ebd534b19d8492"
+    },
+    {
+      "path": "src/lerobot/policies/xvla/utils.py",
+      "sha256": "9ac2d7f2eb67ba7ae1e83d0210527bf0139f968e99f8dfb4bda233e3598faf29"
+    },
+    {
+      "path": "src/lerobot/processor/__init__.py",
+      "sha256": "838fd9d5dace754cbcf9244c3d60a8523b83be1a63c27081573041e219be8453"
+    },
+    {
+      "path": "src/lerobot/processor/batch_processor.py",
+      "sha256": "f25c709ae1148edb020452a63319ce1dde147a20fd5bbe1bb37b55c7a6d58a5e"
+    },
+    {
+      "path": "src/lerobot/processor/converters.py",
+      "sha256": "91dd35216ed373dbae9eb6b3787a2ff33cc1997da7dc74721518356e71a156db"
+    },
+    {
+      "path": "src/lerobot/processor/delta_action_processor.py",
+      "sha256": "d3cb4c7dd74ee917cd6a5dca2ef3576c8c9f8be49f1c350d25db36d3ae97248e"
+    },
+    {
+      "path": "src/lerobot/processor/device_processor.py",
+      "sha256": "fa59dde172d79f69e48989615c6f976f475f676e5dec46deef7675e7c5bd37bd"
+    },
+    {
+      "path": "src/lerobot/processor/env_processor.py",
+      "sha256": "4fa92ea971a9f2051ef0737ec83f924b5631d1a8d754a38f1ad8d519d579a4a4"
+    },
+    {
+      "path": "src/lerobot/processor/factory.py",
+      "sha256": "0361bf28d13653491c6162788c7f2d49f706c38850f0cd17eebe7f38d212dbf5"
+    },
+    {
+      "path": "src/lerobot/processor/gym_action_processor.py",
+      "sha256": "4ee3813f0f09402627e527a15a875f8784a48474f4d501572289e9fb6bea267a"
+    },
+    {
+      "path": "src/lerobot/processor/hil_processor.py",
+      "sha256": "e517ec4fd9f4e2b012bc60e91f5129d1b49b989b2837a4a8600aa8768bf4c494"
+    },
+    {
+      "path": "src/lerobot/processor/migrate_policy_normalization.py",
+      "sha256": "19aba63bd1ce4a38833bfb1b12d1122e5b30f5212a74dc4775552a19e5f82521"
+    },
+    {
+      "path": "src/lerobot/processor/newline_task_processor.py",
+      "sha256": "af4b6bb6b1e79751521e2958f0fe94a400d6557be2c675cb23e7e9b87cdca545"
+    },
+    {
+      "path": "src/lerobot/processor/normalize_processor.py",
+      "sha256": "d7f18188995742888de0f7ced4d8a6d65612c08b46ee57bd2ca72a874968f2cf"
+    },
+    {
+      "path": "src/lerobot/processor/observation_processor.py",
+      "sha256": "d72ab98391504a7437a3eefd59e19262785f35873acb7f41ca84951076e1d001"
+    },
+    {
+      "path": "src/lerobot/processor/pipeline.py",
+      "sha256": "1bf2ecfbbc9e7a965db4147f79641e242b596fe3bcc81653cf3d440cee217349"
+    },
+    {
+      "path": "src/lerobot/processor/policy_robot_bridge.py",
+      "sha256": "9e2749977bad6e861a2efff9627a2c5c927b557c46b2b4d2fba265864cf61a38"
+    },
+    {
+      "path": "src/lerobot/processor/relative_action_processor.py",
+      "sha256": "1719f638a4339be3908195e98ae861857bd99243ccc2efdd7a5fd1da05ff16a5"
+    },
+    {
+      "path": "src/lerobot/processor/rename_processor.py",
+      "sha256": "6f5c4cb6cee427b04185fa967747ae6a818eeef866d66b0ab1135d7a859f775c"
+    },
+    {
+      "path": "src/lerobot/processor/render_messages_processor.py",
+      "sha256": "a41a5d9c99496f0156aef2768d7c853bf071413ea8ec8c0ed7d3eb0dcc18fa75"
+    },
+    {
+      "path": "src/lerobot/processor/tokenizer_processor.py",
+      "sha256": "e669e382a8f365fb6c6d4df8cfca6075b0d4974ee3049acabe33abd557ae8888"
+    },
+    {
+      "path": "src/lerobot/rewards/__init__.py",
+      "sha256": "df09b0da70d5abb0c49d76e3fd1d1e5301fadaf808bc9d735695a3fca56e1fd6"
+    },
+    {
+      "path": "src/lerobot/rewards/classifier/__init__.py",
+      "sha256": "821874e28c9a9a19be14700f98b085513f591afe7258d788deb29ca199887983"
+    },
+    {
+      "path": "src/lerobot/rewards/classifier/configuration_classifier.py",
+      "sha256": "288eb5353484b22d638c96b2af0ecdd9bce87eb66b9a6b5ae892abb05f01e7e8"
+    },
+    {
+      "path": "src/lerobot/rewards/classifier/modeling_classifier.py",
+      "sha256": "eddba5b5908b0add9a780d60135b9ad4ed396e86ea44938bd5441f8de364dc57"
+    },
+    {
+      "path": "src/lerobot/rewards/classifier/processor_classifier.py",
+      "sha256": "dce5794c9aa4d9cef47915b251cf4f35e2fe7ff5775cb5decd69085d8a06a14e"
+    },
+    {
+      "path": "src/lerobot/rewards/factory.py",
+      "sha256": "0f1cc669278f86d356d27cec007a37eb3939096b715db3077e3e67127249aea3"
+    },
+    {
+      "path": "src/lerobot/rewards/pretrained.py",
+      "sha256": "efbb6badea86ae43f73d51288bab23bbae4f20de0ed0810effae8949c2d6713b"
+    },
+    {
+      "path": "src/lerobot/rewards/robometer/__init__.py",
+      "sha256": "696e83fd71e80c3e14881bd00e5c7474d044f4161e9c50bc39427fff5ba2c8c5"
+    },
+    {
+      "path": "src/lerobot/rewards/robometer/compute_rabc_weights.py",
+      "sha256": "8b17b71deb4280d33ab1d56735febcae03af1e53ba3a06954d136917d3bc1164"
+    },
+    {
+      "path": "src/lerobot/rewards/robometer/configuration_robometer.py",
+      "sha256": "0a3616fdb69da2e2dddd0c5d799509254a68e289cbb8c4b9744f14356bea3de8"
+    },
+    {
+      "path": "src/lerobot/rewards/robometer/modeling_robometer.py",
+      "sha256": "bc07479611166d155aa15c3e538d86250bb88a9c8d661cfae1a433fe8d0f297c"
+    },
+    {
+      "path": "src/lerobot/rewards/robometer/processor_robometer.py",
+      "sha256": "c2123c0f2e3e1051313b61b47c40d396f349bb1a0ddf0c89af359db76f63b151"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/__init__.py",
+      "sha256": "3ddee6ed98331de3ebed3bb440658b04d243bd673aff7280065742b981e7e545"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/compute_rabc_weights.py",
+      "sha256": "ac9ab11e387558c0f8b2805c243ae535e52cb090f87468f467209357a1001fb7"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/configuration_sarm.py",
+      "sha256": "35d40f2c5bdbc5d306f8b87a0475b2a20206bcad5397fd84a3ba00bdddd1a00e"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/modeling_sarm.py",
+      "sha256": "02e8989f197a096fd0ad8a3710347439282abd983832b8448c41e29664b0e15f"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/processor_sarm.py",
+      "sha256": "59f7722530ed7ed417c5e55d3cbb99b8aeb95fa000b5846291f72d09b1e19e9f"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/rabc.py",
+      "sha256": "8ccf68997ebc2de1c04342978dfa45bfaa0e87ffe3d94097c40e8e9d6661a067"
+    },
+    {
+      "path": "src/lerobot/rewards/sarm/sarm_utils.py",
+      "sha256": "4c7af8564f22bf997bcf34cae72285add2d50848ba58967bce321356ae83c31b"
+    },
+    {
+      "path": "src/lerobot/rewards/topreward/__init__.py",
+      "sha256": "8cf7b66af33525450cfda6784543493e371e2c428999238b98550d8803fd2e52"
+    },
+    {
+      "path": "src/lerobot/rewards/topreward/compute_rabc_weights.py",
+      "sha256": "682209d22eaad1da16e5cbc4217538dec1cc0c8198a1171c959c778becc42c6f"
+    },
+    {
+      "path": "src/lerobot/rewards/topreward/configuration_topreward.py",
+      "sha256": "6b709fafdd3a335fd458c12da415ff944696c84039489d57d40e1aded0201539"
+    },
+    {
+      "path": "src/lerobot/rewards/topreward/modeling_topreward.py",
+      "sha256": "6a2a59f58f49d59b27e590583aa39f7da63fce35d2fe5e01feba28f63eb66de9"
+    },
+    {
+      "path": "src/lerobot/rewards/topreward/processor_topreward.py",
+      "sha256": "2f4ef1f59ee4b47382035a4c25ee1f34770d87f48cecdd4d480789cbb036ff1a"
+    },
+    {
+      "path": "src/lerobot/rl/__init__.py",
+      "sha256": "d75e4eafc41346d1a3ba0e2dfc62364f6fe3f27ab5397406d36cde73709475fd"
+    },
+    {
+      "path": "src/lerobot/rl/actor.py",
+      "sha256": "860a2fd9bcaf5d88b89cdaf8acd3147b13ca4e7b7b70a3380772593f8fb94cf9"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/__init__.py",
+      "sha256": "b3cefc2f17750d5059de90c979bb9bea4ccd0392b6203a8ed4bd0392e2fd65f1"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/base.py",
+      "sha256": "a265c6bc6f5386e9d9dd7a74a6e7715b7d8e7b4e6ba7477ba48c17c679f456d9"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/configs.py",
+      "sha256": "88b4d77fbdb86e6aa5e0f960fe1fedccc6b2030cef6fd988b0d0160d2ddad9c3"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/factory.py",
+      "sha256": "77f83c0998442f55d39eef28db36ea7d5da8985e3c26d034d9fd39847f0d4bb6"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/sac/__init__.py",
+      "sha256": "81e92a294e6e05308cb008135d4542f1b76b09bb17ef09298c1ebe9861859ca8"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/sac/configuration_sac.py",
+      "sha256": "471e91fd8c6f321d5f2761e43b246fa4a1664be2d344890fe737e0fb936609b8"
+    },
+    {
+      "path": "src/lerobot/rl/algorithms/sac/sac_algorithm.py",
+      "sha256": "c8c235cd70c7392b4c93340ee6f2915a6d2a623f7746394c5e1ac6b1d1c3b7c3"
+    },
+    {
+      "path": "src/lerobot/rl/buffer.py",
+      "sha256": "49bf49cd628139dc0304a1873cd241b37b4021e89bca72fc21f60a4420d57634"
+    },
+    {
+      "path": "src/lerobot/rl/crop_dataset_roi.py",
+      "sha256": "63c73b2606f21b893cdcd1e22e471257792d87515256564f46bf23766213b201"
+    },
+    {
+      "path": "src/lerobot/rl/data_sources/__init__.py",
+      "sha256": "2b3f00fd3d2926af15bf3d1dd0c0997e475866f7c480440b49a2e3b9a8971722"
+    },
+    {
+      "path": "src/lerobot/rl/data_sources/data_mixer.py",
+      "sha256": "41adc997d4d0839be7a12b55e791b07069146d967dc314c306a204c0e3223027"
+    },
+    {
+      "path": "src/lerobot/rl/eval_policy.py",
+      "sha256": "17a14da58f96dba3bab68c754f5d8d3534fc97960e5be4777138a385d3583d26"
+    },
+    {
+      "path": "src/lerobot/rl/gym_manipulator.py",
+      "sha256": "2a1fad12ef0e6ee92c8393438a332c1f11b1a53e2321b3dfb3aebaf52ca67119"
+    },
+    {
+      "path": "src/lerobot/rl/joint_observations_processor.py",
+      "sha256": "8bf6a5fff2b2babbe1f6ad24cd0634b43034b55223472e925235fbda457865cc"
+    },
+    {
+      "path": "src/lerobot/rl/learner.py",
+      "sha256": "b368e748ad9c7034592398595596c481743259514249345eeb84f5d7d9bb5218"
+    },
+    {
+      "path": "src/lerobot/rl/learner_service.py",
+      "sha256": "d5bc1c377b0db6b497c70701b29a5a92023435bf814fd76c8d14c8cb02c99b33"
+    },
+    {
+      "path": "src/lerobot/rl/queue.py",
+      "sha256": "7b6d1294e761c0c76e8f510b8fbc4747dc97e0d7b741c7ffe4af0b11c449b28c"
+    },
+    {
+      "path": "src/lerobot/rl/train_rl.py",
+      "sha256": "b0a3f03ab3605d2158c8b4a5cf6140ecbe7fa3971c78647de126c58f3d67e7ea"
+    },
+    {
+      "path": "src/lerobot/rl/trainer.py",
+      "sha256": "0a3a33eb40c303b1326c6bac0a84744ecf43f6cf60f91d3d6a410eec7bc21665"
+    },
+    {
+      "path": "src/lerobot/robots/__init__.py",
+      "sha256": "12546ab1cc4e291a594a2c0677119dbca359aeb6b74fae8fa22d8938e2716473"
+    },
+    {
+      "path": "src/lerobot/robots/bi_openarm_follower/__init__.py",
+      "sha256": "195da4479402c30cd1b151f945a50425461af7bf22b4068a3437df45b0d3b47e"
+    },
+    {
+      "path": "src/lerobot/robots/bi_openarm_follower/bi_openarm_follower.py",
+      "sha256": "3ef257c9bee30fae16905a74e7ab580e0db593119609b8d0ec25c16ac3dbbc08"
+    },
+    {
+      "path": "src/lerobot/robots/bi_openarm_follower/config_bi_openarm_follower.py",
+      "sha256": "76ef7ad40f6a4dce239afad65be8fa5677165840d550fb6624554fecb2c29725"
+    },
+    {
+      "path": "src/lerobot/robots/bi_rebot_b601_follower/__init__.py",
+      "sha256": "5bab9d931a28a448d241c7151759d052f45cc96c111ba236857f1eeac729ba1d"
+    },
+    {
+      "path": "src/lerobot/robots/bi_rebot_b601_follower/bi_rebot_b601_follower.py",
+      "sha256": "6b8c50ba88d8b8a450ed3889250f65a2183401b74841151af3d598a3bed93490"
+    },
+    {
+      "path": "src/lerobot/robots/bi_rebot_b601_follower/config_bi_rebot_b601_follower.py",
+      "sha256": "2d280f61eabf12940d329a5d695d426e3048419d255c12691c1c1d955fb5fb91"
+    },
+    {
+      "path": "src/lerobot/robots/bi_so_follower/__init__.py",
+      "sha256": "598d2dcf16e904ea5434d42aed189817f84d97aa079aab740babb2f475bbd9db"
+    },
+    {
+      "path": "src/lerobot/robots/bi_so_follower/bi_so_follower.py",
+      "sha256": "b46ef3eb52afb07ad51057e53d650edf40a012b5c7705ef38df0d9442f3ec2f2"
+    },
+    {
+      "path": "src/lerobot/robots/bi_so_follower/config_bi_so_follower.py",
+      "sha256": "0979d7f48ca61d3e0237912110be7ff20a7c7e82979498f0032a715c9e094488"
+    },
+    {
+      "path": "src/lerobot/robots/config.py",
+      "sha256": "c7f545fb694b6336a86d6a1dbfae33c438d528208795f26e8da459f80def8bdf"
+    },
+    {
+      "path": "src/lerobot/robots/earthrover_mini_plus/__init__.py",
+      "sha256": "1a2f2ca06cc6615b6b84ebe2b6a4291cad7a211d87c50ac1f561dc52117cdef0"
+    },
+    {
+      "path": "src/lerobot/robots/earthrover_mini_plus/config_earthrover_mini_plus.py",
+      "sha256": "2c12676b0912c2daada1f9356bf044f2186f2653ce3b2cb8fbc0bd0efe9e33ec"
+    },
+    {
+      "path": "src/lerobot/robots/earthrover_mini_plus/earthrover_mini_plus.mdx",
+      "sha256": "ba04c9296fe412d6901b884cbcc1f4a57ed0e39b89148545a4739c2a443830eb"
+    },
+    {
+      "path": "src/lerobot/robots/earthrover_mini_plus/robot_earthrover_mini_plus.py",
+      "sha256": "06e0e0c82994156ed1ce819cb68e87ca29e4f0eebfc252321974dd0817030af4"
+    },
+    {
+      "path": "src/lerobot/robots/hope_jr/__init__.py",
+      "sha256": "ba3039909e56775d22502910154dfbbc83ebd23b3c98b23ed792410b229ae61b"
+    },
+    {
+      "path": "src/lerobot/robots/hope_jr/config_hope_jr.py",
+      "sha256": "d1596df6215f4feea48297ef895e65b7efc788b34a00a9e5f6b7a10396a2a96e"
+    },
+    {
+      "path": "src/lerobot/robots/hope_jr/hope_jr.mdx",
+      "sha256": "1eb7f29681816d75eb8481837b197ffd3397d3b3defb1c1ee2cb6015d4f233f9"
+    },
+    {
+      "path": "src/lerobot/robots/hope_jr/hope_jr_arm.py",
+      "sha256": "3e95b44e83b733b0e2b45cfa38268b0eec36f271cf4bc3cfa1ab0a9c89fd6659"
+    },
+    {
+      "path": "src/lerobot/robots/hope_jr/hope_jr_hand.py",
+      "sha256": "61372a75539db239c8ca1d161bbc4e102578b3144a4bc43a47909686f3b8fe50"
+    },
+    {
+      "path": "src/lerobot/robots/koch_follower/__init__.py",
+      "sha256": "53d1fc862610d6bc070e2b1379d93e7be2ef5415feb5e8e73720e51602e2eca6"
+    },
+    {
+      "path": "src/lerobot/robots/koch_follower/config_koch_follower.py",
+      "sha256": "2e65aaf999faea2296e3bc589b1d0e9ba19dcda1297e6040de386f1074dec79a"
+    },
+    {
+      "path": "src/lerobot/robots/koch_follower/koch.mdx",
+      "sha256": "4ee1b6cf6f2db0344c31d144f416c35702a7468c5479dd3755de5b091a02c75d"
+    },
+    {
+      "path": "src/lerobot/robots/koch_follower/koch_follower.py",
+      "sha256": "a5edf61c9ce2e4c187694202a904192f55040355482ecc681a69761c5ff6915e"
+    },
+    {
+      "path": "src/lerobot/robots/lekiwi/__init__.py",
+      "sha256": "85faaf7a2272f443161d5847bfb0164a1539243481525b7661481bce1561f547"
+    },
+    {
+      "path": "src/lerobot/robots/lekiwi/config_lekiwi.py",
+      "sha256": "6aa06e54b25f1490516204b55bb05083df6c33d77fec7ffcbc30944cc25250e2"
+    },
+    {
+      "path": "src/lerobot/robots/lekiwi/lekiwi.mdx",
+      "sha256": "a9de676d07b3ccab99a4cde3444469a6d7b2bc623fa03fa55a640012a5849380"
+    },
+    {
+      "path": "src/lerobot/robots/lekiwi/lekiwi.py",
+      "sha256": "5413a26f36b2b9a039e34c20668d9c311895332594234df694672a1207b5f718"
+    },
+    {
+      "path": "src/lerobot/robots/lekiwi/lekiwi_client.py",
+      "sha256": "e9f3f59d4e4f4992c4fdbd1dc468e9d7d23addd14febacfa1c9e4431f19c5b9c"
+    },
+    {
+      "path": "src/lerobot/robots/lekiwi/lekiwi_host.py",
+      "sha256": "5bd185c1b05b383e1e6cbe472016533209db16e97bb12bf36b11dac22dfdd5b7"
+    },
+    {
+      "path": "src/lerobot/robots/omx_follower/__init__.py",
+      "sha256": "f8caa952582f45b8d6b80ab2be5df29a15597857e3af7d2820c2ef62286bd475"
+    },
+    {
+      "path": "src/lerobot/robots/omx_follower/config_omx_follower.py",
+      "sha256": "0a674b2bb5a4e1a12baa31acc820c4b44dfbdc5e116377beb9f8fa7fc5f40374"
+    },
+    {
+      "path": "src/lerobot/robots/omx_follower/omx_follower.py",
+      "sha256": "cbe034fcfa6093ed58db6a2a8c61800b2b308f9688706eca8b48667ab8499f12"
+    },
+    {
+      "path": "src/lerobot/robots/openarm_follower/__init__.py",
+      "sha256": "c1efc8de93ad352340c9ebbff1c7f1c32d3fdebaa58c5e049e4574dbd0e8dba7"
+    },
+    {
+      "path": "src/lerobot/robots/openarm_follower/config_openarm_follower.py",
+      "sha256": "72e7b6c582aaf54ee1ddea425f9a9ea176f6dedfa0e1ef2c82dfb2f39696c98e"
+    },
+    {
+      "path": "src/lerobot/robots/openarm_follower/openarm_follower.py",
+      "sha256": "33165849e490ccd3a322ab0a231179b1b48cc48bc923161be6d33c83e392ea8f"
+    },
+    {
+      "path": "src/lerobot/robots/reachy2/__init__.py",
+      "sha256": "d916c9c8001b3d040a017090b13d4cdbd6699456b4b48ab72b6a456bbedde77b"
+    },
+    {
+      "path": "src/lerobot/robots/reachy2/configuration_reachy2.py",
+      "sha256": "b4bb6d4247e48ee94fe3b2186117b6b87ba0999230f3ba133ee9686c5164edac"
+    },
+    {
+      "path": "src/lerobot/robots/reachy2/robot_reachy2.py",
+      "sha256": "9c97976a6958f0915af50bb1dc0b4a2c427827824075119bc56a9f83db423164"
+    },
+    {
+      "path": "src/lerobot/robots/rebot_b601_follower/__init__.py",
+      "sha256": "001e16251742d272e29e272366707f5f0bee7a2aef0d3971b1bc6cf9a3ee5930"
+    },
+    {
+      "path": "src/lerobot/robots/rebot_b601_follower/config_rebot_b601_follower.py",
+      "sha256": "299fae0e5486d5e3797ad3bf1d24f398e7103156e88c2ea55c956a966788296b"
+    },
+    {
+      "path": "src/lerobot/robots/rebot_b601_follower/motor_family.py",
+      "sha256": "88da77e01b2d2db5a7c363353c7e953689bcdfedbfdac18e833a40f723f2f76c"
+    },
+    {
+      "path": "src/lerobot/robots/rebot_b601_follower/rebot_b601_follower.py",
+      "sha256": "8e7f1175330554c18ecb5d3b3412ae55c22e5491977a524eb2826d79c79ffca1"
+    },
+    {
+      "path": "src/lerobot/robots/robot.py",
+      "sha256": "73c52a7de19378b3bea37d3a4abcf4102d4499b1d67ad250bfbcd6629745dc67"
+    },
+    {
+      "path": "src/lerobot/robots/so_follower/__init__.py",
+      "sha256": "fdfae21bf7afe74154974cd2d97eeb551dab08d54b7e190a70ce7fe25b6ac6a0"
+    },
+    {
+      "path": "src/lerobot/robots/so_follower/config_so_follower.py",
+      "sha256": "2b6790661191fa6361a6a8e3e7f091c8f0f6f9e35d80bfdaa73e1ae02e3c853c"
+    },
+    {
+      "path": "src/lerobot/robots/so_follower/robot_kinematic_processor.py",
+      "sha256": "38645380f7a383ce24bbf58cb1a707b10587866a22e411fc36c100c26e3e85b1"
+    },
+    {
+      "path": "src/lerobot/robots/so_follower/so100.md",
+      "sha256": "18768d3be3d967902de387b0b89313c0e9111c115ea72e9836b3038a1c458f2e"
+    },
+    {
+      "path": "src/lerobot/robots/so_follower/so101.md",
+      "sha256": "44726e807c0a35dcfc1a6b4da8e2d847f3477da2d06e4f27686e07acaf7ac249"
+    },
+    {
+      "path": "src/lerobot/robots/so_follower/so_follower.py",
+      "sha256": "c6f98c5e960f80dfb2fe753daa02826ccbc10e67562a6eb4a7df4256d3acd639"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/__init__.py",
+      "sha256": "89871b3dd14d5e9289c87c4f99a5694dc229d681c1eb41407cefdfbdab4cbafb"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/config_unitree_g1.py",
+      "sha256": "0c4242cf27a249dc4572b017f48bad2d18b96d87505ed33d2f951b0ce5fa9860"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/controllers/__init__.py",
+      "sha256": "55b86eaacd62ee90957b50921fe755cfcad46be5182ddbe69b5baf6f20d98cc3"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/controllers/gr00t_locomotion.py",
+      "sha256": "57863ab88788786d1298a65c2a1e4be2a519c515d499aab57f1a2646acacb474"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/controllers/holosoma_locomotion.py",
+      "sha256": "372bdc2f7641e766b809a63fcfd25b1df5109f0cea4a77009db1c307caa1a5bd"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/controllers/sonic_whole_body.py",
+      "sha256": "5faf9547ec0eb94e3269657d0569b189528db87ce762b07139ade43232af1f24"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/g1_kinematics.py",
+      "sha256": "d93cbcc6c62c11e72605ac4c5ada652d886c0170359a93c23cdac0234a7b6edf"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/g1_utils.py",
+      "sha256": "b95b5c667531801150c804c0c56b29d90873d53e97f8b4329ad63070ef765f2b"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/run_g1_server.py",
+      "sha256": "5715072f004605ad6fb897c13ebdfd90407a9b3a8b5216b1d9e162bfd6d04e67"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/unitree_g1.py",
+      "sha256": "7bd6954e09f12eba3b9cf631605117e8a17d4932827c529aedac7b0f1af70b3d"
+    },
+    {
+      "path": "src/lerobot/robots/unitree_g1/unitree_sdk2_socket.py",
+      "sha256": "f67b162d0693f8f46a26a1c47233653cdbaa607aa9423397b3d63afbca5d47b5"
+    },
+    {
+      "path": "src/lerobot/robots/utils.py",
+      "sha256": "14bf5cfc38685e779e6a1054a983059a7b055e5a2774d372b10ee85c0e1d86e1"
+    },
+    {
+      "path": "src/lerobot/rollout/__init__.py",
+      "sha256": "f6ff13f1b3a89b246304e71388e3a4968225a728d4938a2ab97e7d8e0ba85dd9"
+    },
+    {
+      "path": "src/lerobot/rollout/configs.py",
+      "sha256": "edd39691c058452561409ccfdafc1eb93727ab5c7d0c41ee60a370f36e32e2a8"
+    },
+    {
+      "path": "src/lerobot/rollout/context.py",
+      "sha256": "563a522eea71ed75b3bcde2878c621ca2eccf604bf7e215053d591b16a94ec98"
+    },
+    {
+      "path": "src/lerobot/rollout/controller.py",
+      "sha256": "1d3735644cc7d182ab4de1ed3137a7bfdfc2f36a12f63217222a65614608a282"
+    },
+    {
+      "path": "src/lerobot/rollout/inference/__init__.py",
+      "sha256": "a1285fb722ab353c58f97614b804a11b8cfa664c991f5902595cebfc6f0d7977"
+    },
+    {
+      "path": "src/lerobot/rollout/inference/base.py",
+      "sha256": "82dfd9e84f816453bf1f54c8d876efa41f4d09975f8fa716072461076f3577ef"
+    },
+    {
+      "path": "src/lerobot/rollout/inference/factory.py",
+      "sha256": "38c5277644cb1fc8c1d92731cb572e013b78afc9dabf85d9b040d497cd9f6eba"
+    },
+    {
+      "path": "src/lerobot/rollout/inference/rtc.py",
+      "sha256": "14ad8b527a64ce94c2ea137961a59d4246a106eb214a43517fa67f2730132fef"
+    },
+    {
+      "path": "src/lerobot/rollout/inference/sync.py",
+      "sha256": "94bb1ea606b897eada5eb3523e5be63bb8e003999bd28fd30bee6de749f6a1e2"
+    },
+    {
+      "path": "src/lerobot/rollout/interactive.py",
+      "sha256": "d03dfc78ba59e379185a7f0a8ceaa340b927a3a285e20bd4c850c7f6f892be2e"
+    },
+    {
+      "path": "src/lerobot/rollout/ring_buffer.py",
+      "sha256": "36fb922fd0707ef901767eda0b2e27190d8e96cb29590245955268c165227337"
+    },
+    {
+      "path": "src/lerobot/rollout/robot_wrapper.py",
+      "sha256": "9c148f7ce0c1062d8d12dc21dac5765350ded16fe231d92826021d4234383caf"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/__init__.py",
+      "sha256": "47e912cc990aa62b1adf72911371b6858a13e79bedb893324b1c55a855850f0e"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/base.py",
+      "sha256": "c8e477863408e94e3f01a53dd9f293cebfa64cf9fe587621cea401be5cda6dc1"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/core.py",
+      "sha256": "72d0fd1a70864f77d6a923cbea542b46e6e4daea293973af0651870776b2e310"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/dagger.py",
+      "sha256": "dcb3acaa9ed1532c892143e301e8056012c7e2d2b440b9df6b1cf4a6a4ecd653"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/episodic.py",
+      "sha256": "bdd7c55b570ebe9a9003c58c6d99f0c1916808f44fa66186edda6b3886953e5b"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/factory.py",
+      "sha256": "2a5911ae31a47186c3c38967014eabc99c0453ef3e9990d2e0bca80e27af9572"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/highlight.py",
+      "sha256": "9d675f75bdb95b18c3b115da1565debc56b87ac97d02fc13a439d73d634954f4"
+    },
+    {
+      "path": "src/lerobot/rollout/strategies/sentry.py",
+      "sha256": "a422435fa996864bef8964c499a014075c79ebf9e3c50507045834571576641e"
+    },
+    {
+      "path": "src/lerobot/scripts/augment_dataset_quantile_stats.py",
+      "sha256": "2e85e61b13aa1a2246f3de2856f974c2ed7bc85fd722e2e9df9e537b4a45d1f4"
+    },
+    {
+      "path": "src/lerobot/scripts/convert_dataset_v21_to_v30.py",
+      "sha256": "0150548c69799f5ad1d90945cfb8f8a10ebbded53a0c2406b992b2f73b79ceea"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_annotate.py",
+      "sha256": "7c134deedd61f411ce7d262665ee7ec32d4e37d32ff46e5a69162df6f8caa508"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_calibrate.py",
+      "sha256": "9fcbceb91ba429569a96f8916cf92bc9d1e1950256738c76c4548e68c333ec7c"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_convert_dcp.py",
+      "sha256": "8e577426977e493335fa9919d784a5966806373c4c0240bb44e8b97b3f7b6fe7"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_dataset_viz.py",
+      "sha256": "fc57bf14fe8051a290b650c00d49744d454893ad1be5dd26fc49c384105ae8a8"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_edit_dataset.py",
+      "sha256": "f96170c3a513f3872e2fcf817ed812abd330e7c650d30b15231ec6243adac6ee"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_eval.py",
+      "sha256": "fe242052c9b45795849ee547255a181357cd71b98f8cedf1707349f1cdb58e98"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_find_cameras.py",
+      "sha256": "8b4522b1e5c360e089aa84f60325c67ab065190641ec0cb6e39fa972b03a151f"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_find_joint_limits.py",
+      "sha256": "3e42f15be5a19facb1ec808a72331607b9f6d7b1c83d4924340c43d9d16c88ef"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_find_port.py",
+      "sha256": "65a169c643d0dbe8900d7c096a1fbc1e035549c5ae55bab13d7718b3b8969aee"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_imgtransform_viz.py",
+      "sha256": "9a0d183fa03288884e549398ab54176608640a75d21ccc299da565a8144ab4b2"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_info.py",
+      "sha256": "5da224b2179970bc4fdcc61f4d74e8197164b73bcdfc316229c401098ba30869"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_record.py",
+      "sha256": "2420e7186c0b9a235ab06cfe7ec7ae9fdab872550b49492cfa34a69a06766a53"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_replay.py",
+      "sha256": "026018eb253b22efb9520a4148107d0843984c8c5208ff775ec73d5696e304f9"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_rollout.py",
+      "sha256": "15e751f2fc268b4b4c64f85d7d740debff8e10ab81085e75bb05ca9364b5e525"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_setup_can.py",
+      "sha256": "d43e2193ba39c195ac18e1894679e3a55f2a2716de7ac2f2ffe32ed847f3f2ac"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_setup_motors.py",
+      "sha256": "40503df7fc2a6d4fb875adab0fcf7116f60764af5f7192ad2dc3d57c7455db72"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_teleoperate.py",
+      "sha256": "b6a810d354f999afdcf11806ae397977d796740a79cd1d01ab45fbbab545f218"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_train.py",
+      "sha256": "653a8988d9f03f7d895faade9cf57ef2bfc946b2c87056c094eced72dfc600d2"
+    },
+    {
+      "path": "src/lerobot/scripts/lerobot_train_tokenizer.py",
+      "sha256": "20cf4c17a0aba8cd4cffd1c4dd4085ab02795b2335796c568f1060a53d18ebc2"
+    },
+    {
+      "path": "src/lerobot/teleoperators/__init__.py",
+      "sha256": "6eda89f5432bdc9a9847b722cca13fefd80221640ff9acc2ebf6f1229019b0ba"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_openarm_leader/__init__.py",
+      "sha256": "b0594d1664da9d932031457677b7e94d409f876f04e720b7d08ca1c518b72f63"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_openarm_leader/bi_openarm_leader.py",
+      "sha256": "fd73e4090f3f3d1fc3dc0cff2c1b4045c3367a43948a097595ee9e82f3f00a3d"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_openarm_leader/config_bi_openarm_leader.py",
+      "sha256": "02b9a6ae40356bc3f99d8e8d437966d6998e6320a28721d801a16d68d1ba5ca6"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_openarm_mini/__init__.py",
+      "sha256": "822ea594360832e57e7a398c8e3dc14aa62f48ec742888ff55cc1c21d515251d"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_openarm_mini/bi_openarm_mini.py",
+      "sha256": "f06cc25852628fbff8c29636f76c051fc0ba9dc8a96e2b6a3a71294396bae40c"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_openarm_mini/config_bi_openarm_mini.py",
+      "sha256": "77ae8d9456f3196b97bb9ab4ca16bf4af2f8085d422ddc187f513cd537b345e5"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_rebot_102_leader/__init__.py",
+      "sha256": "23722a4dcf13239a0f0bd18a7bcf71c0d5e5f87968913f06bd678f19d1d12927"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_rebot_102_leader/bi_rebot_102_leader.py",
+      "sha256": "6b3f434cdff5a9490d756fe29b70474fee4292fe85eba7e7016f5abe2af5b6f0"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_rebot_102_leader/config_bi_rebot_102_leader.py",
+      "sha256": "80f7f31c80892117b64efa7b2c8c1b84c5a50a91741a6b98ab881983a9b9e181"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_so_leader/__init__.py",
+      "sha256": "4df5ff0848dd9cdc67ed90d638f9069b0ffbc2a7d4eb958925c0a5988ba8df23"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_so_leader/bi_so_leader.py",
+      "sha256": "a76402b055e2bed65e27634e0dd0a9818e16b9e780b0ca6abb14eccf0d1e32fa"
+    },
+    {
+      "path": "src/lerobot/teleoperators/bi_so_leader/config_bi_so_leader.py",
+      "sha256": "2abfe39302e6f705607641494537f3afeddd479dfd6770f3a8ea9f074b260fa9"
+    },
+    {
+      "path": "src/lerobot/teleoperators/config.py",
+      "sha256": "1bb6e13bb8bd009003eb1484e9730b7553ae52d8d68f57846127c7a287c7ae15"
+    },
+    {
+      "path": "src/lerobot/teleoperators/gamepad/__init__.py",
+      "sha256": "3d4024c505b72ccc9d766124af085ba268e68c612d5fcb95e17a62f7562c3eef"
+    },
+    {
+      "path": "src/lerobot/teleoperators/gamepad/configuration_gamepad.py",
+      "sha256": "9fe1ddca19caa1337cf5e2f4f3fd660b9b3fee4a5abae7ab95c2eecfb2efabff"
+    },
+    {
+      "path": "src/lerobot/teleoperators/gamepad/gamepad_utils.py",
+      "sha256": "e9c0d3f06bb05c122a0ac698c1a6f96638898a233684a1f28d230c35c0275ad6"
+    },
+    {
+      "path": "src/lerobot/teleoperators/gamepad/teleop_gamepad.py",
+      "sha256": "21deb44ae8e378659b2f00c789baa4b7f9352939b430003dbca327d66367ba16"
+    },
+    {
+      "path": "src/lerobot/teleoperators/homunculus/__init__.py",
+      "sha256": "ff5ee270157c33f46edd4f523754241c0a9c01b06c05dc6c8157661b5345548f"
+    },
+    {
+      "path": "src/lerobot/teleoperators/homunculus/config_homunculus.py",
+      "sha256": "4213e4f746350f9583a55417d72fce6738edb9f8cc4eb2735d9f6a95927ddd18"
+    },
+    {
+      "path": "src/lerobot/teleoperators/homunculus/homunculus_arm.py",
+      "sha256": "63bc5816b8704f6659339da91104760c33c7d70f0a0a8f1e4ed337c6e178dc67"
+    },
+    {
+      "path": "src/lerobot/teleoperators/homunculus/homunculus_glove.py",
+      "sha256": "c9801ada0e597093aeaf2aa9fc35d1b29e4c4fcbb0a0534f58905094cb313369"
+    },
+    {
+      "path": "src/lerobot/teleoperators/homunculus/joints_translation.py",
+      "sha256": "162e463ab42b7f9285967ab793d20d95ccc37ac593938974c739659769f05826"
+    },
+    {
+      "path": "src/lerobot/teleoperators/keyboard/__init__.py",
+      "sha256": "5a46d221c45dcf1f8b7f1e1def90291115ae4043d03c2544a905f89d9ae87d70"
+    },
+    {
+      "path": "src/lerobot/teleoperators/keyboard/configuration_keyboard.py",
+      "sha256": "e6f819e7afdc80f44a8b651c2617adae768d4bd468aaf2cde78ce329276346c1"
+    },
+    {
+      "path": "src/lerobot/teleoperators/keyboard/teleop_keyboard.py",
+      "sha256": "0131a2e1a51e37da8efd6f9d51171caa852b582929994a80f4eb3bdbd1d3bb2a"
+    },
+    {
+      "path": "src/lerobot/teleoperators/koch_leader/__init__.py",
+      "sha256": "e7c44ae60b79096dc9f283fbf7f113f190861f4766c9dc93262e1f28246b85ef"
+    },
+    {
+      "path": "src/lerobot/teleoperators/koch_leader/config_koch_leader.py",
+      "sha256": "a636b9b8d00f53669d1524dd7cf7dac6a397ebe0816e165eb458488546eaa9b2"
+    },
+    {
+      "path": "src/lerobot/teleoperators/koch_leader/koch_leader.py",
+      "sha256": "32e931a11355858499a06337083f8877fe0f9973559efafe21f09d4cf3a340d8"
+    },
+    {
+      "path": "src/lerobot/teleoperators/omx_leader/__init__.py",
+      "sha256": "188ec8e723a2a8539e45b7b72e456ca7bef4d647a0e9c73d44de5de0c4b7ab55"
+    },
+    {
+      "path": "src/lerobot/teleoperators/omx_leader/config_omx_leader.py",
+      "sha256": "2ff1cf58c24f5c0ef0accfb275105e6ee1074be883da0661a4ad47dd3f690cb4"
+    },
+    {
+      "path": "src/lerobot/teleoperators/omx_leader/omx_leader.py",
+      "sha256": "a40cd9fb8c53a8d690c864df2e0211bc6597aa8b544526c7b155c7a7c89dcd79"
+    },
+    {
+      "path": "src/lerobot/teleoperators/openarm_leader/__init__.py",
+      "sha256": "0d12b5d5e88d55b63b2a042074d0d658eac8d345b77e1bb705564a1d74d4dc9a"
+    },
+    {
+      "path": "src/lerobot/teleoperators/openarm_leader/config_openarm_leader.py",
+      "sha256": "8d5b8b79ce27f9f46703a0b01c763ba72a59c5bb04bf178ecdfb05c43b811a6c"
+    },
+    {
+      "path": "src/lerobot/teleoperators/openarm_leader/openarm_leader.py",
+      "sha256": "847f12d36dd37fd40d879e1e18252ff28e9590d1dd6da6b1433ae9f1f5bbdea3"
+    },
+    {
+      "path": "src/lerobot/teleoperators/openarm_mini/__init__.py",
+      "sha256": "3bac59b45780352d7e5cca7b218301d3e646b179d38ee00994c1419e89df37b2"
+    },
+    {
+      "path": "src/lerobot/teleoperators/openarm_mini/config_openarm_mini.py",
+      "sha256": "16edf5c7d151212e7bae8946634f2928979b184f5629b58d7685050e897fa82e"
+    },
+    {
+      "path": "src/lerobot/teleoperators/openarm_mini/openarm_mini.py",
+      "sha256": "eaf84d10e7d323211faed0ec2c85543db58394c376be5f800c1cbd7a0cd93e52"
+    },
+    {
+      "path": "src/lerobot/teleoperators/phone/__init__.py",
+      "sha256": "4d74a2843d996f0def0c0cd91ff655383007452b8b0b5fe797f3ac4c6df58707"
+    },
+    {
+      "path": "src/lerobot/teleoperators/phone/config_phone.py",
+      "sha256": "f0579880b1c507bb4f2e99e21c0496dc7ef62241cff72145d37ea0dcc428dccd"
+    },
+    {
+      "path": "src/lerobot/teleoperators/phone/phone_processor.py",
+      "sha256": "d88cd7654210be38e3bf209c65b645a89ce8f3729ca0398c6b5a12a348465f99"
+    },
+    {
+      "path": "src/lerobot/teleoperators/phone/teleop_phone.py",
+      "sha256": "65d1dada528daf696d105d8edcabf51e6566148a82cd630a81df6c60fb9fb1a8"
+    },
+    {
+      "path": "src/lerobot/teleoperators/reachy2_teleoperator/__init__.py",
+      "sha256": "4cc574fec6df6b9ba2a004ef070d61bcee10917b70de417199876ee82be4fae2"
+    },
+    {
+      "path": "src/lerobot/teleoperators/reachy2_teleoperator/config_reachy2_teleoperator.py",
+      "sha256": "50d821676a7fd71b729dae2d4e5042fc95903fe6cf82f5e7a85004fbbd868b1f"
+    },
+    {
+      "path": "src/lerobot/teleoperators/reachy2_teleoperator/reachy2_teleoperator.py",
+      "sha256": "091bd0a3cbfd58bdcb0a661b7b44dd2ced5ba3278645b05e556d0e998d523cc1"
+    },
+    {
+      "path": "src/lerobot/teleoperators/rebot_102_leader/__init__.py",
+      "sha256": "dffbbb95734ba222f1125e4253b2009630b30340931ebc5f9e9abdcf10b33df5"
+    },
+    {
+      "path": "src/lerobot/teleoperators/rebot_102_leader/config_rebot_102_leader.py",
+      "sha256": "563628411067a5f3bc574bb0e608bfcca2c63928ebc6cbea7d0d29a629d309b6"
+    },
+    {
+      "path": "src/lerobot/teleoperators/rebot_102_leader/rebot_102_leader.py",
+      "sha256": "b647bba01ddc574696db510316e48b328ba927acc8137c67ec984b5ace4fae7b"
+    },
+    {
+      "path": "src/lerobot/teleoperators/so_leader/__init__.py",
+      "sha256": "8cc4553b33b2317a8c11dd692d47346067648e582fd9d1b7b22df2e21e4d5bca"
+    },
+    {
+      "path": "src/lerobot/teleoperators/so_leader/config_so_leader.py",
+      "sha256": "067c1687d41cfb4cee8936e8bd389f241dbb67b0c0d8bffe7fd4ccdc6730676e"
+    },
+    {
+      "path": "src/lerobot/teleoperators/so_leader/so100.md",
+      "sha256": "18768d3be3d967902de387b0b89313c0e9111c115ea72e9836b3038a1c458f2e"
+    },
+    {
+      "path": "src/lerobot/teleoperators/so_leader/so101.md",
+      "sha256": "44726e807c0a35dcfc1a6b4da8e2d847f3477da2d06e4f27686e07acaf7ac249"
+    },
+    {
+      "path": "src/lerobot/teleoperators/so_leader/so_leader.py",
+      "sha256": "1b8b35507c181c1c7993876ee956bb2b6a34a0ea0d6999a0e74765822543d52b"
+    },
+    {
+      "path": "src/lerobot/teleoperators/teleoperator.py",
+      "sha256": "373fbce195194fbf91329cae0a8a703e61817ed3cac977191054941ad07d1436"
+    },
+    {
+      "path": "src/lerobot/teleoperators/unitree_g1/__init__.py",
+      "sha256": "309bb5beb2f1b5e95953d0faa62d749a260df80605107404eb9fe3b71e0f699f"
+    },
+    {
+      "path": "src/lerobot/teleoperators/unitree_g1/config_unitree_g1.py",
+      "sha256": "fbfe7c77b79714a9eded43a42b0dd69bb2ab5cc482c4d2720a18ac6c193ea609"
+    },
+    {
+      "path": "src/lerobot/teleoperators/unitree_g1/exo_calib.py",
+      "sha256": "6cde4be169cefec541d6f50eba7bea886b6e48d75bf7e4fc4b21662359eba78b"
+    },
+    {
+      "path": "src/lerobot/teleoperators/unitree_g1/exo_ik.py",
+      "sha256": "c3a8fb06c7c6896c25699c3c71de59aa04f80b50b4922bae28b63540d677cad2"
+    },
+    {
+      "path": "src/lerobot/teleoperators/unitree_g1/exo_serial.py",
+      "sha256": "45ea3e6e130d8aef5413f56da4686ff72bf9ec792a7f94d24f120357b47bc9be"
+    },
+    {
+      "path": "src/lerobot/teleoperators/unitree_g1/unitree_g1.py",
+      "sha256": "f31547e60d475dce27a8c70c85e3070ca7df56876b734da35b14d7d3f79aa46b"
+    },
+    {
+      "path": "src/lerobot/teleoperators/utils.py",
+      "sha256": "9599da954324e912b08aea9716f73d0d8be2fe84bb6747bcfba890ff8b8943e5"
+    },
+    {
+      "path": "src/lerobot/templates/lerobot_modelcard_template.md",
+      "sha256": "602b34625d361eabb3fbbf0a1aa14964e5f5c31b9d0a32ae8334a5ed9d3c2c3f"
+    },
+    {
+      "path": "src/lerobot/templates/lerobot_rewardmodel_modelcard_template.md",
+      "sha256": "927e4f1674064b6e84dd214380b266d5c8ab8bcd198db129e6fc54c1f73da4d2"
+    },
+    {
+      "path": "src/lerobot/transforms/__init__.py",
+      "sha256": "2980743ecd4d472b4b2d2350b60e6e8fafe0d6ed285c98da0c2ec911cfa9f952"
+    },
+    {
+      "path": "src/lerobot/transforms/transforms.py",
+      "sha256": "c37253c0d6fe26bcc66a5ded53a92b6f87b20cd2c6b652bf16d96a215bb59e80"
+    },
+    {
+      "path": "src/lerobot/transport/__init__.py",
+      "sha256": "3a073a906a129d66e473a921faa0b0e4f2891ad7c0081b604182099c98bec692"
+    },
+    {
+      "path": "src/lerobot/transport/services.proto",
+      "sha256": "e36b9ed2e62e29c339e5446121dd867c17e1c5ecc9f1c23421d2683e426b1f6b"
+    },
+    {
+      "path": "src/lerobot/transport/services_pb2.py",
+      "sha256": "a12405974a79f90e881888771c1810b8f8100632f2790c61d729406307ed4418"
+    },
+    {
+      "path": "src/lerobot/transport/services_pb2_grpc.py",
+      "sha256": "98a37e17aaf8c6a2cc6573f094b6f78fc82c980fcd8deb2cab974e22b9d9ab90"
+    },
+    {
+      "path": "src/lerobot/transport/utils.py",
+      "sha256": "3c7de56dc666af27f7e46edfc7e9fb8872ebe103c1db94e825ab2d474c6e6b4e"
+    },
+    {
+      "path": "src/lerobot/utils/__init__.py",
+      "sha256": "a3cf36b71cc2d79059add8485095ff597379b3d248d9d31db962c6be1043d4ef"
+    },
+    {
+      "path": "src/lerobot/utils/action_interpolator.py",
+      "sha256": "3f08b7adfe066d8935fb89fc4a7e90101250d1b1b62b4d0fca5c355ff9ab4674"
+    },
+    {
+      "path": "src/lerobot/utils/bimanual.py",
+      "sha256": "ef490e6ce5a60b8f9605d43b7d22f02b194da037eefcc5823e6c5a88b46478a6"
+    },
+    {
+      "path": "src/lerobot/utils/collate.py",
+      "sha256": "15da1c9b8b86fa221162ec9958e4a4ff97dd5c58c46a4dc7bef5c9e90801861c"
+    },
+    {
+      "path": "src/lerobot/utils/constants.py",
+      "sha256": "9336de08c38f646927dd7e54b95bf72da3a2b7c822c2521b3ba3c5cfcbcbc11b"
+    },
+    {
+      "path": "src/lerobot/utils/cycle_timer.py",
+      "sha256": "0618ed6849b25b8ec65afc62eade13d740c68062dc6c28fbbead0c4001dda898"
+    },
+    {
+      "path": "src/lerobot/utils/decorators.py",
+      "sha256": "44280a838165fc77eb204dd08b8138c6ac2e54a50268e22d56acf43fdc5c6197"
+    },
+    {
+      "path": "src/lerobot/utils/device_utils.py",
+      "sha256": "dfeb1b653ccfbd4cf4ac0862e51bafa987d8af7dd0e3eef6123796b89c2468fe"
+    },
+    {
+      "path": "src/lerobot/utils/doctest_utils.py",
+      "sha256": "8a2b4e0a2917f200f8f2d1261076c709a72fd6abf263c0ef1611c9be7dce6642"
+    },
+    {
+      "path": "src/lerobot/utils/errors.py",
+      "sha256": "f6a90ad226f48ecc5618621b4d3e18ca60fc0b6ee5d78da6522b9a6a54f57f62"
+    },
+    {
+      "path": "src/lerobot/utils/eval_stats.py",
+      "sha256": "c7c8c2629ceeb06a5e14255f8bb91719a8ae514f6d6cc950a1471c3f13b8c803"
+    },
+    {
+      "path": "src/lerobot/utils/feature_utils.py",
+      "sha256": "c3386e5f56f7a2d8a9cd8ccbf537c99948fe51957f4b347b0ace33dcf122b78a"
+    },
+    {
+      "path": "src/lerobot/utils/foxglove_visualization.py",
+      "sha256": "4b53f9b6005c64ff524b708b94a5d2073987ccf3c952fcac0319271215b21d9a"
+    },
+    {
+      "path": "src/lerobot/utils/hub.py",
+      "sha256": "3c5b5a8e975cfd8f371af1fe9bc2e196d36d0677e3e63c4e1d2c8e9b4a02a835"
+    },
+    {
+      "path": "src/lerobot/utils/import_utils.py",
+      "sha256": "022dfe7bd140e0dcd505e820bd3f1d40e4649751de5b9b9876841bf1744695b8"
+    },
+    {
+      "path": "src/lerobot/utils/io_utils.py",
+      "sha256": "8aaef28546ecbe0b77294de95ce5077ab453b6ad88cca19147284a17f43d849d"
+    },
+    {
+      "path": "src/lerobot/utils/keyboard_input.py",
+      "sha256": "0f732a4e602d8824fd76448c4e010db138a0d06bd2abc90bc2022133cbc2fddc"
+    },
+    {
+      "path": "src/lerobot/utils/language.py",
+      "sha256": "8013f953841e664e4a3802337911565ecf1dc37d8f38d1cb7dd7adfbe332652e"
+    },
+    {
+      "path": "src/lerobot/utils/logging_utils.py",
+      "sha256": "b2e9d8e0a12481689aecec867d5a0aa80c25be39310b7b138637b70856edc439"
+    },
+    {
+      "path": "src/lerobot/utils/pedal.py",
+      "sha256": "0b84b5567394af5df50b5cd1b56578e7d32dc28768ac2e361676d67acdef68c9"
+    },
+    {
+      "path": "src/lerobot/utils/process.py",
+      "sha256": "36a559e7d2eedb40b44ba4f076eafee0be3790c19e5a55b2add941f53466fa26"
+    },
+    {
+      "path": "src/lerobot/utils/random_utils.py",
+      "sha256": "44ac537a1f063a0dfc969e05395a7b71fab4e6e6680f435fae36587327777bc4"
+    },
+    {
+      "path": "src/lerobot/utils/rerun_visualization.py",
+      "sha256": "316ced6efc0be724dd993a1885701cdd28191e37bdad79f6ec9811c0dad71069"
+    },
+    {
+      "path": "src/lerobot/utils/robot_utils.py",
+      "sha256": "a18b547b4db8e6748d261231cb1b64dc122caed41915254d0b4c2b355ed3a02b"
+    },
+    {
+      "path": "src/lerobot/utils/rotation.py",
+      "sha256": "6d39a34cb97c72fafe3d3fa239dd1ef7a7359716f8c57708e8bf19ef4edd4588"
+    },
+    {
+      "path": "src/lerobot/utils/sample_weighting.py",
+      "sha256": "e08bd956f5c441d6e33745db1cb1ba78931b2db282a532ce810d9f7c30d82c5b"
+    },
+    {
+      "path": "src/lerobot/utils/stdin_input.py",
+      "sha256": "4a27050c4f1f72a4d3f7da167b71aec3c32c65038efb0b038ba71c40e5a05d26"
+    },
+    {
+      "path": "src/lerobot/utils/transition.py",
+      "sha256": "ef272b7bf52327873fd5b71924ceaac898e46a1453c9c4e6bde7c3ec4eba9652"
+    },
+    {
+      "path": "src/lerobot/utils/utils.py",
+      "sha256": "1bdd39815cedcbcc391933959b34f177ba690b6ad9226595afbf208af3c3779f"
+    },
+    {
+      "path": "src/lerobot/utils/visualization_utils.py",
+      "sha256": "13e2b6ab342db46734149ab808190eb3da982a2c6949646f3d04561f8d7722f4"
+    },
+    {
+      "path": "uv.lock",
+      "sha256": "c9f028c03b4850893d42bd5a07928ef5f6d3ace16ed57226f411b9fed2317b57"
+    }
+  ]
+}

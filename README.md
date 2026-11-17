@@ -17,6 +17,15 @@ Set `MUJOCO_GL=egl` for rendering on a headless Linux GPU.
 
 ## Train
 
+For physical leader-follower data collection, use the `lerobot` environment and
+follow the [teleop collection guide](teleop/README.md#teleop-data-collection).
+It covers eight episodes, scene-ready Enter, manual homing, resume, camera/joint/
+command/timestamp fields, direction conventions, and validation. The reviewed
+`teleop/datasets/so101_eight_final_01` dataset has eight episodes with corrected
+direction labels; its starting-pose variation is documented and retained.
+These real-robot LeRobot recordings require conversion before use by the
+simulation training commands below.
+
 Collect 50 demonstrations and train with one environment and UTD 4.
 
 ```bash
