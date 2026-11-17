@@ -62,6 +62,11 @@ MUJOCO_GL=egl python scripts/train_so101_vision_rlpd.py --demos data/so101_visio
   --run-dir runs/vision-pilot --steps 50000 --utd-ratio 4
 ```
 
+The [pre-DR visual actor](checkpoints/so101_visual_no_dr_best.pt) is the 760k
+checkpoint trained with the 300,012-step state teacher. The
+[training checkpoint release](https://github.com/mintaeshkim/pick_and_place/releases/tag/so101-visual-no-dr-760k)
+includes replay, the run configuration, and the frozen teacher.
+
 ## Preview RGB
 
 ```bash
