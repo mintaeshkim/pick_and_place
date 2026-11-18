@@ -1,3 +1,5 @@
-datasets/
+/datasets/*
+!/datasets/so101_eight_final_01/
+!/datasets/so101_eight_final_01/**
 __pycache__/
 annotation_backups/

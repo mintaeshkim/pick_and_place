@@ -1,0 +1,1 @@
+{"names": ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"], "pose": [-4.263736263736264, -30.46153846153846, 69.01098901098901, 49.89010989010989, -15.340659340659341, 1.321003963011889], "units": "five joints in degrees; gripper 0-100"}
