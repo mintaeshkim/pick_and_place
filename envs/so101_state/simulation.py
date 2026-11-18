@@ -23,6 +23,7 @@ FRAME_OUTER_HALF_M = 0.111 / 2
 FRAME_WALL_M = 0.016
 FRAME_INNER_HALF_M = FRAME_OUTER_HALF_M - FRAME_WALL_M
 FRAME_HEIGHT_M = 0.019
+FRAME_MASS_KG = 0.055
 
 
 def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.MjModel:
@@ -30,6 +31,15 @@ def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.M
     if with_frame:
         scene.site("goal").rgba[3] = 0
         frame = scene.worldbody.add_body(name="goal_frame")
+        appearance = (
+            {"material": "goal_frame"}
+            if scene.material("goal_frame") is not None
+            else {"rgba": [0.08, 0.75, 0.18, 1.0]}
+        )
+        volume_m3 = 4 * (FRAME_OUTER_HALF_M**2 - FRAME_INNER_HALF_M**2) * FRAME_HEIGHT_M
+        density = FRAME_MASS_KG / volume_m3
+        if assets_dir.resolve() == SCENE_ASSETS[LEGACY_STATE_SCENE].resolve():
+            density = 1000.0  # MuJoCo's default in the original state scene.
         offset = FRAME_OUTER_HALF_M - FRAME_WALL_M / 2
         z = FRAME_HEIGHT_M / 2
         for side in (-1, 1):
@@ -43,7 +53,8 @@ def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.M
                     type=mujoco.mjtGeom.mjGEOM_BOX,
                     pos=pos,
                     size=size,
-                    rgba=[0.08, 0.75, 0.18, 1.0],
+                    density=density,
+                    **appearance,
                 )
     arm = mujoco.MjSpec.from_file(str(assets_dir / "robotstudio_so101" / "so101.xml"))
     scene.attach(arm, site="so101_mount", prefix="")
