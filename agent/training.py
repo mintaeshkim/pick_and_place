@@ -234,6 +234,24 @@ def _save_checkpoint(
     temporary.replace(path)
 
 
+def _read_checkpoint(path: Path, agent: SACAgent, device: str | torch.device) -> dict[str, Any]:
+    payload = torch.load(path, map_location=device, weights_only=False)
+    if payload.get("schema_version") != 1:
+        raise ValueError("unsupported goal-training checkpoint schema")
+    if payload.get("stage", "online") != "online":
+        raise ValueError("expected an online goal-training checkpoint")
+    if payload.get("agent_type", "SACAgent") != type(agent).__name__:
+        raise ValueError("checkpoint agent type does not match the requested algorithm")
+    return payload
+
+
+def _warm_start_checkpoint(path: Path, agent: SACAgent, normalizer: GoalNormalizer) -> None:
+    payload = _read_checkpoint(path, agent, "cpu")
+    agent.load_weights(payload["agent"])
+    normalizer.load_state_dict(payload["normalizer"])
+    print(f"Warm-started from {int(payload['step']):,} transitions.", flush=True)
+
+
 def _load_checkpoint(
     path: str | Path,
     agent: SACAgent,
@@ -243,13 +261,7 @@ def _load_checkpoint(
     demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> tuple[int, int]:
     device = "cpu" if replay.actor_shapes else agent.device
-    payload = torch.load(path, map_location=device, weights_only=False)
-    if payload.get("schema_version") != 1:
-        raise ValueError("unsupported goal-training checkpoint schema")
-    if payload.get("stage", "online") != "online":
-        raise ValueError("--resume requires an online checkpoint")
-    if payload.get("agent_type", "SACAgent") != type(agent).__name__:
-        raise ValueError("checkpoint agent type does not match the requested algorithm")
+    payload = _read_checkpoint(path, agent, device)
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     normalizer.load_state_dict(payload["normalizer"])
@@ -272,10 +284,13 @@ def train_goal_agent(
     resume: str | Path | None = None,
     demonstrations: Sequence[GoalEpisode] = (),
     *,
+    warm_start: str | Path | None = None,
     teacher: TeacherRegularization | None = None,
     save_best_checkpoint: bool = True,
 ) -> Path:
     config = config or GoalTrainingConfig()
+    if resume is not None and warm_start is not None:
+        raise ValueError("choose resume or warm start")
     is_rlpd = isinstance(agent, RLPDAgent)
     counts = (
         config.total_steps,
@@ -350,6 +365,8 @@ def train_goal_agent(
     step = episode_index = 0
     if resume is not None:
         step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng, demo_replay)
+    elif warm_start is not None:
+        _warm_start_checkpoint(Path(warm_start), agent, normalizer)
     elif demo_replay is not None:
         for demonstration in demonstrations:
             normalizer.update(

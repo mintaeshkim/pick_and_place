@@ -10,8 +10,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--visual-dr", action="store_true")
     args = parser.parse_args()
-    report = replay_demos(args.source, args.output)
+    report = replay_demos(args.source, args.output, visual_dr=args.visual_dr)
     print(
         f"Verified {report['successful_placements']}/{report['episodes']} placements "
         f"and {report['transitions']} RGB transitions in {args.output}",

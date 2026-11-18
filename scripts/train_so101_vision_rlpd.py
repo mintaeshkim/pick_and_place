@@ -4,26 +4,48 @@ import argparse
 import json
 from contextlib import ExitStack
 from dataclasses import asdict
+from functools import partial
 from hashlib import file_digest
 from pathlib import Path
 
 import gymnasium as gym
 import torch
 
+from agent.goal import GoalNormalizer
 from agent.rlpd import RLPDAgent, RLPDConfig
-from agent.training import GoalTrainingConfig, TeacherRegularization, train_goal_agent
+from agent.training import (
+    GoalTrainingConfig,
+    TeacherRegularization,
+    evaluate_goal_env,
+    train_goal_agent,
+)
 from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.policy import VisionActor
+from envs.so101_vision.randomization import (
+    ACTUATOR_DR_RANGES,
+    DYNAMICS_DR_RANGES,
+    GRIPPER_ROBUSTNESS_DELAY_STEPS,
+    LATENCY_DR_RANGES,
+    VISUAL_DR_RANGES,
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
-    parser.add_argument("--resume", type=Path)
+    initialization = parser.add_mutually_exclusive_group()
+    initialization.add_argument("--resume", type=Path)
+    initialization.add_argument(
+        "--warm-start", type=Path, help="Load actor, critics, temperature, and normalization"
+    )
+    parser.add_argument("--visual-dr", action="store_true")
+    parser.add_argument("--dynamics-dr", action="store_true", help="Randomize cube mass and friction")
+    parser.add_argument("--actuator-dr", action="store_true", help="Randomize position servo gains")
+    parser.add_argument("--latency-dr", action="store_true", help="Randomize command delays")
     parser.add_argument("--steps", type=int, default=50_000)
     parser.add_argument("--num-envs", type=int, help="Parallel RGB environments (default: 1)")
     parser.add_argument("--utd-ratio", type=int, default=4)
@@ -31,6 +53,7 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-steps", type=int, default=5_000)
+    parser.add_argument("--update-after", type=int, help="Defaults to --random-steps")
     parser.add_argument("--replay-capacity", type=int, default=50_000)
     parser.add_argument("--checkpoint-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-interval", type=int, default=10_000)
@@ -53,6 +76,10 @@ def main() -> None:
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
     previous.setdefault("scene", DEFAULT_SCENE)
+    previous.setdefault("visual_dr", None)
+    previous.setdefault("dynamics_dr", None)
+    previous.setdefault("actuator_dr", None)
+    previous.setdefault("latency_dr", None)
     if args.num_envs is None:
         args.num_envs = previous.get("num_envs", 1)
     if args.num_envs < 1:
@@ -65,7 +92,7 @@ def main() -> None:
         future_k=0,
         batch_size=args.batch_size,
         random_steps=args.random_steps,
-        update_after=args.random_steps,
+        update_after=args.random_steps if args.update_after is None else args.update_after,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_interval=args.evaluation_interval,
         evaluation_episodes=args.evaluation_episodes,
@@ -77,12 +104,43 @@ def main() -> None:
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
-    with SO101VisionEnv() as env, SO101VisionEnv() as evaluation_env, ExitStack() as resources:
+    make_env = partial(
+        SO101VisionEnv,
+        visual_dr=args.visual_dr,
+        dynamics_dr=args.dynamics_dr,
+        actuator_dr=args.actuator_dr,
+        latency_dr=args.latency_dr,
+    )
+    with make_env() as env, make_env() as evaluation_env, ExitStack() as resources:
         demos, report = load_demos(args.demos, env)
         spec = env.goal_spec
         settings = {
             "algorithm": "asymmetric visual GC-RLPD",
             "scene": DEFAULT_SCENE,
+            "visual_dr": VISUAL_DR_RANGES if args.visual_dr else None,
+            "dynamics_dr": (
+                {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}
+                if env.dynamics is not None
+                else None
+            ),
+            "actuator_dr": (
+                {
+                    **ACTUATOR_DR_RANGES,
+                    "nominal_kp": env.actuation.nominal_kp.tolist(),
+                    "nominal_kd": env.actuation.nominal_kd.tolist(),
+                }
+                if env.actuation is not None
+                else None
+            ),
+            "latency_dr": (
+                {
+                    **LATENCY_DR_RANGES,
+                    "nominal_delay_steps": env.latency.nominal_steps.tolist(),
+                    "gripper_robustness_delay_steps": GRIPPER_ROBUSTNESS_DELAY_STEPS,
+                }
+                if env.latency is not None
+                else None
+            ),
             "num_envs": args.num_envs,
             "agent_config": asdict(agent_config),
             "goal_spec": asdict(spec),
@@ -139,6 +197,9 @@ def main() -> None:
                     "demonstrations": len(demos),
                     "demo_source_sha256": report["source_sha256"],
                     "training_config": asdict(training),
+                    "warm_start_checkpoint": str(args.warm_start)
+                    if args.warm_start
+                    else previous.get("warm_start_checkpoint"),
                     "teacher_checkpoint": str(args.teacher_checkpoint)
                     if args.teacher_checkpoint
                     else None,
@@ -157,7 +218,7 @@ def main() -> None:
         training_env = env
         if args.num_envs > 1:
             training_env = gym.vector.AsyncVectorEnv(
-                [SO101VisionEnv] * args.num_envs,
+                [make_env] * args.num_envs,
                 context="spawn",
                 autoreset_mode="Disabled",
                 copy=False,
@@ -185,9 +246,31 @@ def main() -> None:
             training,
             args.resume,
             demos,
+            warm_start=args.warm_start,
             teacher=teacher,
         )
         print(f"Saved {checkpoint}", flush=True)
+
+    if args.latency_dr:
+        seed = training.seed + 1_000_000
+        normalizer = GoalNormalizer(spec)
+        results = []
+        for delay in GRIPPER_ROBUSTNESS_DELAY_STEPS:
+            with make_env(gripper_delay_steps=delay) as stress_env:
+                ms = 1000 * delay / stress_env.task.fps
+                print(f"Evaluating final actor with {ms:g} ms gripper delay.", flush=True)
+                metrics = evaluate_goal_env(
+                    stress_env, agent, normalizer, training.evaluation_episodes, seed
+                )
+            results.append({"gripper_delay_steps": delay, "gripper_delay_ms": ms, **metrics})
+        report = args.run_dir / "gripper_latency_robustness.json"
+        report.write_text(
+            json.dumps(
+                {"step": training.total_steps, "seed": seed, "evaluations": results}, indent=2
+            )
+            + "\n"
+        )
+        print(f"Saved {report}", flush=True)
 
 
 if __name__ == "__main__":

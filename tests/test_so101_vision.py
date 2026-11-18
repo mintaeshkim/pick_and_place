@@ -1,11 +1,173 @@
+import mujoco
 import numpy as np
 import torch
 
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import sample_goal_batch
+from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.observation import PROPRIO_DIM, RGB_SHAPE
 from envs.so101_vision.policy import VisionActor
+from envs.so101_vision.randomization import DYNAMICS_DR_RANGES
+
+
+def test_visual_dr_changes_rgb_with_reproducible_resets():
+    action = np.full(6, 0.2, dtype=np.float32)
+    with SO101VisionEnv() as env:
+        nominal, _ = env.reset(seed=42)
+        for _ in range(3):
+            nominal_step, nominal_reward, *_ = env.step(action)
+
+    with SO101VisionEnv(visual_dr=True) as env:
+        first, _ = env.reset(seed=42)
+        model = env.world.model
+        parameters = (
+            model.cam_pos, model.cam_quat, model.cam_fovy,
+            *(values for values, _ in env.randomization.lights),
+            env.randomization.rgb_gain,
+        )
+        original_parameters = [values.copy() for values in parameters]
+        camera_positions = original_parameters[0]
+        assert np.any(first["actor"]["rgb"] != nominal["actor"]["rgb"], axis=(1, 2, 3)).all()
+        np.testing.assert_array_equal(first["desired_goal"], nominal["desired_goal"])
+        np.testing.assert_array_equal(first["achieved_goal"], nominal["achieved_goal"])
+        for _ in range(3):
+            randomized_step, randomized_reward, *_ = env.step(action)
+        np.testing.assert_array_equal(env.world.model.cam_pos, camera_positions)
+        np.testing.assert_array_equal(randomized_step["observation"], nominal_step["observation"])
+        assert randomized_reward == nominal_reward
+        env.reset(seed=43)
+        assert not np.array_equal(env.world.model.cam_pos, camera_positions)
+        repeated, _ = env.reset(seed=42)
+        for actual, expected in zip(parameters, original_parameters, strict=True):
+            np.testing.assert_array_equal(actual, expected)
+        # Rendering can round a channel value to an adjacent 8-bit code.
+        np.testing.assert_allclose(repeated["actor"]["rgb"], first["actor"]["rgb"], rtol=0, atol=1)
+
+
+def test_cube_dynamics_dr_keeps_seeded_appearance_and_changes_contact_friction():
+    with SO101VisionEnv(visual_dr=True) as env:
+        nominal, _ = env.reset(seed=42)
+        world = env.world
+        mass = world.model.body_mass[world.cube_body]
+        inertia = world.model.body_inertia[world.cube_body].copy()
+        friction = world.model.geom_friction.copy()
+
+    with SO101VisionEnv(visual_dr=True, dynamics_dr=True) as env:
+        first, _ = env.reset(seed=42)
+        for key in ("achieved_goal", "desired_goal"):
+            np.testing.assert_array_equal(first[key], nominal[key])
+        np.testing.assert_array_equal(first["actor"]["rgb"], nominal["actor"]["rgb"])
+        world = env.world
+        model = world.model
+        first_mass = model.body_mass[world.cube_body]
+        first_friction = model.geom_friction.copy()
+        low, high = DYNAMICS_DR_RANGES["cube_mass_scale"]
+        assert low < first_mass / mass < high
+        np.testing.assert_allclose(model.body_inertia[world.cube_body], inertia * first_mass / mass)
+        np.testing.assert_allclose(model.body_mass[world.frame_body], 0.055)
+
+        env.step(np.zeros(6, np.float32))
+        cube_table = {world.table_geom, world.cube_geom}
+        contact = next(
+            candidate for candidate in world.data.contact
+            if {candidate.geom1, candidate.geom2} == cube_table
+        )
+        scale = contact.friction[0] / max(friction[geom, 0] for geom in cube_table)
+        assert DYNAMICS_DR_RANGES["contact_friction_scale"][0] < scale < 1.0
+        frame_geoms = np.flatnonzero(model.geom_bodyid == world.frame_body)
+        geoms = sorted(cube_table | world.gripper_geoms | set(frame_geoms))
+        np.testing.assert_allclose(first_friction[geoms], friction[geoms] * scale)
+
+        env.reset(seed=43)
+        assert model.body_mass[world.cube_body] != first_mass
+        env.reset(seed=42)
+        assert model.body_mass[world.cube_body] == first_mass
+        np.testing.assert_array_equal(model.geom_friction, first_friction)
+
+
+def test_actuator_dr_rescales_native_servo_gains_with_an_independent_seed():
+    options = {"visual_dr": True, "dynamics_dr": True}
+    with SO101VisionEnv(**options) as env:
+        previous, _ = env.reset(seed=42)
+        model = env.world.model
+        mass = model.body_mass.copy()
+        friction = model.geom_friction.copy()
+        force_range = model.actuator_forcerange.copy()
+
+    with SO101VisionEnv(**options, actuator_dr=True) as env:
+        first, _ = env.reset(seed=42)
+        for key in ("achieved_goal", "desired_goal"):
+            np.testing.assert_array_equal(first[key], previous[key])
+        np.testing.assert_array_equal(first["actor"]["rgb"], previous["actor"]["rgb"])
+        world = env.world
+        model, data, ids = world.model, world.data, world.actuators
+        np.testing.assert_array_equal(model.body_mass, mass)
+        np.testing.assert_array_equal(model.geom_friction, friction)
+        np.testing.assert_array_equal(model.actuator_forcerange, force_range)
+
+        kp = model.actuator_gainprm[ids, 0].copy()
+        kd = -model.actuator_biasprm[ids, 2].copy()
+        assert np.all((200 <= kp) & (kp <= 300)) and np.ptp(kp) > 0
+        assert np.all((4 <= kd) & (kd <= 6)) and np.ptp(kd) > 0
+        np.testing.assert_array_equal(model.actuator_biasprm[ids, 1], -kp)
+        data.ctrl[ids] += 0.005
+        data.qvel[world.dadr] = 0.05
+        mujoco.mj_forward(model, data)
+        expected = kp * (data.ctrl[ids] - data.actuator_length[ids])
+        expected -= kd * data.actuator_velocity[ids]
+        np.testing.assert_allclose(data.actuator_force[ids], expected)
+
+        env.reset(seed=43)
+        assert not np.array_equal(model.actuator_gainprm[ids, 0], kp)
+        env.reset(seed=42)
+        np.testing.assert_array_equal(model.actuator_gainprm[ids, 0], kp)
+        np.testing.assert_array_equal(model.actuator_biasprm[ids, 2], -kd)
+
+
+def test_latency_dr_uses_seeded_joint_and_gripper_delays_in_the_command_queue():
+    options = {"visual_dr": True, "dynamics_dr": True, "actuator_dr": True}
+    fields = ("body_mass", "geom_friction", "actuator_gainprm", "actuator_biasprm")
+    with SO101VisionEnv(**options) as env:
+        previous, _ = env.reset(seed=5)
+        assert env.world.command_delay_steps == [1] * 5 + [2]
+        parameters = {field: getattr(env.world.model, field).copy() for field in fields}
+
+    with SO101VisionEnv(**options, latency_dr=True) as env:
+        first, _ = env.reset(seed=5)
+        for key in ("achieved_goal", "desired_goal"):
+            np.testing.assert_array_equal(first[key], previous[key])
+        np.testing.assert_array_equal(first["actor"]["rgb"], previous["actor"]["rgb"])
+        world = env.world
+        for field, values in parameters.items():
+            np.testing.assert_array_equal(getattr(world.model, field), values)
+
+        first_delays = world.command_delay_steps.copy()
+        for seed, joint in ((5, 0), (8, 2)):
+            env.reset(seed=seed)
+            delays = world.command_delay_steps.copy()
+            assert delays[:-1] == [joint] * 5
+            assert delays[-1] in (0, 1)
+            assert [len(queue) for queue in world.command_queues] == delays
+            issued = [world.data.ctrl[world.actuators].copy()]
+            for step in range(1, 5):
+                _, _, _, _, info = env.step(np.full(6, 0.2, np.float32))
+                command = np.r_[info["joint_target_deg"], info["gripper_target"]]
+                issued.append(world.to_mujoco(command))
+                expected = [
+                    issued[max(0, step - delay)][index] for index, delay in enumerate(delays)
+                ]
+                np.testing.assert_allclose(info["actuator_target_rad"], expected)
+            assert world.command_delay_steps == delays
+
+        env.reset(seed=5)
+        assert world.command_delay_steps == first_delays
+
+    for delay in (2, 3):
+        with SO101VisionEnv(**options, latency_dr=True, gripper_delay_steps=delay) as env:
+            env.reset(seed=5)
+            assert env.world.command_delay_steps == [0] * 5 + [delay]
+            assert [len(queue) for queue in env.world.command_queues] == [0] * 5 + [delay]
 
 
 def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder():
