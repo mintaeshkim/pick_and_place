@@ -13,6 +13,7 @@ from agent.goal import GoalSpec
 from envs.so101_state.config import COMMAND_HISTORY_STEPS, ControlConfig, TaskConfig
 from envs.so101_state.control import JointTargetController
 from envs.so101_state.normalization import JointPolicyCodec
+from envs.so101_state.randomization import ActuatorRandomization, CubeDynamicsRandomization
 from envs.so101_state.simulation import (
     ASSETS,
     FRAME_HEIGHT_M,
@@ -39,7 +40,7 @@ SO101_CONTROL = ControlConfig(
     fps=SO101_TASK.fps,
     max_cartesian_velocity_m_s=(0.10, 0.10, 0.10),
     joint_command_latency_s=(1 / SO101_TASK.fps,) * 5,
-    gripper_command_latency_s=2 / SO101_TASK.fps,
+    gripper_command_latency_s=1 / SO101_TASK.fps,
 )
 
 
@@ -99,6 +100,8 @@ class SO101GoalEnv(gym.Env):
         render_mode: str | None = None,
         image_size: tuple[int, int] = (120, 160),
         assets_dir: Path = ASSETS,
+        dynamics_dr: bool = False,
+        actuator_dr: bool = False,
     ):
         super().__init__()
         if task.fps != control.fps:
@@ -132,6 +135,10 @@ class SO101GoalEnv(gym.Env):
             with_frame=self.goal_spec.terminal_success,
             assets_dir=assets_dir,
         )
+        self.dynamics = CubeDynamicsRandomization(self.world) if dynamics_dr else None
+        self.dynamics_rng = np.random.default_rng()
+        self.actuation = ActuatorRandomization(self.world) if actuator_dr else None
+        self.actuator_rng = np.random.default_rng()
         self.joint_controller = JointTargetController(control)
         self.codec = JointPolicyCodec(control)
         self.encoder = GoalObservationEncoder(task.fps)
@@ -286,6 +293,15 @@ class SO101GoalEnv(gym.Env):
         options: dict[str, Any] | None = None,
     ) -> tuple[dict[str, NDArray], dict[str, Any]]:
         super().reset(seed=seed)
+        if seed is not None:
+            # Use the same independent physics streams as the visual environment.
+            _, dynamics_seed, actuator_seed, _ = np.random.SeedSequence(seed).spawn(4)
+            self.dynamics_rng = np.random.default_rng(dynamics_seed)
+            self.actuator_rng = np.random.default_rng(actuator_seed)
+        if self.dynamics is not None:
+            self.dynamics.reset(self.dynamics_rng)
+        if self.actuation is not None:
+            self.actuation.reset(self.actuator_rng)
         cube, self.goal_xyz = self._fixed_task(options) if options else self._sample_task()
         self.world.reset(cube, self.goal_xyz)
         joints = self.world.joint_state()

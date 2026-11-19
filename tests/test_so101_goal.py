@@ -1,11 +1,18 @@
+import json
+import sys
+from dataclasses import asdict
+
 import numpy as np
 import pytest
 
 from envs.so101_state.config import ControlConfig
+from envs.so101_state.demos import DemoDataset, DemoEpisode
 from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
 from envs.so101_state.kinematics import MujocoIK
 from envs.so101_state.normalization import JointPolicyCodec
+from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
 from envs.so101_state.simulation import HOME, build_model
+from scripts import train_so101_rlpd
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
@@ -54,6 +61,7 @@ def test_goal_environment_uses_deployable_contract() -> None:
     np.testing.assert_allclose(state[20:23], 0)
     np.testing.assert_allclose(state[25:].reshape(2, 6), np.tile(HOME, (2, 1)))
     assert SO101_CONTROL.joint_command_latency_s == (0.04,) * 5
+    assert SO101_CONTROL.gripper_command_latency_s == 0.04
     env.close()
 
 
@@ -84,13 +92,9 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
     np.testing.assert_allclose(
         observation["observation"][25:31], np.r_[info["joint_target_deg"], info["gripper_target"]]
     )
-    expected = np.deg2rad(first_target)
-    np.testing.assert_allclose(world.data.ctrl[world.actuators[:5]], expected, atol=1e-7)
-    assert world.data.ctrl[world.actuators[5]] == initial[5]
-    env.step(np.zeros(6, np.float32))
-    assert world.data.ctrl[world.actuators[5]] == world.position_low[5]
+    np.testing.assert_allclose(world.data.ctrl[world.actuators], world.to_mujoco(issued), atol=1e-7)
 
-    for _ in range(SO101_GOAL_SPEC.horizon - 3):
+    for _ in range(SO101_GOAL_SPEC.horizon - 2):
         _, _, _, truncated, _ = env.step(np.zeros(6, np.float32))
     assert truncated
     observation, _ = env.reset(seed=2)
@@ -119,3 +123,58 @@ def test_joint_action_codec_round_trips_and_rejects_invalid_values() -> None:
     np.testing.assert_allclose(codec.encode_action(codec.decode_action(action)), action)
     with pytest.raises(ValueError, match="finite"):
         codec.decode_action(np.full(6, np.nan))
+
+
+def test_state_trainer_records_dr_ranges_without_overwriting_them_with_cli_flags(
+    tmp_path, monkeypatch
+):
+    demos = tmp_path / "demo.npz"
+    run = tmp_path / "run"
+    episode = DemoEpisode(
+        np.zeros((2, 37), np.float32),
+        np.zeros((2, 3), np.float32),
+        np.zeros(3, np.float32),
+        np.zeros((1, 6), np.float32),
+        np.zeros(1, np.float32),
+        np.ones(1, np.float32),
+        {
+            "source": "sim",
+            "scene": "vision",
+            "goal_type": "frame",
+            "action_mode": SO101_CONTROL.joint_action_mode,
+            "control_config": json.loads(json.dumps(asdict(SO101_CONTROL))),
+        },
+    )
+    DemoDataset((episode,)).save(demos)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "train_so101_rlpd",
+            "--demos",
+            str(demos),
+            "--run-dir",
+            str(run),
+            "--num-envs",
+            "1",
+            "--device",
+            "cpu",
+            "--dynamics-dr",
+            "--actuator-dr",
+        ],
+    )
+
+    def collect_once(env, *args, **kwargs):
+        env.reset(seed=42)
+        assert env.dynamics is not None and env.actuation is not None
+        return run / "checkpoint.pt"
+
+    monkeypatch.setattr(train_so101_rlpd, "train_goal_agent", collect_once)
+    train_so101_rlpd.main()
+    config = json.loads((run / "run_config.json").read_text())
+    assert config["dynamics_dr"] == {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": 0.014}
+    assert config["actuator_dr"] == {
+        **ACTUATOR_DR_RANGES,
+        "nominal_kp": [250.0] * 6,
+        "nominal_kd": [5.0] * 6,
+    }

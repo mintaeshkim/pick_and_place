@@ -17,7 +17,7 @@ Set `MUJOCO_GL=egl` for rendering on a headless Linux GPU.
 
 ## Train
 
-Collect 50 demonstrations and train with one environment and UTD 4.
+Collect 50 demonstrations and train with eight environments and UTD 4.
 
 ```bash
 python scripts/collect_sim_demos.py --output data/so101_frame_demos.npz
@@ -54,6 +54,8 @@ To export a new actor, run `python scripts/export_goal_policy.py --checkpoint ru
 
 The actor takes wrist and external RGB with 18 joint and command values.
 The RLPD critics use simulator state and the frame goal.
+The wrist renders at 640×360 and the external view at 640×480. The external
+view is center-cropped to 640×360 before both views are resized to 160×90.
 
 ```bash
 python scripts/replay_so101_vision_demos.py --source data/so101_frame_demos.npz \

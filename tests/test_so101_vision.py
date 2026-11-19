@@ -5,10 +5,45 @@ import torch
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import sample_goal_batch
+from envs.so101_state.env import SO101GoalEnv
 from envs.so101_vision.env import SO101VisionEnv
-from envs.so101_vision.observation import PROPRIO_DIM, RGB_SHAPE
+from envs.so101_vision.observation import PROPRIO_DIM, RGB_SHAPE, resize_rgb
 from envs.so101_vision.policy import VisionActor
 from envs.so101_vision.randomization import DYNAMICS_DR_RANGES
+
+
+def test_external_rgb_center_crop_matches_wrist_input_size():
+    external = np.zeros((480, 640, 3), dtype=np.uint8)
+    external[60:420] = (30, 50, 70)
+    wrist = external[60:420].copy()
+    np.testing.assert_array_equal(resize_rgb(external), resize_rgb(wrist))
+
+
+def test_state_and_visual_use_identical_seeded_physics_randomization():
+    options = {"dynamics_dr": True, "actuator_dr": True}
+    with SO101GoalEnv(**options) as state, SO101VisionEnv(visual_dr=True, **options) as visual:
+        assert state.world.renderer is None
+        for seed in (42, 43, 42):
+            state_obs, _ = state.reset(seed=seed)
+            visual_obs, _ = visual.reset(seed=seed)
+            np.testing.assert_array_equal(state_obs["observation"], visual_obs["observation"])
+            for field in (
+                "body_mass",
+                "body_inertia",
+                "geom_friction",
+                "actuator_gainprm",
+                "actuator_biasprm",
+            ):
+                np.testing.assert_array_equal(
+                    getattr(state.world.model, field), getattr(visual.world.model, field)
+                )
+            assert state.world.command_delay_steps == visual.world.command_delay_steps == [1] * 6
+            for _ in range(3):
+                action = np.full(6, 0.2, dtype=np.float32)
+                state_obs, state_reward, *_ = state.step(action)
+                visual_obs, visual_reward, *_ = visual.step(action)
+                np.testing.assert_array_equal(state_obs["observation"], visual_obs["observation"])
+                assert state_reward == visual_reward
 
 
 def test_visual_dr_changes_rgb_with_reproducible_resets():
@@ -22,7 +57,9 @@ def test_visual_dr_changes_rgb_with_reproducible_resets():
         first, _ = env.reset(seed=42)
         model = env.world.model
         parameters = (
-            model.cam_pos, model.cam_quat, model.cam_fovy,
+            model.cam_pos,
+            model.cam_quat,
+            model.cam_fovy,
             *(values for values, _ in env.randomization.lights),
             env.randomization.rgb_gain,
         )
@@ -70,7 +107,8 @@ def test_cube_dynamics_dr_keeps_seeded_appearance_and_changes_contact_friction()
         env.step(np.zeros(6, np.float32))
         cube_table = {world.table_geom, world.cube_geom}
         contact = next(
-            candidate for candidate in world.data.contact
+            candidate
+            for candidate in world.data.contact
             if {candidate.geom1, candidate.geom2} == cube_table
         )
         scale = contact.friction[0] / max(friction[geom, 0] for geom in cube_table)
@@ -130,7 +168,7 @@ def test_latency_dr_uses_seeded_joint_and_gripper_delays_in_the_command_queue():
     fields = ("body_mass", "geom_friction", "actuator_gainprm", "actuator_biasprm")
     with SO101VisionEnv(**options) as env:
         previous, _ = env.reset(seed=5)
-        assert env.world.command_delay_steps == [1] * 5 + [2]
+        assert env.world.command_delay_steps == [1] * 6
         parameters = {field: getattr(env.world.model, field).copy() for field in fields}
 
     with SO101VisionEnv(**options, latency_dr=True) as env:

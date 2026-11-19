@@ -19,6 +19,8 @@ from agent.training import (
     evaluate_goal_env,
     train_goal_agent,
 )
+from envs.so101_state.config import DEFAULT_NUM_ENVS
+from envs.so101_state.demos import DemoDataset
 from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.demos import load_demos
@@ -31,6 +33,7 @@ from envs.so101_vision.randomization import (
     LATENCY_DR_RANGES,
     VISUAL_DR_RANGES,
 )
+from envs.so101_vision.scene import LEGACY_CAMERA_GEOMETRY
 
 
 def main() -> None:
@@ -43,11 +46,15 @@ def main() -> None:
         "--warm-start", type=Path, help="Load actor, critics, temperature, and normalization"
     )
     parser.add_argument("--visual-dr", action="store_true")
-    parser.add_argument("--dynamics-dr", action="store_true", help="Randomize cube mass and friction")
+    parser.add_argument(
+        "--dynamics-dr", action="store_true", help="Randomize cube mass and friction"
+    )
     parser.add_argument("--actuator-dr", action="store_true", help="Randomize position servo gains")
     parser.add_argument("--latency-dr", action="store_true", help="Randomize command delays")
     parser.add_argument("--steps", type=int, default=50_000)
-    parser.add_argument("--num-envs", type=int, help="Parallel RGB environments (default: 1)")
+    parser.add_argument(
+        "--num-envs", type=int, help=f"Parallel RGB environments (default: {DEFAULT_NUM_ENVS})"
+    )
     parser.add_argument("--utd-ratio", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -76,12 +83,14 @@ def main() -> None:
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
     previous.setdefault("scene", DEFAULT_SCENE)
+    previous.setdefault("camera_geometry", LEGACY_CAMERA_GEOMETRY)
     previous.setdefault("visual_dr", None)
     previous.setdefault("dynamics_dr", None)
     previous.setdefault("actuator_dr", None)
     previous.setdefault("latency_dr", None)
+    previous.setdefault("num_envs", 1 if args.resume else DEFAULT_NUM_ENVS)
     if args.num_envs is None:
-        args.num_envs = previous.get("num_envs", 1)
+        args.num_envs = previous["num_envs"]
     if args.num_envs < 1:
         parser.error("--num-envs must be positive")
 
@@ -104,8 +113,14 @@ def main() -> None:
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
+    demo_report = json.loads((args.demos / "validation.json").read_text())
+    legacy_cameras = (
+        demo_report.get("camera_geometry", LEGACY_CAMERA_GEOMETRY) == LEGACY_CAMERA_GEOMETRY
+    )
     make_env = partial(
         SO101VisionEnv,
+        control=DemoDataset.load(args.demos / "state.npz").control_config,
+        legacy_cameras=legacy_cameras,
         visual_dr=args.visual_dr,
         dynamics_dr=args.dynamics_dr,
         actuator_dr=args.actuator_dr,
@@ -117,6 +132,7 @@ def main() -> None:
         settings = {
             "algorithm": "asymmetric visual GC-RLPD",
             "scene": DEFAULT_SCENE,
+            "camera_geometry": env.camera_geometry,
             "visual_dr": VISUAL_DR_RANGES if args.visual_dr else None,
             "dynamics_dr": (
                 {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}

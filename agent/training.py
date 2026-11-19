@@ -31,6 +31,7 @@ class GoalTrainingConfig:
     evaluation_interval: int = 50_000
     evaluation_episodes: int = 100
     seed: int = 0
+    stream_replay: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +322,8 @@ def train_goal_agent(
     )
     if teacher is not None and (not is_rlpd or not actor_shapes):
         raise ValueError("teacher regularization requires visual RLPD")
+    if config.stream_replay and (not parallel or actor_shapes or not spec.terminal_success):
+        raise ValueError("stream replay requires parallel state-based terminal placement")
     demo_fraction = 0.5 if is_rlpd else 0.0
     if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
@@ -333,7 +336,7 @@ def train_goal_agent(
         spec.observation_dim,
         spec.goal_dim,
         spec.action_dim,
-        spec.horizon,
+        1 if config.stream_replay else spec.horizon,
         config.replay_capacity,
         config.future_k,
         spec.success_radius,
@@ -422,9 +425,13 @@ def train_goal_agent(
     checkpoint = run_dir / "checkpoint.pt"
     best_checkpoint = run_dir / "best_checkpoint.pt"
     best_evaluation_path = run_dir / "best_evaluation.json"
-    best_success_rate = -1.0
+    best_score = (-1.0, -1.0)
     if best_evaluation_path.exists():
-        best_success_rate = float(json.loads(best_evaluation_path.read_text())["success_rate"])
+        previous_best = json.loads(best_evaluation_path.read_text())
+        best_score = (
+            float(previous_best["success_rate"]),
+            float(previous_best.get("lift_success_rate", 0.0)),
+        )
     (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
     if is_rlpd and resume is None:
         _save_checkpoint(
@@ -463,7 +470,7 @@ def train_goal_agent(
         return {"teacher_weight": weight, "teacher_mse": 0.0, **metrics}
 
     def save_and_evaluate() -> None:
-        nonlocal next_checkpoint, next_evaluation, best_success_rate
+        nonlocal next_checkpoint, next_evaluation, best_score
         if step >= next_checkpoint or step >= config.total_steps:
             _save_checkpoint(
                 checkpoint, agent, replay, normalizer, config, step, episode_index, rng, demo_replay
@@ -481,8 +488,9 @@ def train_goal_agent(
                 ),
             }
             evaluations.write(evaluation)
-            if evaluation["success_rate"] > best_success_rate:
-                best_success_rate = evaluation["success_rate"]
+            score = (evaluation["success_rate"], evaluation.get("lift_success_rate", 0.0))
+            if score > best_score:
+                best_score = score
                 if save_best_checkpoint:
                     _save_checkpoint(
                         best_checkpoint,
@@ -499,7 +507,6 @@ def train_goal_agent(
             next_evaluation += config.evaluation_interval
 
     if parallel and step < config.total_steps:
-        # Each worker has its own simulator and episode. Only completed trajectories enter replay.
         num_envs = env.num_envs
         rollouts: dict[int, _Rollout] = {}
 
@@ -532,8 +539,21 @@ def train_goal_agent(
             if random_count < batch_steps:
                 lanes = slice(random_count, batch_steps)
                 actions[lanes] = _act(agent, _observation_slice(observation, lanes), normalizer)
+            previous = (
+                {key: value[:batch_steps].copy() for key, value in observation.items()}
+                if config.stream_replay
+                else None
+            )
             observation, rewards, terminated, truncated, infos = env.step(actions)
             finished = terminated | truncated
+            if previous is not None:
+                replay.add_transitions(
+                    previous,
+                    observation,
+                    actions[:batch_steps],
+                    terminated,
+                    infos.get("reward_offset"),
+                )
             for lane in range(batch_steps):
                 rollouts[lane].append(
                     _observation_slice(observation, lane),
@@ -557,39 +577,45 @@ def train_goal_agent(
             ]
             for rollout in completed:
                 episode = rollout.episode()
-                replay.add_episode(episode)
+                if not config.stream_replay:
+                    replay.add_episode(episode)
                 normalizer.update(
                     episode.observations, episode.achieved_goals, episode.desired_goal
                 )
             if step < config.total_steps and finished.any():
                 observation = reset_lanes(finished)
             training_seconds += time.perf_counter() - started
-            if completed:
+            if completed or config.stream_replay:
                 averaged = _mean_metrics(metrics)
                 if teacher_log is not None:
                     teacher_log.write({"step": step, **averaged})
+                summary = {
+                    "step": step,
+                    "replay_size": replay.size,
+                    "steps_per_second": (step - logged_step) / training_seconds,
+                    "demo_fraction": demo_fraction,
+                    "critic_updates": agent.critic_updates,
+                    "actor_updates": agent.actor_updates,
+                    **averaged,
+                }
+                if not completed:
+                    progress.write(summary)
                 for rollout in completed:
                     info = rollout.info
                     progress.write(
                         {
-                            "step": step,
+                            **summary,
                             "episode": rollout.index,
-                            "replay_size": replay.size,
                             "return": rollout.total_reward,
                             "reward_offset_sum": sum(rollout.offsets),
                             "success": float(info["is_success"]),
                             "final_distance_m": float(
                                 np.linalg.norm(rollout.achieved_goals[-1] - rollout.goal)
                             ),
-                            "steps_per_second": (step - logged_step) / training_seconds,
-                            "demo_fraction": demo_fraction,
-                            "critic_updates": agent.critic_updates,
-                            "actor_updates": agent.actor_updates,
                             "lifted_with_contact": int(
                                 info.get("picked", rollout.longest_lift >= 5)
                             ),
                             "max_cube_height_m": info.get("max_cube_height_m", ""),
-                            **averaged,
                         }
                     )
                 logged_step, training_seconds, metrics = step, 0.0, []

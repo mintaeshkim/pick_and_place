@@ -13,7 +13,7 @@ from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
 from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import JointAction
-from envs.so101_state.env import SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
 from envs.so101_state.kinematics import MujocoIK
 from envs.so101_state.normalization import ActionBoundsError
 
@@ -86,6 +86,13 @@ class DemoDataset:
             episode.validate()
         if len({episode.actions.shape[-1] for episode in self.episodes}) != 1:
             raise ValueError("cannot mix Cartesian and joint demonstrations")
+
+    @property
+    def control_config(self) -> ControlConfig:
+        # Reuse the recorded gripper timing when opening an older demonstration set.
+        saved = self.episodes[0].metadata.get("control_config", {})
+        delay = saved.get("gripper_command_latency_s", SO101_CONTROL.gripper_command_latency_s)
+        return replace(SO101_CONTROL, gripper_command_latency_s=delay)
 
     def save(self, path: str | Path) -> None:
         path = Path(path)

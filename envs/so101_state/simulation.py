@@ -78,6 +78,7 @@ class World:
         self.renderer = (
             mujoco.Renderer(self.model, height=height, width=width) if render_enabled else None
         )
+        self._renderers = {} if self.renderer is None else {(height, width): self.renderer}
 
         self.joints = np.array([self.model.joint(name).id for name in ALL_JOINTS])
         self.qadr = self.model.jnt_qposadr[self.joints]
@@ -165,11 +166,21 @@ class World:
         self.data.ctrl[self.actuators] = delayed
         mujoco.mj_step(self.model, self.data, nstep=self.substeps)
 
-    def render(self, camera: str = "scene_camera") -> NDArray:
+    def render(
+        self, camera: str = "scene_camera", image_size: tuple[int, int] | None = None
+    ) -> NDArray:
         if self.renderer is None:
             raise RuntimeError("rendering is disabled for this environment")
-        self.renderer.update_scene(self.data, camera=camera)
-        return self.renderer.render().copy()
+        renderer = self.renderer
+        if image_size is not None:
+            if image_size not in self._renderers:
+                height, width = image_size
+                self._renderers[image_size] = mujoco.Renderer(
+                    self.model, height=height, width=width
+                )
+            renderer = self._renderers[image_size]
+        renderer.update_scene(self.data, camera=camera)
+        return renderer.render().copy()
 
     @property
     def cube_position(self) -> NDArray:
@@ -199,5 +210,5 @@ class World:
         return geoms
 
     def close(self) -> None:
-        if self.renderer is not None:
-            self.renderer.close()
+        for renderer in self._renderers.values():
+            renderer.close()

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from envs.so101_state.env import SO101_CONTROL, SO101GoalEnv
-from envs.so101_vision.scene import make_scene, render_views
+from envs.so101_vision.scene import RENDER_SIZES, make_scene, render_views
 
 
 def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
@@ -99,18 +99,17 @@ def test_seed_reproduces_cube_and_goal() -> None:
 
 
 def test_vision_scene_renders_both_rgb_views() -> None:
-    with make_scene(image_size=(180, 240)) as env:
+    with make_scene() as env:
         env.reset(seed=3)
         model = env.world.model
         assert model.camera("wrist_cam").fovy.item() == 73.5
-        assert model.camera("scene_camera").fovy.item() == 42
+        assert model.camera("scene_camera").fovy.item() == 43.2
         assert env.world.frame_body is not None
-        views = render_views(env)
+        views = render_views(env, RENDER_SIZES)
         assert views.keys() == {"wrist", "external"}
-        for rgb in views.values():
-            assert rgb.shape == (180, 240, 3)
+        for name, rgb in views.items():
+            assert rgb.shape == (*RENDER_SIZES[name], 3)
             assert rgb.dtype == np.uint8
-        assert not np.array_equal(views["wrist"], views["external"])
 
 
 def test_simulator_applies_measured_command_latency() -> None:

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 COMMAND_HISTORY_STEPS = 2
+DEFAULT_NUM_ENVS = 8
 
 
 @dataclass(frozen=True, slots=True)

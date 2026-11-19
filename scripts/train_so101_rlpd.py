@@ -12,15 +12,12 @@ import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
-from envs.so101_state.config import TaskConfig
+from envs.so101_state.config import DEFAULT_NUM_ENVS, TaskConfig
 from envs.so101_state.demos import DemoDataset
-from envs.so101_state.env import (
-    SO101_CONTROL,
-    SO101_GOAL_SPEC,
-    SO101_TASK,
-    SO101GoalEnv,
-)
+from envs.so101_state.env import SO101_GOAL_SPEC, SO101_TASK, SO101GoalEnv
+from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
 from envs.so101_state.simulation import DEFAULT_SCENE, LEGACY_STATE_SCENE, SCENE_ASSETS
+from envs.so101_state.vector import GroupedVectorEnv
 
 
 def main() -> None:
@@ -29,13 +26,20 @@ def main() -> None:
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
     parser.add_argument(
+        "--dynamics-dr", action="store_true", help="Randomize cube mass and friction"
+    )
+    parser.add_argument("--actuator-dr", action="store_true", help="Randomize position servo gains")
+    parser.add_argument(
         "--scene", choices=SCENE_ASSETS, help="Defaults to vision or the saved scene on resume"
     )
     parser.add_argument(
         "--task", choices=("frame", "point"), help="Defaults to frame or the saved task on resume"
     )
     parser.add_argument("--steps", type=int, default=50_000)
-    parser.add_argument("--num-envs", type=int, help="Parallel CPU environments (default: 1)")
+    parser.add_argument(
+        "--num-envs", type=int, help=f"Parallel CPU environments (default: {DEFAULT_NUM_ENVS})"
+    )
+    parser.add_argument("--env-workers", type=int, help="Processes for grouped CPU environments")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--source", choices=("oracle",), default="oracle", help=argparse.SUPPRESS)
@@ -66,10 +70,16 @@ def main() -> None:
         if args.task == "point"
         else SO101_TASK
     )
-    control = SO101_CONTROL
+    dataset = DemoDataset.load(args.demos)
+    control = dataset.control_config
     control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
+        if (
+            bool(previous.get("dynamics_dr")) != args.dynamics_dr
+            or bool(previous.get("actuator_dr")) != args.actuator_dr
+        ):
+            parser.error("resume requires matching physics randomization")
         saved_scene = previous.get("scene", LEGACY_STATE_SCENE)
         if saved_scene not in SCENE_ASSETS:
             parser.error(f"unknown checkpoint scene {saved_scene!r}")
@@ -81,6 +91,10 @@ def main() -> None:
         if args.num_envs is not None and args.num_envs != saved_num_envs:
             parser.error("--num-envs must match the checkpoint when resuming")
         args.num_envs = saved_num_envs
+        saved_workers = previous.get("env_workers", saved_num_envs)
+        if args.env_workers is not None and args.env_workers != saved_workers:
+            parser.error("--env-workers must match the checkpoint when resuming")
+        args.env_workers = saved_workers
         if args.task is not None and args.task != task.goal_type:
             parser.error("--task must match the checkpoint's task when resuming")
         if (
@@ -96,16 +110,20 @@ def main() -> None:
             parser.error("changed reward or success radius requires a fresh run, without --resume")
     args.scene = args.scene or DEFAULT_SCENE
     if args.num_envs is None:
-        args.num_envs = 1
+        args.num_envs = DEFAULT_NUM_ENVS
     if args.num_envs < 1:
         parser.error("--num-envs must be positive")
+    if args.env_workers is None:
+        args.env_workers = args.num_envs
+    if not 1 <= args.env_workers <= args.num_envs or args.num_envs % args.env_workers:
+        parser.error("--env-workers must be a positive divisor of --num-envs")
+    grouped = args.env_workers < args.num_envs
     frame_task = task.goal_type == "frame"
     if frame_task and args.success_radius != task.success_radius_m:
         parser.error("frame placement uses the physical opening to determine success")
     goal_spec = replace(
         SO101_GOAL_SPEC, success_radius=task.success_radius_m, terminal_success=frame_task
     )
-    dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
         episode.validate(goal_spec)
         if episode.metadata["source"] == "sim" and episode.metadata.get("scene") not in (
@@ -139,6 +157,7 @@ def main() -> None:
         evaluation_interval=args.evaluation_interval,
         evaluation_episodes=args.evaluation_episodes,
         seed=args.seed,
+        stream_replay=grouped and frame_task,
     )
     make_env = partial(
         SO101GoalEnv,
@@ -146,6 +165,8 @@ def main() -> None:
         control=control,
         command_change_weight=args.command_change_weight,
         assets_dir=SCENE_ASSETS[args.scene],
+        dynamics_dr=args.dynamics_dr,
+        actuator_dr=args.actuator_dr,
     )
     env = training_env = make_env()
     evaluation_env = make_env()
@@ -156,6 +177,20 @@ def main() -> None:
                 {
                     "algorithm": "GC-RLPD" if frame_task else "GC-RLPD+HER",
                     "environment": "SO101GoalEnv",
+                    "dynamics_dr": (
+                        {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}
+                        if env.dynamics is not None
+                        else None
+                    ),
+                    "actuator_dr": (
+                        {
+                            **ACTUATOR_DR_RANGES,
+                            "nominal_kp": env.actuation.nominal_kp.tolist(),
+                            "nominal_kd": env.actuation.nominal_kd.tolist(),
+                        }
+                        if env.actuation is not None
+                        else None
+                    ),
                     "action_mode": control.joint_action_mode,
                     "command_history_steps": len(env.encoder.command_history),
                     "reward_config": {
@@ -179,6 +214,7 @@ def main() -> None:
                     **{
                         key: str(value) if isinstance(value, Path) else value
                         for key, value in vars(args).items()
+                        if key not in ("dynamics_dr", "actuator_dr")
                     },
                 },
                 indent=2,
@@ -188,7 +224,9 @@ def main() -> None:
         torch.set_num_threads(1)
         torch.manual_seed(args.seed)
         agent = RLPDAgent(goal_spec.state_dim, goal_spec.action_dim, agent_config, args.device)
-        if args.num_envs > 1:
+        if grouped:
+            training_env = GroupedVectorEnv(make_env, args.num_envs, args.env_workers)
+        elif args.num_envs > 1:
             training_env = gym.vector.AsyncVectorEnv(
                 [make_env] * args.num_envs, context="spawn", autoreset_mode="Disabled"
             )
