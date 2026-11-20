@@ -55,7 +55,9 @@ RGB. `scripts/evaluate_goal_policy.py` evaluates exported state teachers.
 
 ## Deploy
 
-Install RealSense `pyrealsense2`, calibrate the arm, and set camera IDs and port:
+The lab Mac uses the 800k visual actor. [Policy weights](data/deployment/visual_actor_800000.pt) · [Mac deployment guide](DEPLOY.md)
+
+To deploy a checkpoint from your own training run, install RealSense `pyrealsense2`, calibrate the arm, and set the camera IDs and port.
 
 ```bash
 pip install -e '.[hardware,train]'

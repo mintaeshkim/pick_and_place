@@ -1,6 +1,8 @@
-# SO-101 zero-shot deployment with the 520k visual policy
+# SO-101 zero-shot deployment with the 800k visual policy
 
-The **520k visual actor** was the best checkpoint when this guide was prepared. Across 100 simulated episodes, it lifted the cube 89 times and placed it successfully 85 times. With the same initial observation, the Mac deployment code and the simulation code produced identical actions. The policy uses **wrist RGB, external RGB, measured joint and gripper positions, and recent command history**. The actor is ready on the Mac. The follower USB port was unavailable during verification, so the first hardware trial is still pending. [Deployment actor](/Users/mintaekim/Desktop/hrl/so101/pick_and_place/data/deployment/visual_actor_520000.pt)
+The **800k visual actor** is the checkpoint selected for deployment. On the 100 fixed simulation seeds, it lifted the cube in **89 episodes** and placed it successfully in **87**. [Deployment actor](data/deployment/visual_actor_800000.pt)
+
+The policy uses **wrist RGB, external RGB, measured joint and gripper positions, and recent command history**. The Mac deployment and simulation code produced identical actions on three matching observations. Hardware evaluation of this checkpoint is pending.
 
 ## 1. Connect the arm and both cameras to the Mac
 
@@ -23,11 +25,11 @@ Identify the **follower's serial port**, the **OpenCV index of the wrist camera*
 - For the first trial, put the green frame on the white tabletop with its center about **24 cm directly in front of the robot base**. Put the center of the **14 g red cube** about **9 cm to the side of the frame center**.
 - The image below shows what the policy sees at this starting pose, with the **wrist view on the left** and the **external view on the right**. In the external view, compare the direction from which the arm enters the image and the apparent sizes and positions of the frame and cube.
 
-![Policy inputs at the simulated start pose, with wrist RGB on the left and external RGB on the right](/Users/mintaekim/Desktop/hrl/so101/pick_and_place/data/deployment/sim_home_wrist_external.png)
+![Policy inputs at the simulated start pose, with wrist RGB on the left and external RGB on the right](data/deployment/sim_home_wrist_external.png)
 
 ## 3. Check the sensors and policy inference for five seconds
 
-Replace the example `so101_port` and `so101_wrist` values with the ones identified in step 1. Use `my_follower` with the arm that corresponds to that calibration file.
+Replace the example `so101_port` and `so101_wrist` values with the ones identified in step 1. Use `my_follower` with the arm that corresponds to that calibration file. If your terminal already has a `so101_trial` function, rerun its definition below to select the 800k actor.
 
 ```bash
 so101_port=/dev/tty.usbmodem5B610329481
@@ -36,7 +38,7 @@ so101_external=realsense:231522073036
 
 so101_trial() {
   python -m scripts.deploy_so101_vision \
-    --policy data/deployment/visual_actor_520000.pt \
+    --policy data/deployment/visual_actor_800000.pt \
     --port "$so101_port" --robot-id my_follower \
     --wrist "$so101_wrist" --external "$so101_external" "$@"
 }
@@ -47,7 +49,7 @@ open data/deployment/dry_001/{wrist,external}_actor.png
 
 This run sends **zero policy position commands**. Support the arm while it connects. The LeRobot driver briefly disables and re-enables torque while configuring the servos.
 
-In `data/deployment/dry_001/session.json`, check that `status` is `completed`, `commands_sent` is `0`, and `read_hz` is close to **25 Hz**. Before the motion test, confirm that `initial_measured` is close to the start pose and that the two previews show the correct cameras.
+Check that the runner prints `Policy step 800,000` at startup. In `data/deployment/dry_001/session.json`, check that `status` is `completed`, `commands_sent` is `0`, and `read_hz` is close to **25 Hz**. Before the motion test, confirm that `initial_measured` is close to the start pose and that the two previews show the correct cameras.
 
 ## 4. Run the first motion test for one second
 
