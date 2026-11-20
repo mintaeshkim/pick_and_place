@@ -234,6 +234,17 @@ def _save_checkpoint(
     temporary.replace(path)
 
 
+def _read_checkpoint(path: Path, agent: SACAgent, device: str | torch.device) -> dict[str, Any]:
+    payload = torch.load(path, map_location=device, weights_only=False)
+    if payload.get("schema_version") != 1:
+        raise ValueError("unsupported goal-training checkpoint schema")
+    if payload.get("stage", "online") != "online":
+        raise ValueError("expected an online goal-training checkpoint")
+    if payload.get("agent_type", "SACAgent") != type(agent).__name__:
+        raise ValueError("checkpoint agent type does not match the requested algorithm")
+    return payload
+
+
 def _load_checkpoint(
     path: str | Path,
     agent: SACAgent,
@@ -243,13 +254,7 @@ def _load_checkpoint(
     demo_replay: FutureGoalReplayBuffer | None = None,
 ) -> tuple[int, int]:
     device = "cpu" if replay.actor_shapes else agent.device
-    payload = torch.load(path, map_location=device, weights_only=False)
-    if payload.get("schema_version") != 1:
-        raise ValueError("unsupported goal-training checkpoint schema")
-    if payload.get("stage", "online") != "online":
-        raise ValueError("--resume requires an online checkpoint")
-    if payload.get("agent_type", "SACAgent") != type(agent).__name__:
-        raise ValueError("checkpoint agent type does not match the requested algorithm")
+    payload = _read_checkpoint(path, agent, device)
     agent.load_state_dict(payload["agent"])
     replay.load_state_dict(payload["replay"])
     normalizer.load_state_dict(payload["normalizer"])
@@ -405,9 +410,13 @@ def train_goal_agent(
     checkpoint = run_dir / "checkpoint.pt"
     best_checkpoint = run_dir / "best_checkpoint.pt"
     best_evaluation_path = run_dir / "best_evaluation.json"
-    best_success_rate = -1.0
+    best_score = (-1.0, -1.0)
     if best_evaluation_path.exists():
-        best_success_rate = float(json.loads(best_evaluation_path.read_text())["success_rate"])
+        previous_best = json.loads(best_evaluation_path.read_text())
+        best_score = (
+            float(previous_best["success_rate"]),
+            float(previous_best.get("lift_success_rate", 0.0)),
+        )
     (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
     if is_rlpd and resume is None:
         _save_checkpoint(
@@ -446,7 +455,7 @@ def train_goal_agent(
         return {"teacher_weight": weight, "teacher_mse": 0.0, **metrics}
 
     def save_and_evaluate() -> None:
-        nonlocal next_checkpoint, next_evaluation, best_success_rate
+        nonlocal next_checkpoint, next_evaluation, best_score
         if step >= next_checkpoint or step >= config.total_steps:
             _save_checkpoint(
                 checkpoint, agent, replay, normalizer, config, step, episode_index, rng, demo_replay
@@ -464,8 +473,9 @@ def train_goal_agent(
                 ),
             }
             evaluations.write(evaluation)
-            if evaluation["success_rate"] > best_success_rate:
-                best_success_rate = evaluation["success_rate"]
+            score = (evaluation["success_rate"], evaluation.get("lift_success_rate", 0.0))
+            if score > best_score:
+                best_score = score
                 if save_best_checkpoint:
                     _save_checkpoint(
                         best_checkpoint,
@@ -482,7 +492,6 @@ def train_goal_agent(
             next_evaluation += config.evaluation_interval
 
     if parallel and step < config.total_steps:
-        # Each worker has its own simulator and episode. Only completed trajectories enter replay.
         num_envs = env.num_envs
         rollouts: dict[int, _Rollout] = {}
 
@@ -551,28 +560,31 @@ def train_goal_agent(
                 averaged = _mean_metrics(metrics)
                 if teacher_log is not None:
                     teacher_log.write({"step": step, **averaged})
+                summary = {
+                    "step": step,
+                    "replay_size": replay.size,
+                    "steps_per_second": (step - logged_step) / training_seconds,
+                    "demo_fraction": demo_fraction,
+                    "critic_updates": agent.critic_updates,
+                    "actor_updates": agent.actor_updates,
+                    **averaged,
+                }
                 for rollout in completed:
                     info = rollout.info
                     progress.write(
                         {
-                            "step": step,
+                            **summary,
                             "episode": rollout.index,
-                            "replay_size": replay.size,
                             "return": rollout.total_reward,
                             "reward_offset_sum": sum(rollout.offsets),
                             "success": float(info["is_success"]),
                             "final_distance_m": float(
                                 np.linalg.norm(rollout.achieved_goals[-1] - rollout.goal)
                             ),
-                            "steps_per_second": (step - logged_step) / training_seconds,
-                            "demo_fraction": demo_fraction,
-                            "critic_updates": agent.critic_updates,
-                            "actor_updates": agent.actor_updates,
                             "lifted_with_contact": int(
                                 info.get("picked", rollout.longest_lift >= 5)
                             ),
                             "max_cube_height_m": info.get("max_cube_height_m", ""),
-                            **averaged,
                         }
                     )
                 logged_step, training_seconds, metrics = step, 0.0, []

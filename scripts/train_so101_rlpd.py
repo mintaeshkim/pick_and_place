@@ -12,15 +12,11 @@ import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
-from envs.so101_state.config import TaskConfig
+from envs.so101_state.config import DEFAULT_NUM_ENVS, TaskConfig
 from envs.so101_state.demos import DemoDataset
-from envs.so101_state.env import (
-    SO101_CONTROL,
-    SO101_GOAL_SPEC,
-    SO101_TASK,
-    SO101GoalEnv,
-)
-from envs.so101_state.simulation import DEFAULT_SCENE, LEGACY_STATE_SCENE, SCENE_ASSETS
+from envs.so101_state.env import SO101_GOAL_SPEC, SO101_TASK, SO101GoalEnv
+from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
+from envs.so101_state.simulation import DEFAULT_SCENE
 
 
 def main() -> None:
@@ -29,22 +25,21 @@ def main() -> None:
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
     parser.add_argument(
-        "--scene", choices=SCENE_ASSETS, help="Defaults to vision or the saved scene on resume"
+        "--dynamics-dr", action="store_true", help="Randomize cube mass and friction"
     )
+    parser.add_argument("--actuator-dr", action="store_true", help="Randomize position servo gains")
     parser.add_argument(
         "--task", choices=("frame", "point"), help="Defaults to frame or the saved task on resume"
     )
     parser.add_argument("--steps", type=int, default=50_000)
-    parser.add_argument("--num-envs", type=int, help="Parallel CPU environments (default: 1)")
+    parser.add_argument(
+        "--num-envs", type=int, help=f"Parallel CPU environments (default: {DEFAULT_NUM_ENVS})"
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    parser.add_argument("--source", choices=("oracle",), default="oracle", help=argparse.SUPPRESS)
-    parser.add_argument(
-        "--eval-source", choices=("oracle",), default="oracle", help=argparse.SUPPRESS
-    )
     parser.add_argument("--hidden-dims", type=int, nargs="+", default=(256, 256))
     parser.add_argument("--num-critics", type=int, default=10)
-    parser.add_argument("--utd-ratio", type=int, default=20)
+    parser.add_argument("--utd-ratio", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-steps", type=int, default=5_000)
     parser.add_argument("--replay-capacity", type=int, default=1_000_000)
@@ -55,10 +50,6 @@ def main() -> None:
         "--success-radius", type=float, default=0.025, help="Tolerance for legacy point goals"
     )
     parser.add_argument("--command-change-weight", type=float, default=0.05)
-    # Accept launch commands recorded before bounded joint actions became the default.
-    parser.add_argument(
-        "--command-relative", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS
-    )
     args = parser.parse_args()
 
     task = (
@@ -66,16 +57,18 @@ def main() -> None:
         if args.task == "point"
         else SO101_TASK
     )
-    control = SO101_CONTROL
+    dataset = DemoDataset.load(args.demos)
+    control = dataset.control_config
     control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
         previous = json.loads((args.resume.parent / "run_config.json").read_text())
-        saved_scene = previous.get("scene", LEGACY_STATE_SCENE)
-        if saved_scene not in SCENE_ASSETS:
-            parser.error(f"unknown checkpoint scene {saved_scene!r}")
-        if args.scene is not None and args.scene != saved_scene:
-            parser.error("--scene must match the checkpoint when resuming")
-        args.scene = saved_scene
+        if (
+            bool(previous.get("dynamics_dr")) != args.dynamics_dr
+            or bool(previous.get("actuator_dr")) != args.actuator_dr
+        ):
+            parser.error("resume requires matching physics randomization")
+        if previous.get("scene") != DEFAULT_SCENE:
+            parser.error("resume requires the shared vision scene")
         task = TaskConfig(**previous["task_config"])
         saved_num_envs = previous.get("num_envs", 1)
         if args.num_envs is not None and args.num_envs != saved_num_envs:
@@ -94,9 +87,8 @@ def main() -> None:
             != args.command_change_weight
         ):
             parser.error("changed reward or success radius requires a fresh run, without --resume")
-    args.scene = args.scene or DEFAULT_SCENE
     if args.num_envs is None:
-        args.num_envs = 1
+        args.num_envs = DEFAULT_NUM_ENVS
     if args.num_envs < 1:
         parser.error("--num-envs must be positive")
     frame_task = task.goal_type == "frame"
@@ -105,12 +97,11 @@ def main() -> None:
     goal_spec = replace(
         SO101_GOAL_SPEC, success_radius=task.success_radius_m, terminal_success=frame_task
     )
-    dataset = DemoDataset.load(args.demos)
     for episode in dataset.episodes:
         episode.validate(goal_spec)
         if episode.metadata["source"] == "sim" and episode.metadata.get("scene") not in (
             None,
-            args.scene,
+            DEFAULT_SCENE,
         ):
             parser.error("simulation demonstrations must match the training scene")
         if episode.metadata.get("goal_type", "point") != task.goal_type:
@@ -145,7 +136,8 @@ def main() -> None:
         task=task,
         control=control,
         command_change_weight=args.command_change_weight,
-        assets_dir=SCENE_ASSETS[args.scene],
+        dynamics_dr=args.dynamics_dr,
+        actuator_dr=args.actuator_dr,
     )
     env = training_env = make_env()
     evaluation_env = make_env()
@@ -156,6 +148,21 @@ def main() -> None:
                 {
                     "algorithm": "GC-RLPD" if frame_task else "GC-RLPD+HER",
                     "environment": "SO101GoalEnv",
+                    "scene": DEFAULT_SCENE,
+                    "dynamics_dr": (
+                        {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}
+                        if env.dynamics is not None
+                        else None
+                    ),
+                    "actuator_dr": (
+                        {
+                            **ACTUATOR_DR_RANGES,
+                            "nominal_kp": env.actuation.nominal_kp.tolist(),
+                            "nominal_kd": env.actuation.nominal_kd.tolist(),
+                        }
+                        if env.actuation is not None
+                        else None
+                    ),
                     "action_mode": control.joint_action_mode,
                     "command_history_steps": len(env.encoder.command_history),
                     "reward_config": {
@@ -179,6 +186,7 @@ def main() -> None:
                     **{
                         key: str(value) if isinstance(value, Path) else value
                         for key, value in vars(args).items()
+                        if key not in ("dynamics_dr", "actuator_dr")
                     },
                 },
                 indent=2,

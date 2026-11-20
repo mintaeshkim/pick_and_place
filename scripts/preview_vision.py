@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2
 
-from envs.so101_vision.scene import make_scene, render_views
+from envs.so101_vision.scene import RENDER_SIZES, make_scene, render_views
 
 
 def main() -> None:
@@ -16,7 +16,7 @@ def main() -> None:
     args.output.mkdir(parents=True)
     with make_scene() as scene:
         scene.reset(seed=args.seed)
-        for name, rgb in render_views(scene).items():
+        for name, rgb in render_views(scene, RENDER_SIZES).items():
             path = args.output / f"{name}.png"
             if not cv2.imwrite(str(path), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)):
                 raise OSError(f"could not save {path}")

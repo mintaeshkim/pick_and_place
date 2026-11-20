@@ -227,7 +227,9 @@ class SACAgent:
         self.actor.load_state_dict(payload["actor"])
         self.critic.load_state_dict(payload["critic"])
         self.target_critic.load_state_dict(payload["target_critic"])
+        with torch.no_grad():
+            self.log_alpha.copy_(payload["log_alpha"])
+
         self.actor_optimizer.load_state_dict(payload["actor_optimizer"])
         self.critic_optimizer.load_state_dict(payload["critic_optimizer"])
         self.alpha_optimizer.load_state_dict(payload["alpha_optimizer"])
-        self.log_alpha.data.copy_(payload["log_alpha"])

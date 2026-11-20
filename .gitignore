@@ -9,5 +9,7 @@ build/
 dist/
 runs/
 data/
+/reports/
+/media/
 /.github/*
 !/.github/workflows/

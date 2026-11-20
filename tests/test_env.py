@@ -5,13 +5,15 @@ import numpy as np
 import pytest
 
 from envs.so101_state.env import SO101_CONTROL, SO101GoalEnv
-from envs.so101_vision.scene import make_scene, render_views
+from envs.so101_vision.scene import RENDER_SIZES, make_scene, render_views
 
 
 def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
     env = SO101GoalEnv()
     world = env.world
-    walls = np.flatnonzero(world.model.geom_bodyid == world.frame_body)
+    walls = np.flatnonzero(
+        (world.model.geom_bodyid == world.frame_body) & (world.model.geom_contype != 0)
+    )
     assert len(walls) == 4
     sizes = world.model.geom_size[walls]
     np.testing.assert_allclose(2 * np.min(sizes[:, :2], axis=1), 0.016)
@@ -99,18 +101,42 @@ def test_seed_reproduces_cube_and_goal() -> None:
 
 
 def test_vision_scene_renders_both_rgb_views() -> None:
-    with make_scene(image_size=(180, 240)) as env:
+    with make_scene() as env:
         env.reset(seed=3)
         model = env.world.model
         assert model.camera("wrist_cam").fovy.item() == 73.5
-        assert model.camera("scene_camera").fovy.item() == 42
+        assert model.camera("scene_camera").fovy.item() == 43.2
         assert env.world.frame_body is not None
-        views = render_views(env)
+        views = render_views(env, RENDER_SIZES)
         assert views.keys() == {"wrist", "external"}
-        for rgb in views.values():
-            assert rgb.shape == (180, 240, 3)
+        for name, rgb in views.items():
+            assert rgb.shape == (*RENDER_SIZES[name], 3)
             assert rgb.dtype == np.uint8
-        assert not np.array_equal(views["wrist"], views["external"])
+
+
+def test_lego_details_preserve_mass_and_do_not_participate_in_contact(monkeypatch) -> None:
+    from envs.so101_state import simulation
+
+    decorated = simulation.build_model(with_frame=True)
+    monkeypatch.setattr(simulation, "add_cube_details", lambda *_: None)
+    monkeypatch.setattr(simulation, "add_frame_details", lambda *_: None)
+    plain = simulation.build_model(with_frame=True)
+    np.testing.assert_array_equal(decorated.body_mass, plain.body_mass)
+    np.testing.assert_array_equal(decorated.body_inertia, plain.body_inertia)
+    assert decorated.body("cube").mass.item() == pytest.approx(0.014)
+    assert decorated.body("goal_frame").mass.item() == pytest.approx(0.055)
+    for label, count, top in (("cube", 16, 0.015), ("frame", 96, 0.019)):
+        studs = [
+            i
+            for i in range(decorated.ngeom)
+            if decorated.geom(i).name.startswith(f"decor_{label}_stud_")
+        ]
+        assert len(studs) == count
+        assert np.all(decorated.geom_pos[studs, 2] > top)
+        np.testing.assert_array_equal(decorated.geom_quat[studs], np.tile([1, 0, 0, 0], (count, 1)))
+    for geom in range(decorated.ngeom):
+        if decorated.geom(geom).name.startswith("decor_"):
+            assert decorated.geom_contype[geom] == decorated.geom_conaffinity[geom] == 0
 
 
 def test_simulator_applies_measured_command_latency() -> None:

@@ -5,11 +5,15 @@ import numpy as np
 import pytest
 
 from envs.so101_state.demos import DemoDataset, ScriptedDemonstrator
-from envs.so101_state.env import SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
 
 
-def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None:
-    env = SO101GoalEnv()
+@pytest.mark.parametrize("gripper_delay_s", (0.04, 0.08))
+def test_scripted_demo_round_trips_through_shared_schema(
+    tmp_path: Path, gripper_delay_s: float
+) -> None:
+    control = replace(SO101_CONTROL, gripper_command_latency_s=gripper_delay_s)
+    env = SO101GoalEnv(control=control)
     demonstrator = ScriptedDemonstrator(env)
     episode = None
     for seed in range(10):
@@ -27,6 +31,7 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
     DemoDataset((episode, real_episode)).save(path)
     restored = DemoDataset.load(path)
 
+    assert restored.control_config == control
     assert [item.metadata["source"] for item in restored.episodes] == ["sim", "real"]
     np.testing.assert_allclose(restored.episodes[0].actions, episode.actions)
     assert restored.goal_episodes[0].actions.shape == (
@@ -36,14 +41,12 @@ def test_scripted_demo_round_trips_through_shared_schema(tmp_path: Path) -> None
     assert episode.metadata["action_mode"] == "joint_delta_command+absolute_gripper"
     legacy = replace(episode, observations=episode.observations[:, :25].copy())
     with pytest.raises(ValueError, match="observations must have shape"):
-        legacy.validate(SO101_GOAL_SPEC)
-    DemoDataset((legacy,)).save(tmp_path / "legacy.npz")
-    assert DemoDataset.load(tmp_path / "legacy.npz").episodes[0].observations.shape[-1] == 25
+        DemoDataset((legacy,))
     old_action_episode = replace(episode, actions=episode.actions[:, :4])
     with pytest.raises(ValueError, match="actions must have shape"):
         old_action_episode.validate(SO101_GOAL_SPEC)
 
-    replay_env = SO101GoalEnv()
+    replay_env = SO101GoalEnv(control=restored.control_config)
     replay_env.reset(seed=episode.metadata["seed"])
     for step, action in enumerate(episode.actions):
         observation, reward, terminated, truncated, info = replay_env.step(action)

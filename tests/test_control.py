@@ -61,3 +61,15 @@ def test_hardware_and_simulator_issue_the_same_command_sequence() -> None:
             )
     finally:
         env.close()
+
+
+def test_hardware_adapter_returns_driver_setpoint_and_rejects_invalid_command():
+    class Driver:
+        def send_action(self, action):
+            return {key: round(value, 1) for key, value in action.items()}
+
+    robot = LeRobotSO101.__new__(LeRobotSO101)
+    robot.robot = Driver()
+    assert robot.send(np.full(6, 0.123)).tolist() == [0.1] * 6
+    with pytest.raises(ValueError):
+        robot.send(np.full(6, float("nan")))

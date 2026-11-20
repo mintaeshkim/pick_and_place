@@ -9,7 +9,7 @@ import torch
 
 from envs.so101_state.config import ControlConfig
 from envs.so101_state.goal_policy import GoalJointPolicy
-from envs.so101_state.simulation import LEGACY_STATE_SCENE
+from envs.so101_state.simulation import DEFAULT_SCENE
 
 
 def main():
@@ -30,7 +30,7 @@ def main():
         "training_step": int(source["step"]),
         "agent_type": source["agent_type"],
         "action_mode": action_mode,
-        "scene": configuration.get("scene", LEGACY_STATE_SCENE),
+        "scene": configuration.get("scene", DEFAULT_SCENE),
         "actor": source["agent"]["actor"],
         "normalizer": source["normalizer"],
         "agent_config": source["agent_config"],

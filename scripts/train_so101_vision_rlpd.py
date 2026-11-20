@@ -4,6 +4,7 @@ import argparse
 import json
 from contextlib import ExitStack
 from dataclasses import asdict
+from functools import partial
 from hashlib import file_digest
 from pathlib import Path
 
@@ -11,12 +12,21 @@ import gymnasium as gym
 import torch
 
 from agent.rlpd import RLPDAgent, RLPDConfig
-from agent.training import GoalTrainingConfig, TeacherRegularization, train_goal_agent
+from agent.training import (
+    GoalTrainingConfig,
+    TeacherRegularization,
+    train_goal_agent,
+)
+from envs.so101_state.config import DEFAULT_NUM_ENVS
+from envs.so101_state.demos import DemoDataset
 from envs.so101_state.goal_policy import GoalJointPolicy
+from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
 from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.policy import VisionActor
+from envs.so101_vision.randomization import VISUAL_DR_RANGES
+from envs.so101_vision.scene import LEGACY_RENDER_CONFIG
 
 
 def main() -> None:
@@ -24,13 +34,21 @@ def main() -> None:
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--visual-dr", action="store_true")
+    parser.add_argument(
+        "--dynamics-dr", action="store_true", help="Randomize cube mass and friction"
+    )
+    parser.add_argument("--actuator-dr", action="store_true", help="Randomize position servo gains")
     parser.add_argument("--steps", type=int, default=50_000)
-    parser.add_argument("--num-envs", type=int, help="Parallel RGB environments (default: 1)")
+    parser.add_argument(
+        "--num-envs", type=int, help=f"Parallel RGB environments (default: {DEFAULT_NUM_ENVS})"
+    )
     parser.add_argument("--utd-ratio", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-steps", type=int, default=5_000)
+    parser.add_argument("--update-after", type=int, help="Defaults to --random-steps")
     parser.add_argument("--replay-capacity", type=int, default=50_000)
     parser.add_argument("--checkpoint-interval", type=int, default=5_000)
     parser.add_argument("--evaluation-interval", type=int, default=10_000)
@@ -53,8 +71,14 @@ def main() -> None:
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
     previous.setdefault("scene", DEFAULT_SCENE)
+    previous.setdefault("render_config", LEGACY_RENDER_CONFIG)
+    previous.setdefault("visual_dr", None)
+    previous.setdefault("dynamics_dr", None)
+    previous.setdefault("actuator_dr", None)
+    previous.setdefault("latency_dr", None)
+    previous.setdefault("num_envs", 1 if args.resume else DEFAULT_NUM_ENVS)
     if args.num_envs is None:
-        args.num_envs = previous.get("num_envs", 1)
+        args.num_envs = previous["num_envs"]
     if args.num_envs < 1:
         parser.error("--num-envs must be positive")
 
@@ -65,7 +89,7 @@ def main() -> None:
         future_k=0,
         batch_size=args.batch_size,
         random_steps=args.random_steps,
-        update_after=args.random_steps,
+        update_after=args.random_steps if args.update_after is None else args.update_after,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_interval=args.evaluation_interval,
         evaluation_episodes=args.evaluation_episodes,
@@ -77,12 +101,37 @@ def main() -> None:
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
-    with SO101VisionEnv() as env, SO101VisionEnv() as evaluation_env, ExitStack() as resources:
+    make_env = partial(
+        SO101VisionEnv,
+        control=DemoDataset.load(args.demos / "state.npz").control_config,
+        visual_dr=args.visual_dr,
+        dynamics_dr=args.dynamics_dr,
+        actuator_dr=args.actuator_dr,
+    )
+    with make_env() as env, make_env() as evaluation_env, ExitStack() as resources:
         demos, report = load_demos(args.demos, env)
         spec = env.goal_spec
         settings = {
             "algorithm": "asymmetric visual GC-RLPD",
             "scene": DEFAULT_SCENE,
+            "camera_geometry": env.camera_geometry,
+            "render_config": env.render_config,
+            "visual_dr": VISUAL_DR_RANGES if args.visual_dr else None,
+            "dynamics_dr": (
+                {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}
+                if env.dynamics is not None
+                else None
+            ),
+            "actuator_dr": (
+                {
+                    **ACTUATOR_DR_RANGES,
+                    "nominal_kp": env.actuation.nominal_kp.tolist(),
+                    "nominal_kd": env.actuation.nominal_kd.tolist(),
+                }
+                if env.actuation is not None
+                else None
+            ),
+            "latency_dr": None,
             "num_envs": args.num_envs,
             "agent_config": asdict(agent_config),
             "goal_spec": asdict(spec),
@@ -157,7 +206,7 @@ def main() -> None:
         training_env = env
         if args.num_envs > 1:
             training_env = gym.vector.AsyncVectorEnv(
-                [SO101VisionEnv] * args.num_envs,
+                [make_env] * args.num_envs,
                 context="spawn",
                 autoreset_mode="Disabled",
                 copy=False,

@@ -15,6 +15,8 @@ from envs.so101_state.env import SO101GoalEnv
 from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE
+from envs.so101_vision.randomization import VISUAL_DR_RANGES
+from envs.so101_vision.scene import LEGACY_RENDER_CONFIG
 
 DATA_FILES = ("state.npz", "rgb.npy", "proprio.npy")
 
@@ -79,12 +81,13 @@ def _replay_episode(env, demo, rgb=None, proprio=None) -> DemoEpisode:
     )
 
 
-def replay_demos(source: Path, output: Path) -> dict:
+def replay_demos(source: Path, output: Path, *, visual_dr: bool = False) -> dict:
     if output.exists():
         raise FileExistsError(output)
     dataset = DemoDataset.load(source)
+    control = dataset.control_config
     # Find the current terminal step before allocating RGB for each episode.
-    with SO101GoalEnv() as env:
+    with SO101GoalEnv(control=control) as env:
         _check_demos(dataset, env)
         demos = [_replay_episode(env, demo) for demo in dataset.episodes]
     transitions = sum(len(demo.actions) for demo in demos)
@@ -96,7 +99,7 @@ def replay_demos(source: Path, output: Path) -> dict:
         rgb = open_memmap(stage / "rgb.npy", "w+", np.uint8, (count, *RGB_SHAPE))
         proprio = open_memmap(stage / "proprio.npy", "w+", np.float32, (count, PROPRIO_DIM))
         episodes, start = [], 0
-        with SO101VisionEnv() as env:
+        with SO101VisionEnv(control=control, visual_dr=visual_dr) as env:
             for demo in demos:
                 stop = start + len(demo.actions) + 1
                 episodes.append(_replay_episode(env, demo, rgb[start:stop], proprio[start:stop]))
@@ -107,6 +110,10 @@ def replay_demos(source: Path, output: Path) -> dict:
         report = {
             "schema_version": 1,
             "scene": DEFAULT_SCENE,
+            "camera_geometry": env.camera_geometry,
+            "render_config": env.render_config,
+            "visual_dr": VISUAL_DR_RANGES if visual_dr else None,
+            "control_config": asdict(control),
             "source_sha256": _sha256(source),
             "episodes": len(episodes),
             "successful_placements": len(episodes),
@@ -132,6 +139,12 @@ def load_demos(path: Path, env: SO101VisionEnv) -> tuple[tuple[GoalEpisode, ...]
         or report["proprio_dim"] != PROPRIO_DIM
     ):
         raise ValueError("unexpected vision demo observation schema")
+    if report.get("camera_geometry") != env.camera_geometry:
+        raise ValueError("vision demo camera geometry must match the training environment")
+    if report.get("render_config", LEGACY_RENDER_CONFIG) != env.render_config:
+        raise ValueError(
+            "vision demo rendering and scene appearance must match the training environment"
+        )
     if report["files"] != {name: _sha256(path / name) for name in DATA_FILES}:
         raise ValueError("vision demo files do not match their validation report")
     dataset = DemoDataset.load(path / "state.npz")

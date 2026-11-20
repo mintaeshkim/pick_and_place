@@ -13,7 +13,7 @@ from agent.goal import GoalSpec
 from agent.replay import GoalEpisode
 from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import JointAction
-from envs.so101_state.env import SO101_GOAL_SPEC, SO101GoalEnv
+from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
 from envs.so101_state.kinematics import MujocoIK
 from envs.so101_state.normalization import ActionBoundsError
 
@@ -31,15 +31,7 @@ class DemoEpisode:
     metadata: dict[str, Any]
 
     def validate(self, spec: GoalSpec | None = None) -> None:
-        # Old datasets remain readable; training still checks its exact observation/action spec.
-        if spec is None:
-            spec = replace(
-                SO101_GOAL_SPEC,
-                observation_dim=self.observations.shape[-1],
-                action_dim=self.actions.shape[-1],
-            )
-        if spec.action_dim not in (4, 6):
-            raise ValueError("demo action must be Cartesian (4D) or joint (6D)")
+        spec = spec or SO101_GOAL_SPEC
         steps = len(self.actions)
         if not 1 <= steps <= spec.horizon:
             raise ValueError("demo length must be between one step and the episode horizon")
@@ -84,8 +76,15 @@ class DemoDataset:
             raise ValueError("demo dataset cannot be empty")
         for episode in self.episodes:
             episode.validate()
-        if len({episode.actions.shape[-1] for episode in self.episodes}) != 1:
-            raise ValueError("cannot mix Cartesian and joint demonstrations")
+
+    @property
+    def control_config(self) -> ControlConfig:
+        saved = self.episodes[0].metadata.get("control_config", {})
+        values = {
+            name: tuple(value) if isinstance(getattr(SO101_CONTROL, name), tuple) else value
+            for name, value in saved.items()
+        }
+        return replace(SO101_CONTROL, **values)
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
@@ -116,27 +115,25 @@ class DemoDataset:
             "terminated",
         )
         with np.load(path, allow_pickle=False) as payload:
-            version = int(payload["schema_version"])
-            if version not in (1, DEMO_SCHEMA_VERSION):
+            if int(payload["schema_version"]) != DEMO_SCHEMA_VERSION:
                 raise ValueError("unsupported demo dataset schema")
             metadata = json.loads(str(payload["metadata_json"]))
             columns = [payload[name] for name in names]
-            if version == DEMO_SCHEMA_VERSION:
-                lengths = payload["lengths"]
-                if (
-                    lengths.shape != (len(metadata),)
-                    or not len(lengths)
-                    or not np.issubdtype(lengths.dtype, np.integer)
-                    or np.any(lengths < 1)
-                ):
-                    raise ValueError("invalid demo episode lengths")
-                for index, name in enumerate(names):
-                    if name == "desired_goals":
-                        continue
-                    ends = np.cumsum(lengths + (name in ("observations", "achieved_goals")))
-                    if ends[-1] != len(columns[index]):
-                        raise ValueError(f"demo episode lengths do not match {name}")
-                    columns[index] = np.split(columns[index], ends[:-1])
+            lengths = payload["lengths"]
+            if (
+                lengths.shape != (len(metadata),)
+                or not len(lengths)
+                or not np.issubdtype(lengths.dtype, np.integer)
+                or np.any(lengths < 1)
+            ):
+                raise ValueError("invalid demo episode lengths")
+            for index, name in enumerate(names):
+                if name == "desired_goals":
+                    continue
+                ends = np.cumsum(lengths + (name in ("observations", "achieved_goals")))
+                if ends[-1] != len(columns[index]):
+                    raise ValueError(f"demo episode lengths do not match {name}")
+                columns[index] = np.split(columns[index], ends[:-1])
         episodes = tuple(
             DemoEpisode(*values, metadata=info)
             for values, info in zip(zip(*columns, strict=True), metadata, strict=True)
