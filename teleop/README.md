@@ -182,7 +182,116 @@ reviewed relabel, the current `collection_config.json` and `episode_notes.json`
 are authoritative; `annotation_history/` explains the correction. A dataset's
 plan must match the current recording config to resume it.
 
-### One-episode pipeline test
+### RGBD recorder: external depth plus both RGB views
+
+`collect_depth.py` is a separate manual-start recorder. Existing `collect.py`,
+`collect_homed.py`, and the eight-episode RGB dataset are unchanged. It saves all
+of the existing robot/RGB/timing fields, plus **native depth and depth aligned to
+external RGB**, both as lossless 16-bit PNGs. It does not use the LeRobot depth
+video quantizer or encode metric depth through H.264.
+
+Start with a camera-only test (no motor/arm connections):
+
+```powershell
+python -X utf8 teleop/collect_depth.py --check-cameras --output runs/rgbd_check_01
+```
+
+Close camera apps first and use a fresh check directory. This opens the wrist
+camera and D435i together for five seconds, verifies updating RGB/depth buffers,
+and saves RGB previews, numeric depth PNGs, a depth-colour visualization, and
+`report.json` with observed frame rates, valid-depth fraction and calibration.
+The visualization is for viewing only; the uint16 PNGs are the measured values.
+
+Default modes are wrist RGB 640x360/30 FPS, external RGB 640x480/30 FPS, and
+native Z16 depth 640x480/30 FPS. Aligned depth has the external RGB dimensions.
+The D435i must report a USB 3 connection. Unsupported modes and USB 2 are rejected
+with an error rather than silently lowering resolution or FPS. Native depth size
+can be requested with `--depth-width` and `--depth-height`; `--fps` changes the
+recording and camera rates together. Actual device mode support must be tested.
+
+Preview a one-episode plan without hardware:
+
+```powershell
+python -X utf8 teleop/collect_depth.py --sample
+```
+
+Record one sample, then validate the printed dataset folder:
+
+```powershell
+python -X utf8 teleop/collect_depth.py --record --sample
+python -X utf8 teleop/validate_depth_dataset.py teleop/datasets/sample_rgbd_<timestamp> --sample
+```
+
+Unlike the older RGB-only sample mode, **this RGBD recorder waits for Enter even
+for a sample**. Staging teleop follows immediately, but saves no frames. Manually
+set the arm start pose, arrange the requested cube/frame layout, then press Enter
+to record. There is no automatic homing or numerical HOME gate. Use `f`, the
+one-second settling tail, and `y` to save; `r` rejects/retries and `q` stops.
+
+Eight episodes and resume use the same controls:
+
+```powershell
+python -X utf8 teleop/collect_depth.py --record --output datasets/so101_rgbd_eight_01
+python -X utf8 teleop/collect_depth.py --record --resume --output datasets/so101_rgbd_eight_01
+python -X utf8 teleop/validate_depth_dataset.py teleop/datasets/so101_rgbd_eight_01
+```
+
+The completed `teleop/datasets/so101_rgbd_eight_01` dataset is selected for Git
+tracking. Its depth PNGs and RGB videos use Git LFS; collaborators should run
+`git lfs install` and `git lfs pull` after cloning/pulling. The dataset README
+documents the files, units, direction convention and validation command.
+
+RGB-only datasets cannot be resumed as RGBD; they contain no recoverable measured
+depth. Resume checks the depth settings/counts and camera calibration/profile in
+addition to the normal dataset checks. New RGBD output folders remain locally
+ignored by Git until explicitly selected for versioning.
+
+Additional output:
+
+```text
+camera_calibration.json
+depth/external_raw/episode_000000/frame_000000.png
+depth/external_aligned/episode_000000/frame_000000.png
+```
+
+There is one PNG of each kind for **every saved robot sample**, including any
+repeated camera buffer. The LeRobot feature `observation.depth.external.frame_index`
+links its row to the episode-local depth frame. The timing row's `depth` block
+contains the relative PNG paths, device frame IDs and SHA-256 hashes of decoded
+uint16 pixels. Depth arrays are sidecars, not RGB-video features; consumers must
+load the linked PNGs explicitly.
+
+Read depth with `cv2.imread(path, cv2.IMREAD_UNCHANGED)` to retain uint16 values.
+For valid pixels, `depth_metres = raw_value * depth_scale_m_per_unit` from
+`camera_calibration.json`. Zero denotes invalid/missing depth. Do not assume all
+devices use exactly 1 mm per unit. Calibration includes native/color/aligned
+intrinsics, distortion coefficients, depth-to-color extrinsics, actual depth
+scale, serial, firmware and USB mode. Rotation arrays are stored column-major.
+
+The backend uses `rs.align(rs.stream.color)` on one SDK frameset, then publishes
+RGB, native depth, aligned depth and metadata under a single lock. SDK frameset
+pairing is recorded; it does not imply equal RGB/depth frame counters, simultaneous
+exposure, or hardware synchronization with the wrist camera/robot. Each sensor's
+device timestamp/domain/frame number and their common host buffer time are saved.
+Commands are sent before camera copies. Depth PNG writes run in a bounded worker
+queue; a full queue or write failure stops recording instead of dropping depth.
+Rejected attempts discard their own depth PNGs after pending writes finish.
+
+`validate_depth_dataset.py` performs the existing RGB/state/action/timing checks
+and reads every native/aligned depth PNG to verify uint16 type, resolution,
+pixel checksums, valid-pixel metadata, sensor pairing and row/file indices. It
+rejects missing/extra depth files and entirely invalid aligned depth. Depth
+accuracy and task success still require viewing the scene and recorded sample.
+The current LeRobot loader returns the depth index; it does not automatically
+decode these PNG sidecars into a depth tensor.
+
+Offline tests:
+
+```powershell
+python -X utf8 -B -m unittest discover -s teleop -p test_depth_collection.py -v
+```
+
+### RGB-only one-episode pipeline test
 
 ```powershell
 python -X utf8 teleop/collect.py --record --sample --use-current-pose
@@ -264,6 +373,45 @@ overlaid labels predate this correction. Use the current episode notes and the
 table above for corrected directions.
 
 ### Optional follower homing before recording
+
+For a copy of the recorder that homes **both arms before every episode and
+retry**, use `collect_homed.py`:
+
+```powershell
+python -X utf8 teleop/collect_homed.py --sample
+python -X utf8 teleop/collect_homed.py --record --sample
+python -X utf8 teleop/collect_homed.py --record --output datasets/homed_eight_new_01
+```
+
+Without `--record` the command only previews the plan. With it, both arms home
+together to `[0, -43, 38, 55, 0, 30]` at up to 30 degrees/s (gripper: 40 points/s).
+These are trajectory speed limits, not a guarantee the hardware reaches that
+speed. Existing catch-up pauses, calibrated-range checks and the independent
+5-degree tracking-error stop remain active. `--home-speed-deg-s` and
+`--home-gripper-speed` change the trajectory rates.
+
+After homing, **both arms remain powered and hold HOME** while the operator
+arranges the cube/frame. Take hold of the leader handle and press a fresh Enter.
+The leader torque turns off, follower tracking starts, and the first saved frame
+begins the demonstration. Enter typed during homing is discarded. Homing and
+scene preparation are excluded from dataset frames and logged under
+`homing/episode_NNNNNN_attempt_NNN.json`. No countdown or second Enter is needed.
+
+Use the same `f`/one-second tail/`y` save controls as the manual recorder. Saving
+an episode, pressing `r`, or rejecting at the confirmation prompt starts another
+automatic homing sequence before the next attempt. Release the leader and keep
+both paths clear before that transition. `q` cancels preparation or recording;
+cleanup releases torque. Do not rearrange the scene until both arms hold HOME.
+
+Resume a dataset created by this recorder with:
+
+```powershell
+python -X utf8 teleop/collect_homed.py --record --resume --output datasets/homed_eight_new_01
+```
+
+It refuses to resume the earlier manual-start dataset or a different HOME target.
+Data fields, encoding, direction plan, notes and validator match `collect.py`.
+The manual recorder and its existing datasets are unchanged by this copy.
 
 A separate entry point excludes follower homing from saved demonstration frames:
 

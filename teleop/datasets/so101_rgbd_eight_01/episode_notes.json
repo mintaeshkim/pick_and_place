@@ -1,0 +1,146 @@
+[
+  {
+    "episode_index": 0,
+    "direction": "between_arm_and_frame",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -10.505494505494505,
+      -24.571428571428573,
+      66.72527472527473,
+      53.23076923076923,
+      0.21978021978021978,
+      1.7833553500660502
+    ],
+    "settled_mark_ns": 219837567309700,
+    "frames": 556,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 1,
+    "direction": "between_arm_and_frame",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -8.835164835164836,
+      -36.0,
+      72.61538461538461,
+      53.05494505494506,
+      -7.516483516483516,
+      1.3870541611624834
+    ],
+    "settled_mark_ns": 219938732403000,
+    "frames": 590,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 2,
+    "direction": "left",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      -3.032967032967033,
+      -25.802197802197803,
+      66.37362637362638,
+      50.417582417582416,
+      -13.582417582417582,
+      1.7173051519154559
+    ],
+    "settled_mark_ns": 220018122208300,
+    "frames": 599,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 3,
+    "direction": "left",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      -2.5934065934065935,
+      -27.560439560439562,
+      67.86813186813187,
+      49.8021978021978,
+      -9.978021978021978,
+      1.7173051519154559
+    ],
+    "settled_mark_ns": 220097434375100,
+    "frames": 588,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 4,
+    "direction": "right",
+    "frame_layout": "C",
+    "success": true,
+    "start_pose": [
+      -4.527472527472527,
+      -21.75824175824176,
+      64.87912087912088,
+      52.08791208791209,
+      -12.87912087912088,
+      1.5852047556142668
+    ],
+    "settled_mark_ns": 220170003472200,
+    "frames": 557,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 5,
+    "direction": "right",
+    "frame_layout": "C",
+    "success": true,
+    "start_pose": [
+      -4.967032967032967,
+      -28.87912087912088,
+      68.3076923076923,
+      49.53846153846154,
+      -10.153846153846153,
+      1.5191545574636725
+    ],
+    "settled_mark_ns": 220250918975900,
+    "frames": 514,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 6,
+    "direction": "beyond_frame",
+    "frame_layout": "D",
+    "success": true,
+    "start_pose": [
+      -6.197802197802198,
+      -38.54945054945055,
+      73.58241758241758,
+      51.120879120879124,
+      -12.87912087912088,
+      1.5852047556142668
+    ],
+    "settled_mark_ns": 220338762713100,
+    "frames": 545,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 7,
+    "direction": "beyond_frame",
+    "frame_layout": "D",
+    "success": true,
+    "start_pose": [
+      -5.670329670329671,
+      -38.02197802197802,
+      73.4065934065934,
+      52.0,
+      -9.45054945054945,
+      1.5852047556142668
+    ],
+    "settled_mark_ns": 220414582862400,
+    "frames": 579,
+    "success_source": "operator",
+    "tail_confirmed": true
+  }
+]

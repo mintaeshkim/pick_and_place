@@ -1,0 +1,2 @@
+/teleop/datasets/so101_rgbd_eight_01/depth/**/*.png filter=lfs diff=lfs merge=lfs -text
+/teleop/datasets/so101_rgbd_eight_01/videos/**/*.mp4 filter=lfs diff=lfs merge=lfs -text

@@ -27,7 +27,9 @@ def hold_current_position(bus):
     """Set the measured raw position as the target BEFORE enabling torque."""
     raw = bus.sync_read("Present_Position", normalize=False, num_retry=2)
     bus.sync_write("Goal_Position", raw, normalize=False)
-    bus.enable_torque()
+    # These idempotent writes can lose an acknowledgement on the serial bus.
+    # Retry twice; persistent failures still abort through the caller's cleanup.
+    bus.enable_torque(num_retry=2)
 
 
 def home(robot, target, cfg, cancelled=lambda: False, clock=time.perf_counter, sleep=time.sleep):

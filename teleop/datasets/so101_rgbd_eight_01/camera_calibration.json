@@ -1,0 +1,79 @@
+{
+  "serial_number": "231522073036",
+  "usb_type_descriptor": "3.2",
+  "firmware_version": "5.13.0.55",
+  "fps": 30,
+  "depth_format": "Z16",
+  "depth_dtype": "uint16",
+  "depth_scale_m_per_unit": 0.0010000000474974513,
+  "invalid_depth_value": 0,
+  "color_intrinsics": {
+    "width": 640,
+    "height": 480,
+    "fx": 604.19970703125,
+    "fy": 603.82666015625,
+    "ppx": 319.22357177734375,
+    "ppy": 255.1797637939453,
+    "distortion_model": "distortion.inverse_brown_conrady",
+    "coeffs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "native_depth_intrinsics": {
+    "width": 640,
+    "height": 480,
+    "fx": 385.22686767578125,
+    "fy": 385.22686767578125,
+    "ppx": 325.5836486816406,
+    "ppy": 236.64981079101562,
+    "distortion_model": "distortion.brown_conrady",
+    "coeffs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "depth_to_color_extrinsics": {
+    "rotation": [
+      0.9996901750564575,
+      -0.024476205930113792,
+      -0.004530034027993679,
+      0.024461455643177032,
+      0.999695360660553,
+      -0.0032834371086210012,
+      0.004609019961208105,
+      0.0031716085504740477,
+      0.9999843239784241
+    ],
+    "rotation_storage": "column-major",
+    "translation_m": [
+      0.01488775946199894,
+      -0.0002344273671042174,
+      0.00036070216447114944
+    ]
+  },
+  "alignment_target": "color",
+  "depth_storage": "lossless_16_bit_png",
+  "aligned_depth_intrinsics": {
+    "width": 640,
+    "height": 480,
+    "fx": 604.19970703125,
+    "fy": 603.82666015625,
+    "ppx": 319.22357177734375,
+    "ppy": 255.1797637939453,
+    "distortion_model": "distortion.inverse_brown_conrady",
+    "coeffs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

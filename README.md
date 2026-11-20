@@ -25,6 +25,10 @@ command/timestamp fields, direction conventions, and validation. The reviewed
 direction labels; its starting-pose variation is documented and retained.
 These real-robot LeRobot recordings require conversion before use by the
 simulation training commands below.
+For new recordings with D435i native and RGB-aligned lossless depth, use
+`teleop/collect_depth.py`; the [RGBD collection guide](teleop/README.md#rgbd-recorder-external-depth-plus-both-rgb-views)
+includes a camera-only check, sample recording, eight-episode collection and
+depth validation. Existing recordings are RGB-only.
 
 Collect 50 demonstrations and train with one environment and UTD 4.
 

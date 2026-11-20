@@ -13,10 +13,10 @@ class HomingTests(unittest.TestCase):
         bus = SimpleNamespace(
             sync_read=lambda *a, **kw: dict(raw),
             sync_write=lambda register, target, **kw: events.append((register, target, kw)),
-            enable_torque=lambda: events.append("enable"),
+            enable_torque=lambda **kw: events.append(("enable", kw)),
         )
         hold_current_position(bus)
-        self.assertEqual(events, [("Goal_Position", raw, {"normalize": False}), "enable"])
+        self.assertEqual(events, [("Goal_Position", raw, {"normalize": False}), ("enable", {"num_retry": 2})])
 
     def make_system(self, follow=True):
         q = dict.fromkeys(NAMES, 0.0)
@@ -96,7 +96,7 @@ class DualHomeTests(unittest.TestCase):
                 if not (slow_leader and role == "leader") or kw.get("normalize") is False:
                     q.update(values)
             bus.sync_write = write
-            bus.enable_torque = lambda: events.append((role, "enabled"))
+            bus.enable_torque = lambda **kw: events.append((role, "enabled"))
             bus.disable_torque = lambda: events.append((role, "released"))
             return SimpleNamespace(bus=bus)
         return arm("follower"), arm("leader"), events
