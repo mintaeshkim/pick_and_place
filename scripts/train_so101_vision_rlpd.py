@@ -11,46 +11,34 @@ from pathlib import Path
 import gymnasium as gym
 import torch
 
-from agent.goal import GoalNormalizer
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import (
     GoalTrainingConfig,
     TeacherRegularization,
-    evaluate_goal_env,
     train_goal_agent,
 )
 from envs.so101_state.config import DEFAULT_NUM_ENVS
 from envs.so101_state.demos import DemoDataset
 from envs.so101_state.goal_policy import GoalJointPolicy
+from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
 from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.policy import VisionActor
-from envs.so101_vision.randomization import (
-    ACTUATOR_DR_RANGES,
-    DYNAMICS_DR_RANGES,
-    GRIPPER_ROBUSTNESS_DELAY_STEPS,
-    LATENCY_DR_RANGES,
-    VISUAL_DR_RANGES,
-)
-from envs.so101_vision.scene import LEGACY_CAMERA_GEOMETRY
+from envs.so101_vision.randomization import VISUAL_DR_RANGES
+from envs.so101_vision.scene import LEGACY_RENDER_CONFIG
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
-    initialization = parser.add_mutually_exclusive_group()
-    initialization.add_argument("--resume", type=Path)
-    initialization.add_argument(
-        "--warm-start", type=Path, help="Load actor, critics, temperature, and normalization"
-    )
+    parser.add_argument("--resume", type=Path)
     parser.add_argument("--visual-dr", action="store_true")
     parser.add_argument(
         "--dynamics-dr", action="store_true", help="Randomize cube mass and friction"
     )
     parser.add_argument("--actuator-dr", action="store_true", help="Randomize position servo gains")
-    parser.add_argument("--latency-dr", action="store_true", help="Randomize command delays")
     parser.add_argument("--steps", type=int, default=50_000)
     parser.add_argument(
         "--num-envs", type=int, help=f"Parallel RGB environments (default: {DEFAULT_NUM_ENVS})"
@@ -83,7 +71,7 @@ def main() -> None:
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
     previous.setdefault("scene", DEFAULT_SCENE)
-    previous.setdefault("camera_geometry", LEGACY_CAMERA_GEOMETRY)
+    previous.setdefault("render_config", LEGACY_RENDER_CONFIG)
     previous.setdefault("visual_dr", None)
     previous.setdefault("dynamics_dr", None)
     previous.setdefault("actuator_dr", None)
@@ -113,18 +101,12 @@ def main() -> None:
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
-    demo_report = json.loads((args.demos / "validation.json").read_text())
-    legacy_cameras = (
-        demo_report.get("camera_geometry", LEGACY_CAMERA_GEOMETRY) == LEGACY_CAMERA_GEOMETRY
-    )
     make_env = partial(
         SO101VisionEnv,
         control=DemoDataset.load(args.demos / "state.npz").control_config,
-        legacy_cameras=legacy_cameras,
         visual_dr=args.visual_dr,
         dynamics_dr=args.dynamics_dr,
         actuator_dr=args.actuator_dr,
-        latency_dr=args.latency_dr,
     )
     with make_env() as env, make_env() as evaluation_env, ExitStack() as resources:
         demos, report = load_demos(args.demos, env)
@@ -133,6 +115,7 @@ def main() -> None:
             "algorithm": "asymmetric visual GC-RLPD",
             "scene": DEFAULT_SCENE,
             "camera_geometry": env.camera_geometry,
+            "render_config": env.render_config,
             "visual_dr": VISUAL_DR_RANGES if args.visual_dr else None,
             "dynamics_dr": (
                 {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}
@@ -148,15 +131,7 @@ def main() -> None:
                 if env.actuation is not None
                 else None
             ),
-            "latency_dr": (
-                {
-                    **LATENCY_DR_RANGES,
-                    "nominal_delay_steps": env.latency.nominal_steps.tolist(),
-                    "gripper_robustness_delay_steps": GRIPPER_ROBUSTNESS_DELAY_STEPS,
-                }
-                if env.latency is not None
-                else None
-            ),
+            "latency_dr": None,
             "num_envs": args.num_envs,
             "agent_config": asdict(agent_config),
             "goal_spec": asdict(spec),
@@ -213,9 +188,6 @@ def main() -> None:
                     "demonstrations": len(demos),
                     "demo_source_sha256": report["source_sha256"],
                     "training_config": asdict(training),
-                    "warm_start_checkpoint": str(args.warm_start)
-                    if args.warm_start
-                    else previous.get("warm_start_checkpoint"),
                     "teacher_checkpoint": str(args.teacher_checkpoint)
                     if args.teacher_checkpoint
                     else None,
@@ -262,31 +234,9 @@ def main() -> None:
             training,
             args.resume,
             demos,
-            warm_start=args.warm_start,
             teacher=teacher,
         )
         print(f"Saved {checkpoint}", flush=True)
-
-    if args.latency_dr:
-        seed = training.seed + 1_000_000
-        normalizer = GoalNormalizer(spec)
-        results = []
-        for delay in GRIPPER_ROBUSTNESS_DELAY_STEPS:
-            with make_env(gripper_delay_steps=delay) as stress_env:
-                ms = 1000 * delay / stress_env.task.fps
-                print(f"Evaluating final actor with {ms:g} ms gripper delay.", flush=True)
-                metrics = evaluate_goal_env(
-                    stress_env, agent, normalizer, training.evaluation_episodes, seed
-                )
-            results.append({"gripper_delay_steps": delay, "gripper_delay_ms": ms, **metrics})
-        report = args.run_dir / "gripper_latency_robustness.json"
-        report.write_text(
-            json.dumps(
-                {"step": training.total_steps, "seed": seed, "evaluations": results}, indent=2
-            )
-            + "\n"
-        )
-        print(f"Saved {report}", flush=True)
 
 
 if __name__ == "__main__":

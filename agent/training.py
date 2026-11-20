@@ -31,7 +31,6 @@ class GoalTrainingConfig:
     evaluation_interval: int = 50_000
     evaluation_episodes: int = 100
     seed: int = 0
-    stream_replay: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,13 +245,6 @@ def _read_checkpoint(path: Path, agent: SACAgent, device: str | torch.device) ->
     return payload
 
 
-def _warm_start_checkpoint(path: Path, agent: SACAgent, normalizer: GoalNormalizer) -> None:
-    payload = _read_checkpoint(path, agent, "cpu")
-    agent.load_weights(payload["agent"])
-    normalizer.load_state_dict(payload["normalizer"])
-    print(f"Warm-started from {int(payload['step']):,} transitions.", flush=True)
-
-
 def _load_checkpoint(
     path: str | Path,
     agent: SACAgent,
@@ -285,13 +277,10 @@ def train_goal_agent(
     resume: str | Path | None = None,
     demonstrations: Sequence[GoalEpisode] = (),
     *,
-    warm_start: str | Path | None = None,
     teacher: TeacherRegularization | None = None,
     save_best_checkpoint: bool = True,
 ) -> Path:
     config = config or GoalTrainingConfig()
-    if resume is not None and warm_start is not None:
-        raise ValueError("choose resume or warm start")
     is_rlpd = isinstance(agent, RLPDAgent)
     counts = (
         config.total_steps,
@@ -322,8 +311,6 @@ def train_goal_agent(
     )
     if teacher is not None and (not is_rlpd or not actor_shapes):
         raise ValueError("teacher regularization requires visual RLPD")
-    if config.stream_replay and (not parallel or actor_shapes or not spec.terminal_success):
-        raise ValueError("stream replay requires parallel state-based terminal placement")
     demo_fraction = 0.5 if is_rlpd else 0.0
     if not spec.terminal_success and config.total_steps % spec.horizon:
         raise ValueError(f"total_steps must be divisible by the {spec.horizon}-step horizon")
@@ -336,7 +323,7 @@ def train_goal_agent(
         spec.observation_dim,
         spec.goal_dim,
         spec.action_dim,
-        1 if config.stream_replay else spec.horizon,
+        spec.horizon,
         config.replay_capacity,
         config.future_k,
         spec.success_radius,
@@ -368,8 +355,6 @@ def train_goal_agent(
     step = episode_index = 0
     if resume is not None:
         step, episode_index = _load_checkpoint(resume, agent, replay, normalizer, rng, demo_replay)
-    elif warm_start is not None:
-        _warm_start_checkpoint(Path(warm_start), agent, normalizer)
     elif demo_replay is not None:
         for demonstration in demonstrations:
             normalizer.update(
@@ -539,21 +524,8 @@ def train_goal_agent(
             if random_count < batch_steps:
                 lanes = slice(random_count, batch_steps)
                 actions[lanes] = _act(agent, _observation_slice(observation, lanes), normalizer)
-            previous = (
-                {key: value[:batch_steps].copy() for key, value in observation.items()}
-                if config.stream_replay
-                else None
-            )
             observation, rewards, terminated, truncated, infos = env.step(actions)
             finished = terminated | truncated
-            if previous is not None:
-                replay.add_transitions(
-                    previous,
-                    observation,
-                    actions[:batch_steps],
-                    terminated,
-                    infos.get("reward_offset"),
-                )
             for lane in range(batch_steps):
                 rollouts[lane].append(
                     _observation_slice(observation, lane),
@@ -577,15 +549,14 @@ def train_goal_agent(
             ]
             for rollout in completed:
                 episode = rollout.episode()
-                if not config.stream_replay:
-                    replay.add_episode(episode)
+                replay.add_episode(episode)
                 normalizer.update(
                     episode.observations, episode.achieved_goals, episode.desired_goal
                 )
             if step < config.total_steps and finished.any():
                 observation = reset_lanes(finished)
             training_seconds += time.perf_counter() - started
-            if completed or config.stream_replay:
+            if completed:
                 averaged = _mean_metrics(metrics)
                 if teacher_log is not None:
                     teacher_log.write({"step": step, **averaged})
@@ -598,8 +569,6 @@ def train_goal_agent(
                     "actor_updates": agent.actor_updates,
                     **averaged,
                 }
-                if not completed:
-                    progress.write(summary)
                 for rollout in completed:
                     info = rollout.info
                     progress.write(

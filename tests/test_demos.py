@@ -41,9 +41,7 @@ def test_scripted_demo_round_trips_through_shared_schema(
     assert episode.metadata["action_mode"] == "joint_delta_command+absolute_gripper"
     legacy = replace(episode, observations=episode.observations[:, :25].copy())
     with pytest.raises(ValueError, match="observations must have shape"):
-        legacy.validate(SO101_GOAL_SPEC)
-    DemoDataset((legacy,)).save(tmp_path / "legacy.npz")
-    assert DemoDataset.load(tmp_path / "legacy.npz").episodes[0].observations.shape[-1] == 25
+        DemoDataset((legacy,))
     old_action_episode = replace(episode, actions=episode.actions[:, :4])
     with pytest.raises(ValueError, match="actions must have shape"):
         old_action_episode.validate(SO101_GOAL_SPEC)

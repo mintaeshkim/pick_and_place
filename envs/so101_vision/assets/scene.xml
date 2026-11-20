@@ -4,15 +4,20 @@
   <statistic center="0.2 0 0.12" extent="0.55"/>
 
   <visual>
-    <headlight diffuse="0.14 0.14 0.14" ambient="0.60 0.60 0.60" specular="0 0 0"/>
+    <quality offsamples="4"/>
+    <headlight diffuse="0.08 0.08 0.08" ambient="0.70 0.70 0.70" specular="0.02 0.02 0.02"/>
   </visual>
 
   <asset>
-    <texture type="skybox" builtin="gradient" rgb1="0.19 0.20 0.21" rgb2="0.07 0.08 0.09"
+    <texture type="skybox" builtin="gradient" rgb1="0.10 0.14 0.15" rgb2="0.025 0.035 0.035"
              width="512" height="3072"/>
-    <material name="cube" rgba="0.57 0.13 0.10 1" specular="0.12" shininess="0.3"/>
-    <material name="table" rgba="0.93 0.93 0.92 1" specular="0.03"/>
-    <material name="goal_frame" rgba="0.11 0.26 0.15 1" specular="0.06" shininess="0.2"/>
+    <texture name="carpet" type="2d" builtin="checker" rgb1="0.12 0.21 0.22"
+             rgb2="0.13 0.22 0.23" width="256" height="256"/>
+    <material name="cube" rgba="0.78 0.18 0.16 1" specular="0.24" shininess="0.5"/>
+    <material name="table" rgba="0.80 0.81 0.79 1" specular="0.02"/>
+    <material name="goal_frame" rgba="0.10 0.38 0.23 1" specular="0.22" shininess="0.5"/>
+    <material name="carpet" texture="carpet" texrepeat="60 60" reflectance="0"/>
+    <material name="curtain" rgba="0.018 0.022 0.021 1" specular="0"/>
   </asset>
 
   <default>
@@ -23,9 +28,15 @@
 
   <worldbody>
     <light pos="0.2 0 1.5" dir="0 0 -1" directional="true"
-           diffuse="0.22 0.23 0.24" specular="0.03 0.03 0.03"/>
+           diffuse="0.045 0.045 0.05" specular="0.05 0.05 0.05"/>
     <light pos="0.5 -0.4 0.8" dir="-0.4 0.4 -1" castshadow="false"
-           diffuse="0.12 0.12 0.11" specular="0 0 0"/>
+           diffuse="0.12 0.12 0.12" specular="0.22 0.22 0.22"/>
+
+    <!-- Room context is visual only; the tabletop remains the sole support surface. -->
+    <geom name="decor_floor" type="plane" size="2 2 0.1" pos="0 0 -0.04"
+          material="carpet" contype="0" conaffinity="0" mass="0" group="2"/>
+    <geom name="decor_curtain" type="box" size="0.005 1.5 0.7" pos="-0.24 0 0.65"
+          material="curtain" contype="0" conaffinity="0" mass="0" group="2"/>
 
     <!-- The table frame origin is the robot mount at the table surface. -->
     <geom name="table" type="box" size="0.45 0.40 0.015" pos="0.426 0 -0.015"

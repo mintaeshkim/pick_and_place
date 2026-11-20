@@ -10,14 +10,10 @@ from numpy.typing import NDArray
 from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import ALL_JOINTS
 from envs.so101_state.control import JointTarget
+from envs.so101_vision.appearance import add_cube_details, add_frame_details
 
 DEFAULT_SCENE = "vision"
-LEGACY_STATE_SCENE = "legacy-state"
-SCENE_ASSETS = {
-    DEFAULT_SCENE: Path(__file__).parents[1] / "so101_vision" / "assets",
-    LEGACY_STATE_SCENE: Path(__file__).parent / "assets",
-}
-ASSETS = SCENE_ASSETS[DEFAULT_SCENE]
+ASSETS = Path(__file__).parents[1] / "so101_vision" / "assets"
 HOME = np.array([0.0, -43.0, 38.0, 55.0, 0.0, 30.0], dtype=np.float64)
 FRAME_OUTER_HALF_M = 0.111 / 2
 FRAME_WALL_M = 0.016
@@ -28,6 +24,7 @@ FRAME_MASS_KG = 0.055
 
 def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.MjModel:
     scene = mujoco.MjSpec.from_file(str(assets_dir / "scene.xml"))
+    add_cube_details(scene.body("cube"))
     if with_frame:
         scene.site("goal").rgba[3] = 0
         frame = scene.worldbody.add_body(name="goal_frame")
@@ -38,8 +35,6 @@ def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.M
         )
         volume_m3 = 4 * (FRAME_OUTER_HALF_M**2 - FRAME_INNER_HALF_M**2) * FRAME_HEIGHT_M
         density = FRAME_MASS_KG / volume_m3
-        if assets_dir.resolve() == SCENE_ASSETS[LEGACY_STATE_SCENE].resolve():
-            density = 1000.0  # MuJoCo's default in the original state scene.
         offset = FRAME_OUTER_HALF_M - FRAME_WALL_M / 2
         z = FRAME_HEIGHT_M / 2
         for side in (-1, 1):
@@ -56,6 +51,7 @@ def build_model(with_frame: bool = False, assets_dir: Path = ASSETS) -> mujoco.M
                     density=density,
                     **appearance,
                 )
+        add_frame_details(frame, FRAME_OUTER_HALF_M, FRAME_HEIGHT_M)
     arm = mujoco.MjSpec.from_file(str(assets_dir / "robotstudio_so101" / "so101.xml"))
     scene.attach(arm, site="so101_mount", prefix="")
     return scene.compile()
@@ -75,9 +71,7 @@ class World:
         self.substeps = max(1, round(1 / (control.fps * self.model.opt.timestep)))
         self.model.opt.timestep = 1 / (control.fps * self.substeps)
         self.data = mujoco.MjData(self.model)
-        self.renderer = (
-            mujoco.Renderer(self.model, height=height, width=width) if render_enabled else None
-        )
+        self.renderer = self._make_renderer(height, width) if render_enabled else None
         self._renderers = {} if self.renderer is None else {(height, width): self.renderer}
 
         self.joints = np.array([self.model.joint(name).id for name in ALL_JOINTS])
@@ -166,6 +160,11 @@ class World:
         self.data.ctrl[self.actuators] = delayed
         mujoco.mj_step(self.model, self.data, nstep=self.substeps)
 
+    def _make_renderer(self, height: int, width: int):
+        renderer = mujoco.Renderer(self.model, height=height, width=width)
+        renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = True
+        return renderer
+
     def render(
         self, camera: str = "scene_camera", image_size: tuple[int, int] | None = None
     ) -> NDArray:
@@ -175,9 +174,7 @@ class World:
         if image_size is not None:
             if image_size not in self._renderers:
                 height, width = image_size
-                self._renderers[image_size] = mujoco.Renderer(
-                    self.model, height=height, width=width
-                )
+                self._renderers[image_size] = self._make_renderer(height, width)
             renderer = self._renderers[image_size]
         renderer.update_scene(self.data, camera=camera)
         return renderer.render().copy()

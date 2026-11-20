@@ -16,7 +16,7 @@ from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE
 from envs.so101_vision.randomization import VISUAL_DR_RANGES
-from envs.so101_vision.scene import LEGACY_CAMERA_GEOMETRY
+from envs.so101_vision.scene import LEGACY_RENDER_CONFIG
 
 DATA_FILES = ("state.npz", "rgb.npy", "proprio.npy")
 
@@ -111,6 +111,7 @@ def replay_demos(source: Path, output: Path, *, visual_dr: bool = False) -> dict
             "schema_version": 1,
             "scene": DEFAULT_SCENE,
             "camera_geometry": env.camera_geometry,
+            "render_config": env.render_config,
             "visual_dr": VISUAL_DR_RANGES if visual_dr else None,
             "control_config": asdict(control),
             "source_sha256": _sha256(source),
@@ -138,8 +139,12 @@ def load_demos(path: Path, env: SO101VisionEnv) -> tuple[tuple[GoalEpisode, ...]
         or report["proprio_dim"] != PROPRIO_DIM
     ):
         raise ValueError("unexpected vision demo observation schema")
-    if report.get("camera_geometry", LEGACY_CAMERA_GEOMETRY) != env.camera_geometry:
+    if report.get("camera_geometry") != env.camera_geometry:
         raise ValueError("vision demo camera geometry must match the training environment")
+    if report.get("render_config", LEGACY_RENDER_CONFIG) != env.render_config:
+        raise ValueError(
+            "vision demo rendering and scene appearance must match the training environment"
+        )
     if report["files"] != {name: _sha256(path / name) for name in DATA_FILES}:
         raise ValueError("vision demo files do not match their validation report")
     dataset = DemoDataset.load(path / "state.npz")

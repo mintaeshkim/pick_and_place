@@ -42,6 +42,7 @@ class ControlConfig:
     gripper_command_latency_s: float = 0.0
     gripper_min: float = 0.0
     gripper_max: float = 100.0
+    # Retained as serialized fields for the existing teacher; no runtime FK shield.
     table_clearance_m: float = 0.003
     finger_table_clearance_m: float = 0.0005
     path_samples: int = 8

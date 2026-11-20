@@ -85,10 +85,3 @@ class JointTargetController:
             raise RuntimeError("reset the joint target controller before sending commands")
         self.velocity_deg_s = (target_deg - self.target_deg) / self.dt
         self.target_deg = target_deg.copy()
-
-
-@dataclass(frozen=True, slots=True)
-class SafetyResult:
-    safe: bool
-    reason: str = ""
-    minimum_clearance_m: float = float("inf")

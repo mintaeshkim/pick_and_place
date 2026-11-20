@@ -232,12 +232,8 @@ def test_best_checkpoint_uses_lift_to_break_placement_ties_across_resume(
         assert best["lift_success_rate"] == 0.96
 
 
-@pytest.mark.parametrize(
-    ("visual", "stream_replay"), [(False, False), (True, False), (False, True)]
-)
-def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(
-    tmp_path, visual, stream_replay
-):
+@pytest.mark.parametrize("visual", [False, True])
+def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_path, visual):
     rgb_shape = (2, 3, 16, 16)
 
     class PlacementEnv(TinyGoalEnv):
@@ -285,12 +281,11 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(
         replay_capacity=32,
         future_k=0,
         batch_size=2,
-        random_steps=2 if stream_replay else 4,
-        update_after=2 if stream_replay else 4,
+        random_steps=4,
+        update_after=4,
         checkpoint_interval=4,
         evaluation_interval=4,
         evaluation_episodes=2,
-        stream_replay=stream_replay,
     )
     demo, teacher = episode(-2, 0), None
     if visual:
@@ -321,13 +316,6 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(
     assert payload["step"] == 11
     replay = payload["replay"]
     assert replay["terminated"].sum() == 4
-    if stream_replay:
-        assert (agent.critic_updates, agent.actor_updates) == (36, 9)
-        np.testing.assert_array_equal(replay["lengths"], np.ones(11))
-        states = replay["observations"]
-        np.testing.assert_array_equal(states[:, 1, 0], states[:, 0, 0] + 1)
-        np.testing.assert_array_equal(states[:, 1, 1], states[:, 0, 1])
-        return
     assert (agent.critic_updates, agent.actor_updates) == (28, 7)
     np.testing.assert_array_equal(replay["lengths"], [2, 3, 2, 2, 2])
     for index, length in enumerate(replay["lengths"]):

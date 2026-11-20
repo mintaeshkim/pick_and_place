@@ -9,7 +9,7 @@ from pathlib import Path
 from envs.so101_state.config import TaskConfig
 from envs.so101_state.demos import DemoDataset, ScriptedDemonstrator
 from envs.so101_state.env import SO101_TASK, SO101GoalEnv
-from envs.so101_state.simulation import DEFAULT_SCENE, FRAME_OUTER_HALF_M, SCENE_ASSETS
+from envs.so101_state.simulation import DEFAULT_SCENE, FRAME_OUTER_HALF_M
 
 FRAME_SIDES = ("base", "far", "+y", "-y")
 
@@ -91,7 +91,10 @@ def collect_balanced(env, args, demonstrator):
         if episode is None:
             continue
         episode.metadata.update(
-            scene=args.scene, collection_side=side, collection_bin=index, collection_method=method
+            scene=DEFAULT_SCENE,
+            collection_side=side,
+            collection_bin=index,
+            collection_method=method,
         )
         accepted[region] += 1
         episodes.append(episode)
@@ -109,7 +112,7 @@ def collect_balanced(env, args, demonstrator):
         }
         raise RuntimeError(f"collected {len(episodes)}/{args.episodes}; remaining bins {missing}")
     summary = {
-        "scene": args.scene,
+        "scene": DEFAULT_SCENE,
         "episodes": len(episodes),
         "table_goals": len(episodes),
         "air_goals": 0,
@@ -146,8 +149,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--task", choices=("frame", "point"), default="frame")
-    parser.add_argument("--scene", choices=SCENE_ASSETS, default=DEFAULT_SCENE)
-    parser.add_argument("--episodes", type=int, default=50)
+    parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-attempts", type=int, default=1000)
     parser.add_argument(
@@ -167,7 +169,6 @@ def main() -> None:
 
     env = SO101GoalEnv(
         task=TaskConfig() if args.task == "point" else SO101_TASK,
-        assets_dir=SCENE_ASSETS[args.scene],
     )
     demonstrator = ScriptedDemonstrator(env)
     if args.balanced:
@@ -190,7 +191,7 @@ def main() -> None:
                 failures[reason] = failures.get(reason, 0) + 1
                 continue
             metadata = episode.metadata
-            metadata["scene"] = args.scene
+            metadata["scene"] = DEFAULT_SCENE
             table_goal = metadata["table_goal"]
             if args.task == "point" and goal_counts[table_goal] >= point_targets[table_goal]:
                 continue
@@ -211,7 +212,7 @@ def main() -> None:
     dataset = DemoDataset(tuple(episodes))
     dataset.save(args.output)
     summary = {
-        "scene": args.scene,
+        "scene": DEFAULT_SCENE,
         "episodes": len(episodes),
         "table_goals": goal_counts[True],
         "air_goals": goal_counts[False],

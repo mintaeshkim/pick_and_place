@@ -1,15 +1,105 @@
+import json
+
 import mujoco
 import numpy as np
+import pytest
 import torch
 
 from agent.replay import FutureGoalReplayBuffer, GoalEpisode
 from agent.rlpd import RLPDAgent, RLPDConfig
 from agent.training import sample_goal_batch
 from envs.so101_state.env import SO101GoalEnv
+from envs.so101_state.randomization import DYNAMICS_DR_RANGES
+from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
-from envs.so101_vision.observation import PROPRIO_DIM, RGB_SHAPE, resize_rgb
+from envs.so101_vision.evaluation import _Recorder
+from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE, resize_rgb
 from envs.so101_vision.policy import VisionActor
-from envs.so101_vision.randomization import DYNAMICS_DR_RANGES
+
+
+def test_common_render_contract_is_msaa_four_with_shadows_and_lego_appearance():
+    with SO101VisionEnv(visual_dr=True, dynamics_dr=True, actuator_dr=True) as env:
+        observation, _ = env.reset(seed=1_000_000)
+        assert env.render_config == {
+            "msaa_samples": 4,
+            "shadows": True,
+            "appearance": "white-lego-v3",
+        }
+        for renderer in env.world._renderers.values():
+            assert renderer._mjr_context.offSamples == 4
+            assert renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW]
+        assert observation["actor"]["rgb"].shape == RGB_SHAPE
+
+
+@pytest.mark.parametrize(
+    "saved_render",
+    (None, {"msaa_samples": 0, "shadows": True}, {"msaa_samples": 4, "shadows": True}),
+)
+def test_vision_demo_loader_rejects_legacy_rendering(tmp_path, saved_render):
+    with SO101VisionEnv() as env:
+        report = {
+            "schema_version": 1,
+            "scene": "vision",
+            "camera_order": list(CAMERAS),
+            "camera_geometry": env.camera_geometry,
+            "rgb_shape": list(RGB_SHAPE),
+            "proprio_dim": PROPRIO_DIM,
+        }
+        if saved_render is not None:
+            report["render_config"] = saved_render
+        (tmp_path / "validation.json").write_text(json.dumps(report))
+        with pytest.raises(ValueError, match="rendering and scene appearance"):
+            load_demos(tmp_path, env)
+
+
+def test_recording_reuses_actor_frames_without_extra_rendering(tmp_path, monkeypatch):
+    class Video:
+        def __init__(self, *_):
+            pass
+
+        def write(self, rgb):
+            assert rgb.dtype == np.uint8 and rgb.shape[-1] == 3
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("envs.so101_vision.evaluation._Video", Video)
+    actions = np.random.default_rng(3).uniform(-1, 1, (12, 6)).astype(np.float32)
+    with SO101VisionEnv(visual_dr=True, dynamics_dr=True, actuator_dr=True) as env:
+        observation, _ = env.reset(seed=1_000_000)
+        expected = [(observation, env.world.data.qpos.copy())]
+        for action in actions:
+            observation, *_ = env.step(action)
+            expected.append((observation, env.world.data.qpos.copy()))
+        render = env.world.render
+        calls = []
+        encode = env.encode_actor
+        encoded = []
+
+        def capture_actor(*args):
+            result = encode(*args)
+            encoded.append(result)
+            return result
+
+        def counted_render(*args):
+            calls.append(args)
+            return render(*args)
+
+        monkeypatch.setattr(env.world, "render", counted_render)
+        monkeypatch.setattr(env, "encode_actor", capture_actor)
+        recorder = _Recorder(env, tmp_path, [1_000_000])
+        observation, _ = recorder.reset(seed=1_000_000)
+        for step in range(len(actions) + 1):
+            assert observation["actor"] is encoded[-1]
+            np.testing.assert_array_equal(
+                observation["actor"]["proprio"], expected[step][0]["actor"]["proprio"]
+            )
+            np.testing.assert_array_equal(env.world.data.qpos, expected[step][1])
+            if step < len(actions):
+                observation, *_ = recorder.step(actions[step])
+        recorder.finish_clip()
+        assert len(calls) == 2 * (len(actions) + 1)
+        assert (tmp_path / "episode_1000000" / "trace.json").is_file()
 
 
 def test_external_rgb_center_crop_matches_wrist_input_size():
@@ -161,51 +251,6 @@ def test_actuator_dr_rescales_native_servo_gains_with_an_independent_seed():
         env.reset(seed=42)
         np.testing.assert_array_equal(model.actuator_gainprm[ids, 0], kp)
         np.testing.assert_array_equal(model.actuator_biasprm[ids, 2], -kd)
-
-
-def test_latency_dr_uses_seeded_joint_and_gripper_delays_in_the_command_queue():
-    options = {"visual_dr": True, "dynamics_dr": True, "actuator_dr": True}
-    fields = ("body_mass", "geom_friction", "actuator_gainprm", "actuator_biasprm")
-    with SO101VisionEnv(**options) as env:
-        previous, _ = env.reset(seed=5)
-        assert env.world.command_delay_steps == [1] * 6
-        parameters = {field: getattr(env.world.model, field).copy() for field in fields}
-
-    with SO101VisionEnv(**options, latency_dr=True) as env:
-        first, _ = env.reset(seed=5)
-        for key in ("achieved_goal", "desired_goal"):
-            np.testing.assert_array_equal(first[key], previous[key])
-        np.testing.assert_array_equal(first["actor"]["rgb"], previous["actor"]["rgb"])
-        world = env.world
-        for field, values in parameters.items():
-            np.testing.assert_array_equal(getattr(world.model, field), values)
-
-        first_delays = world.command_delay_steps.copy()
-        for seed, joint in ((5, 0), (8, 2)):
-            env.reset(seed=seed)
-            delays = world.command_delay_steps.copy()
-            assert delays[:-1] == [joint] * 5
-            assert delays[-1] in (0, 1)
-            assert [len(queue) for queue in world.command_queues] == delays
-            issued = [world.data.ctrl[world.actuators].copy()]
-            for step in range(1, 5):
-                _, _, _, _, info = env.step(np.full(6, 0.2, np.float32))
-                command = np.r_[info["joint_target_deg"], info["gripper_target"]]
-                issued.append(world.to_mujoco(command))
-                expected = [
-                    issued[max(0, step - delay)][index] for index, delay in enumerate(delays)
-                ]
-                np.testing.assert_allclose(info["actuator_target_rad"], expected)
-            assert world.command_delay_steps == delays
-
-        env.reset(seed=5)
-        assert world.command_delay_steps == first_delays
-
-    for delay in (2, 3):
-        with SO101VisionEnv(**options, latency_dr=True, gripper_delay_steps=delay) as env:
-            env.reset(seed=5)
-            assert env.world.command_delay_steps == [0] * 5 + [delay]
-            assert [len(queue) for queue in env.world.command_queues] == [0] * 5 + [delay]
 
 
 def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder():

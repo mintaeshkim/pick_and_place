@@ -2,20 +2,27 @@
 
 from collections.abc import Mapping
 
+import mujoco
 from numpy.typing import NDArray
 
 from envs.so101_state.env import SO101GoalEnv
 from envs.so101_state.simulation import ASSETS
+from envs.so101_vision.appearance import SCENE_APPEARANCE
 
-__all__ = ["ASSETS", "CAMERA_NAMES", "RENDER_SIZE", "RENDER_SIZES", "make_scene", "render_views"]
+__all__ = ["ASSETS", "CAMERA_NAMES", "RENDER_SIZES", "make_scene", "render_views"]
 
-RENDER_SIZE = (240, 424)
 RENDER_SIZES = {"wrist": (360, 640), "external": (480, 640)}
 CAMERA_NAMES = {"wrist": "wrist_cam", "external": "scene_camera"}
-LEGACY_CAMERA_GEOMETRY = {
-    view: {"render_size": list(RENDER_SIZE), "fovy_deg": fovy}
-    for view, fovy in (("wrist", 73.5), ("external", 42.0))
-}
+LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
+
+
+def render_config(scene: SO101GoalEnv) -> dict:
+    world = scene.world
+    return {
+        "msaa_samples": int(world.model.vis.quality.offsamples),
+        "shadows": bool(world.renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW]),
+        "appearance": SCENE_APPEARANCE,
+    }
 
 
 def make_scene(image_size: tuple[int, int] = RENDER_SIZES["external"]) -> SO101GoalEnv:

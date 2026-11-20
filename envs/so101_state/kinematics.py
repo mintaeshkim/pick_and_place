@@ -1,4 +1,4 @@
-"""MuJoCo-backed FK checks used by both simulation and the real robot runtime."""
+"""MuJoCo IK for scripted simulation demonstrations."""
 
 import mujoco
 import numpy as np
@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 
 from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import ARM_JOINTS, JointAction
-from envs.so101_state.control import SafetyResult, braking_speed
+from envs.so101_state.control import braking_speed
 
 
 class MujocoIK:
@@ -193,108 +193,3 @@ class MujocoIK:
         delta_q_deg = np.rad2deg(best_q - q_measured)
         self.last_joint_scale = 1.0
         return JointAction(delta_q_deg, gripper_target)
-
-
-class MujocoPathChecker:
-    def __init__(self, model: mujoco.MjModel, config: ControlConfig):
-        self.model = model
-        self.config = config
-        self.data = mujoco.MjData(model)
-        self.qadr = np.array([model.joint(name).qposadr[0] for name in ARM_JOINTS])
-        self.gripper_joint = model.joint("gripper").id
-        self.gripper_qadr = model.joint("gripper").qposadr[0]
-        self.gripper_range = model.jnt_range[self.gripper_joint].copy()
-        self.table_geom = model.geom("table").id
-        self.gripper_site = model.site("gripperframe").id
-        self.gripper_body = model.body("gripper").id
-        self.robot_geoms = self._robot_collision_geoms()
-        self.gripper_geoms = {
-            geom
-            for geom in self.robot_geoms
-            if self._belongs_to_body(int(self.model.geom_bodyid[geom]), self.gripper_body)
-        }
-
-    def _belongs_to_body(self, body: int, ancestor: int) -> bool:
-        while body:
-            if body == ancestor:
-                return True
-            body = int(self.model.body_parentid[body])
-        return False
-
-    def _robot_collision_geoms(self) -> list[int]:
-        base = self.model.body("base").id
-
-        return [
-            geom
-            for geom in range(self.model.ngeom)
-            if self.model.geom_contype[geom]
-            and self.model.geom_type[geom] != mujoco.mjtGeom.mjGEOM_MESH
-            and self._belongs_to_body(int(self.model.geom_bodyid[geom]), base)
-        ]
-
-    def _table_clearance(self, geom: int) -> float:
-        """Lowest point of a primitive collision geom relative to the flat table top."""
-        rotation = self.data.geom_xmat[geom].reshape(3, 3)
-        size = self.model.geom_size[geom]
-        kind = self.model.geom_type[geom]
-        axis_z = abs(rotation[2, 2])
-
-        if kind == mujoco.mjtGeom.mjGEOM_BOX:
-            extent = float(np.abs(rotation[2]) @ size)
-        elif kind == mujoco.mjtGeom.mjGEOM_SPHERE:
-            extent = float(size[0])
-        elif kind == mujoco.mjtGeom.mjGEOM_CAPSULE:
-            extent = float(size[1] * axis_z + size[0])
-        elif kind == mujoco.mjtGeom.mjGEOM_CYLINDER:
-            extent = float(size[1] * axis_z + size[0] * np.sqrt(1 - axis_z**2))
-        elif kind == mujoco.mjtGeom.mjGEOM_ELLIPSOID:
-            extent = float(np.linalg.norm(rotation[2] * size))
-        else:
-            extent = float(self.model.geom_rbound[geom])
-
-        table_top = (
-            self.data.geom_xpos[self.table_geom, 2] + self.model.geom_size[self.table_geom, 2]
-        )
-        return float(self.data.geom_xpos[geom, 2] - extent - table_top)
-
-    def _set_configuration(self, q_deg: NDArray, gripper_opening: float) -> None:
-        self.data.qpos[self.qadr] = np.deg2rad(q_deg)
-        low, high = self.gripper_range
-        self.data.qpos[self.gripper_qadr] = low + gripper_opening / 100.0 * (high - low)
-        mujoco.mj_forward(self.model, self.data)
-
-    def check_path(
-        self,
-        q_start_deg: NDArray,
-        q_target_deg: NDArray,
-        gripper_start: float,
-        gripper_target: float,
-    ) -> SafetyResult:
-        minimum_clearance = float("inf")
-        workspace_low = np.asarray(self.config.workspace_low_m)
-        workspace_high = np.asarray(self.config.workspace_high_m)
-
-        for alpha in np.linspace(0.0, 1.0, self.config.path_samples + 1):
-            q = q_start_deg + alpha * (q_target_deg - q_start_deg)
-            gripper = gripper_start + alpha * (gripper_target - gripper_start)
-            self._set_configuration(q, gripper)
-
-            position = self.data.site_xpos[self.gripper_site]
-            if np.any(position < workspace_low) or np.any(position > workspace_high):
-                return SafetyResult(False, "gripper outside workspace", minimum_clearance)
-
-            for geom in self.robot_geoms:
-                distance = self._table_clearance(geom)
-                minimum_clearance = min(minimum_clearance, float(distance))
-                required = (
-                    self.config.finger_table_clearance_m
-                    if geom in self.gripper_geoms
-                    else self.config.table_clearance_m
-                )
-                if distance < required:
-                    name = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_GEOM, geom)
-                    return SafetyResult(
-                        False, f"{name or 'arm geom'} too close to table", minimum_clearance
-                    )
-
-        return SafetyResult(True, minimum_clearance_m=minimum_clearance)

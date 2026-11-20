@@ -63,8 +63,6 @@ class FutureGoalReplayBuffer:
 
     @property
     def size(self) -> int:
-        if self.horizon == 1:
-            return self.episodes
         return int(self.episode_ends[-1]) if self.episodes else 0
 
     def _check_actor_observations(self, observations: dict[str, NDArray], steps: int) -> None:
@@ -124,33 +122,6 @@ class FutureGoalReplayBuffer:
         self.position = (index + 1) % self.max_episodes
         self.episodes = min(self.episodes + 1, self.max_episodes)
         self.episode_ends = np.cumsum(self.lengths[: self.episodes])
-
-    def add_transitions(
-        self,
-        previous: dict[str, NDArray],
-        following: dict[str, NDArray],
-        actions: NDArray,
-        terminated: NDArray,
-        reward_offsets: NDArray | None,
-    ) -> None:
-        """Store an independent batch of state transitions for terminal placement goals."""
-        if self.horizon != 1 or not self.terminal_success or self.actor_shapes:
-            raise ValueError("batched transition replay requires state-only terminal goals")
-        count = len(actions)
-        kept = min(count, self.max_episodes)
-        tail = slice(count - kept, count)
-        indices = (self.position + np.arange(count - kept, count)) % self.max_episodes
-        self.observations[indices, 0] = previous["observation"][tail]
-        self.observations[indices, 1] = following["observation"][tail]
-        self.achieved_goals[indices, 0] = previous["achieved_goal"][tail]
-        self.achieved_goals[indices, 1] = following["achieved_goal"][tail]
-        self.desired_goals[indices] = previous["desired_goal"][tail]
-        self.actions[indices, 0] = actions[tail]
-        self.terminated[indices, 0, 0] = terminated[tail]
-        self.reward_offsets[indices, 0, 0] = 0 if reward_offsets is None else reward_offsets[tail]
-        self.lengths[indices] = 1
-        self.position = (self.position + count) % self.max_episodes
-        self.episodes = min(self.episodes + count, self.max_episodes)
 
     def sample(
         self,
