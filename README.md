@@ -87,10 +87,14 @@ python scripts/export_vision_policy.py \
   --checkpoint runs/final/visual/best_checkpoint.pt --output data/visual_actor.pt
 python scripts/deploy_so101_vision.py --policy data/visual_actor.pt \
   --wrist uvc:0 --external realsense:SERIAL --port /dev/ttyACM0 \
-  --robot-id my_follower --output data/deployment/trial_001
+  --robot-id lab_follower_20261116 --output data/deployment/trial_001
 ```
 
 Match native camera sizes; start at `[0, -43, 38, 55, 0]` degrees, gripper `30`.
 The runner defaults to reading sensors; add `--execute` to send commands. It
 shares simulation preprocessing/limits and logs I/O timing at 25 Hz. Deployment
 uses only the actor, RGB, and joints; the operator assesses success and resets.
+
+For this Windows lab setup, use the PowerShell commands and follower ID in
+[DEPLOY.md](DEPLOY.md). That guide reads the port/camera IDs from the teleop config
+and separates the pending actor download, inference dry run, and motion tests.
