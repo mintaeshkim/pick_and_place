@@ -1,10 +1,10 @@
 # SO-101 zero-shot deployment on the Windows lab follower
 
-The upstream deployment guide reports 85 placements and 89 lifts in 100 simulated
-trials for the 520k visual policy, plus matching initial actions between its Mac
-runner and simulator. Those are simulation/software checks, not a verified
-hardware success rate. This PC still needs the exported visual actor and its
-first sensor/inference and motion trials.
+The pulled deployment guide selects the 800k visual actor and reports 87
+placements and 89 lifts in 100 fixed simulation trials, plus matching actions
+between its Mac runner and simulator on three observations. Those are
+simulation/software checks, not a verified hardware success rate. The exported
+actor is included in this checkout; hardware evaluation is still pending.
 
 The policy uses wrist RGB, external RGB, measured follower joints/gripper, and
 recent command history. It does **not** use the recorded depth images.
@@ -22,13 +22,16 @@ The motor replacement was followed by follower recalibration and wrist-reference
 alignment. Keep the live software wrist offset at 0 degrees. Do not copy another
 computer's `my_follower` calibration over this file.
 
-Copy the exported visual actor from Mintae's machine to
-`data/deployment/visual_actor_520000.pt`. That file is not currently present here;
-Git merging code does not supply this ignored model artifact. If exporting from
-a full checkpoint instead, its matching `run_config.json` must be available:
+A copy of the current lab calibration is included in
+[teleop/calibration/](teleop/calibration/README.md), with instructions for placing
+it in another computer's LeRobot cache when deploying on this same physical arm.
+
+Use the included [800k visual actor](data/deployment/visual_actor_800000.pt).
+If exporting a different full checkpoint instead, its matching `run_config.json`
+must be available. Choose a fresh output path:
 
 ```powershell
-python -m scripts.export_vision_policy --checkpoint PATH_TO_VISUAL_CHECKPOINT --output data/deployment/visual_actor_520000.pt
+python -m scripts.export_vision_policy --checkpoint PATH_TO_VISUAL_CHECKPOINT --output data/deployment/visual_actor_custom.pt
 ```
 
 The older local state-policy checkpoints are not substitutes for a visual actor.
@@ -43,7 +46,7 @@ $So101RobotId = $So101Lab.follower_id
 $So101Port = $So101Lab.follower_port
 $So101Wrist = 'uvc:' + [string]$So101Lab.wrist_index
 $So101External = 'realsense:' + [string]$So101Lab.external_serial
-$So101Policy = 'data/deployment/visual_actor_520000.pt'
+$So101Policy = 'data/deployment/visual_actor_800000.pt'
 Test-Path $So101Policy
 ```
 
@@ -77,6 +80,8 @@ image is center-cropped to 640x360 and both views resize to 160x90 for the actor
   against the training scene. The local simulation can be previewed with
   `python -m scripts.preview_vision --help` for supported preview options.
 
+![Simulated start-pose inputs: wrist RGB on the left, external RGB on the right](data/deployment/sim_home_wrist_external.png)
+
 ## 3. Sensor and inference dry run: five seconds
 
 Run only after `Test-Path $So101Policy` returns `True`:
@@ -89,6 +94,7 @@ This omits `--execute`, so it sends **zero policy position commands**. It is not
 an electrically passive diagnostic: the LeRobot driver disables/re-enables torque
 while configuring the servos. Support the arm during connection.
 
+Confirm the runner prints `Policy step 800,000`.
 Inspect `data/deployment/dry_001/session.json`: `status` should be `completed`,
 `commands_sent` must be 0, and `read_hz` should be close to 25. Confirm the initial
 measured pose, camera identities and fresh-frame timing. Inspect the saved native

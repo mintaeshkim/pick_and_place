@@ -18,7 +18,9 @@ See `source_manifest.json` for the SHA-256 hashes of all copied files.
 The package is kept together because the recorder imports many supporting modules;
 copying just its script would leave unresolved dependencies. Git metadata, cached
 bytecode, virtual environments, datasets, model outputs and calibration files
-were not copied. The original local checkout was not modified.
+were not copied in the original source snapshot. Current lab calibration files
+are now provided separately in [calibration/](calibration/README.md).
+The original local checkout was not modified.
 
 ## Use the copied source with the existing environment
 
