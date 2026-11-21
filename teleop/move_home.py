@@ -44,18 +44,24 @@ def main():
         bus.connect()
         if not bus.is_calibrated:
             raise ValueError("Follower calibration does not match motor registers")
-        if any(bus.sync_read("Torque_Enable", num_retry=2).values()):
-            raise ValueError("This initial verification test requires all joints initially torque-off")
-        if any(value != 0 for value in bus.sync_read("Operating_Mode", num_retry=2).values()):
-            raise ValueError("All joints must already be configured for position control")
+        torque = bus.sync_read("Torque_Enable", num_retry=2)
+        report["initial_torque_enabled"] = torque
         measured = bus.sync_read("Present_Position", num_retry=2)
         report["initial"] = measured
         print("Training HOME test: five angles in degrees, gripper in 0-100.")
+        print("Torque enabled:", json.dumps(torque))
         for name, target in zip(JOINTS, cfg["start_pose"], strict=True):
             print(f"{name}: {measured[name]:.2f} -> {target:.2f} (change {target - measured[name]:+.2f})")
         if not args.execute:
             print("Read-only preview complete. No settings changed or motion commanded.")
             return
+        if any(torque.values()):
+            raise ValueError(
+                "Homing requires all joints initially torque-off. Stop other robot scripts, "
+                "support the arm, power-cycle the follower supply, then retry."
+            )
+        if any(value != 0 for value in bus.sync_read("Operating_Mode", num_retry=2).values()):
+            raise ValueError("All joints must already be configured for position control")
         # This is a supervised verification run, not evidence that startup homing
         # is physically verified. Only this in-memory copy enables the helper;
         # neither persistent verification nor automatic startup is changed.

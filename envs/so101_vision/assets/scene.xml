@@ -53,7 +53,7 @@
 
     <!-- D435i 640x480 RGB. Nominal vertical FOV from the recorded focal lengths. -->
     <camera name="scene_camera"
-            pos="0.6735 -0.0033 0.405"
+            pos="0.6735 -0.0033 0.420"
             xyaxes="0 1 0 -0.6743 0 0.7384"
             fovy="43.2"/>
   </worldbody>
