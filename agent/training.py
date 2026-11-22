@@ -280,7 +280,10 @@ def train_goal_agent(
     *,
     teacher: TeacherRegularization | None = None,
     save_best_checkpoint: bool = True,
+    started_at_unix_s: float | None = None,
 ) -> Path:
+    clock_start = time.perf_counter()
+    elapsed_at_entry = time.time() - started_at_unix_s if started_at_unix_s is not None else 0.0
     config = config or GoalTrainingConfig()
     is_rlpd = isinstance(agent, RLPDAgent)
     counts = (
@@ -320,6 +323,11 @@ def train_goal_agent(
 
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
+    storage_device = (
+        agent.device
+        if actor_shapes and spec.terminal_success and agent.device.type == "cuda"
+        else None
+    )
     replay = FutureGoalReplayBuffer(
         spec.observation_dim,
         spec.goal_dim,
@@ -331,6 +339,7 @@ def train_goal_agent(
         config.seed,
         terminal_success=spec.terminal_success,
         actor_shapes=actor_shapes,
+        storage_device=storage_device,
     )
     demo_replay = None
     if demonstrations:
@@ -345,6 +354,7 @@ def train_goal_agent(
             config.seed + 1,
             terminal_success=spec.terminal_success,
             actor_shapes=actor_shapes,
+            storage_device=storage_device,
         )
         for demonstration in demonstrations:
             demo_replay.add_episode(demonstration)
@@ -400,6 +410,10 @@ def train_goal_agent(
             "mean_return",
             "mean_reward_offset_sum",
         ],
+    )
+    timing = _CSVLogger(
+        run_dir / "evaluation_time.csv",
+        ["step", "elapsed_seconds", "transitions_per_second", "success_rate", "lift_success_rate"],
     )
     teacher_log = (
         _CSVLogger(run_dir / "teacher.csv", ["step", "teacher_weight", "teacher_mse"])
@@ -474,6 +488,15 @@ def train_goal_agent(
                 ),
             }
             evaluations.write(evaluation)
+            if started_at_unix_s is not None:
+                elapsed = elapsed_at_entry + time.perf_counter() - clock_start
+                timing.write(
+                    {
+                        **evaluation,
+                        "elapsed_seconds": elapsed,
+                        "transitions_per_second": step / elapsed,
+                    }
+                )
             score = (evaluation["success_rate"], evaluation.get("lift_success_rate", 0.0))
             if score > best_score:
                 best_score = score

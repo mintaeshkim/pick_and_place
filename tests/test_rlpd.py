@@ -1,4 +1,6 @@
+import csv
 import json
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -151,6 +153,49 @@ def test_placement_replay_samples_only_recorded_steps_and_terminal_rewards():
     torch.testing.assert_close(batch["reward"], batch["terminated"] - 1.0 + offset)
     restored.add_episode(episode(3, 99, horizon=1))
     assert restored.size == 5
+
+
+@pytest.mark.parametrize("storage", ["cpu"] + (["cuda"] if torch.cuda.is_available() else []))
+def test_device_replay_matches_host_through_overwrite_and_checkpoint(storage):
+    shapes = {"rgb": ((2, 3), np.uint8), "depth": ((1,), np.int16), "proprio": ((1,), np.float32)}
+    options = {"actor_shapes": shapes, "future_k": 0, "terminal_success": True, "seed": 19}
+    host = FutureGoalReplayBuffer(2, 1, 1, 4, 8, **options)
+    resident = FutureGoalReplayBuffer(2, 1, 1, 4, 8, storage_device=storage, **options)
+
+    def add(buffer, tag, length):
+        frames = {
+            k: np.arange((length + 1) * np.prod(shape), dtype=dtype).reshape(length + 1, *shape)
+            + tag
+            for k, (shape, dtype) in shapes.items()
+        }
+        buffer.add_episode(
+            replace(
+                episode(tag, tag, length),
+                terminated=np.arange(length) == length - 1,
+                reward_offsets=np.full(length, -0.05 * tag),
+                actor_observations=frames,
+            )
+        )
+
+    add(host, 1, 4)
+    add(host, 2, 2)
+    resident.load_state_dict(host.state_dict())
+    for buffer in (host, resident):
+        add(buffer, 3, 1)
+    restored = FutureGoalReplayBuffer(2, 1, 1, 4, 8, **options)
+    saved = resident.state_dict()
+    assert [len(a["rgb"]) for a in saved["actor_observations"]] == [2, 3]
+    restored.load_state_dict(saved)
+    assert all(t.device.type == storage for t in resident.device_columns.values())
+    assert resident.actor_observations == []
+    for _ in range(2):
+        expected = host.sample(32, torch.device("cpu"))
+        for buffer, target in ((resident, storage), (restored, "cpu")):
+            batch = buffer.sample(32, torch.device(target))
+            assert batch.keys() == expected.keys()
+            for key, value in batch.items():
+                assert value.device.type == target
+                torch.testing.assert_close(value.cpu(), expected[key], rtol=0, atol=0)
 
 
 class TinyGoalEnv(gym.Env):
@@ -308,6 +353,7 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
             config,
             demonstrations=[demo],
             teacher=teacher,
+            started_at_unix_s=time.time() if visual else None,
         )
     finally:
         env.close()
@@ -327,6 +373,13 @@ def test_parallel_rlpd_keeps_episode_boundaries_and_updates_per_transition(tmp_p
             np.testing.assert_array_equal(frames["rgb"][:, 0, 0, 0, 0], states.sum(axis=1))
             np.testing.assert_array_equal(frames["proprio"][:, 0], states[:, 0] / 4)
     if teacher is not None:
+        with (tmp_path / "evaluation_time.csv").open() as file:
+            times = list(csv.DictReader(file))
+        assert int(times[-1]["step"]) == 11
+        assert 0 < float(times[0]["elapsed_seconds"]) < float(times[-1]["elapsed_seconds"])
+        assert float(times[-1]["transitions_per_second"]) == pytest.approx(
+            11 / float(times[-1]["elapsed_seconds"])
+        )
         step, weight, _ = (tmp_path / "teacher.csv").read_text().splitlines()[-1].split(",")
         assert int(step) == 11 and float(weight) == pytest.approx(0.2)
 

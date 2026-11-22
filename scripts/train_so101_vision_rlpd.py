@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import time
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 from functools import partial
@@ -32,6 +33,7 @@ from envs.so101_vision.scene import LEGACY_RENDER_CONFIG, saved_camera_geometry
 
 
 def main() -> None:
+    started_at = time.time()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
@@ -75,6 +77,7 @@ def main() -> None:
     previous = (
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
+    started_at = previous.get("started_at_unix_s", started_at)
     task = SO101_TASK
     external_height = None
     if args.resume:
@@ -206,6 +209,8 @@ def main() -> None:
                 {
                     **settings,
                     "device": args.device,
+                    "replay_storage": "cuda" if torch.device(args.device).type == "cuda" else "cpu",
+                    "started_at_unix_s": started_at,
                     "demos": str(args.demos),
                     "demonstrations": len(demos),
                     "demo_source_sha256": report["source_sha256"],
@@ -257,6 +262,7 @@ def main() -> None:
             args.resume,
             demos,
             teacher=teacher,
+            started_at_unix_s=started_at,
         )
         print(f"Saved {checkpoint}", flush=True)
 

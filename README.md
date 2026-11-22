@@ -54,6 +54,8 @@ and supplies a fourth channel to the external encoder. Both runs use wrist RGB.
 Logs and checkpoints live in the run directory. Individual training scripts
 support `--resume`; the pipeline supports `--state-only` / `--continue-visual`.
 
+CUDA visual training keeps demonstration and online replay on the GPU.
+
 ## Evaluate
 
 ```bash

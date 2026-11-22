@@ -33,6 +33,7 @@ class FutureGoalReplayBuffer:
         terminal_success: bool = False,
         *,
         actor_shapes: dict[str, tuple[tuple[int, ...], np.dtype]] | None = None,
+        storage_device: torch.device | str | None = None,
     ):
         if min(observation_dim, goal_dim, action_dim, horizon) < 1 or capacity < horizon:
             raise ValueError("replay dimensions and capacity must be positive")
@@ -56,6 +57,28 @@ class FutureGoalReplayBuffer:
         self.reward_offsets = np.zeros((self.max_episodes, horizon, 1), dtype=np.float32)
         self.actor_shapes = actor_shapes or {}
         self.actor_observations: list[dict[str, NDArray]] = []
+        # Visual placement has a fixed physical goal. Store all learner inputs once,
+        # including the final observation, and gather current/next rows on the device.
+        self.device_columns: dict[str, torch.Tensor] = {}
+        if storage_device is not None:
+            if not self.actor_shapes or not terminal_success:
+                raise ValueError("device storage requires visual placement observations")
+            shapes = {
+                **self.actor_shapes,
+                "state": ((observation_dim + goal_dim,), np.float32),
+                "action": ((action_dim,), np.float32),
+                "reward": ((1,), np.float32),
+                "terminated": ((1,), np.float32),
+            }
+            slots = self.max_episodes * (horizon + 1)
+            self.device_columns = {
+                name: torch.empty(
+                    (slots, *shape),
+                    dtype=torch.from_numpy(np.empty(0, dtype)).dtype,
+                    device=storage_device,
+                )
+                for name, (shape, dtype) in shapes.items()
+            }
         self.lengths = np.zeros(self.max_episodes, dtype=np.int32)
         self.episode_ends = np.empty(0, dtype=np.int64)
         self.position = self.episodes = 0
@@ -72,6 +95,31 @@ class FutureGoalReplayBuffer:
             values = observations[name]
             if values.shape != (steps + 1, *shape) or values.dtype != dtype:
                 raise ValueError(f"invalid actor observation array for {name}")
+
+    def _store_frames(self, index: int, steps: int, actor: dict[str, NDArray]) -> None:
+        if self.device_columns:
+            goal = np.broadcast_to(
+                self.desired_goals[index], (steps + 1, self.desired_goals.shape[1])
+            )
+            terminated = self.terminated[index, :steps]
+            values = {
+                **actor,
+                "state": np.concatenate((self.observations[index, : steps + 1], goal), axis=1),
+                "action": self.actions[index, :steps],
+                "terminated": terminated,
+                "reward": terminated - 1 + self.reward_offsets[index, :steps],
+            }
+            start = index * (self.horizon + 1)
+            for name, array in values.items():
+                # Demo images may be read-only memory maps.
+                if not (array.flags.writeable and array.flags.c_contiguous):
+                    array = array.copy()
+                source = torch.from_numpy(array)
+                self.device_columns[name][start : start + len(array)].copy_(source)
+        elif index == len(self.actor_observations):
+            self.actor_observations.append(actor)
+        else:
+            self.actor_observations[index] = actor
 
     def add_episode(self, episode: GoalEpisode) -> None:
         steps = len(episode.actions)
@@ -113,11 +161,7 @@ class FutureGoalReplayBuffer:
         self.terminated[index, steps:previous_steps] = 0
         self.reward_offsets[index, steps:previous_steps] = 0
         if self.actor_shapes:
-            # Keep one array per episode, with one frame per observation and no padding.
-            if index == len(self.actor_observations):
-                self.actor_observations.append(actor_observations)
-            else:
-                self.actor_observations[index] = actor_observations
+            self._store_frames(index, steps, actor_observations)
         self.lengths[index] = steps
         self.position = (index + 1) % self.max_episodes
         self.episodes = min(self.episodes + 1, self.max_episodes)
@@ -139,6 +183,19 @@ class FutureGoalReplayBuffer:
             transition = self.rng.integers(self.size, size=batch_size)
             episode = np.searchsorted(self.episode_ends, transition, side="right")
             timestep = transition - (self.episode_ends[episode] - self.lengths[episode])
+        if self.device_columns:
+            # The seeded sampler and its checkpoint stay identical to host replay.
+            # Only these indices cross the bus on a learner update.
+            indices = torch.as_tensor(
+                episode * (self.horizon + 1) + timestep, device=self.device_columns["state"].device
+            )
+            following = indices + 1
+            batch = {
+                key: value.index_select(0, indices) for key, value in self.device_columns.items()
+            }
+            for key in ("state", *self.actor_shapes):
+                batch["next_" + key] = self.device_columns[key].index_select(0, following)
+            return {key: value.to(device) for key, value in batch.items()}
         goal = self.desired_goals[episode].copy()
         if relabel and not self.terminal_success:
             hindsight = self.rng.random(batch_size) < self.future_probability
@@ -190,7 +247,18 @@ class FutureGoalReplayBuffer:
             "episodes": count,
             "rng": self.rng.bit_generator.state,
         }
-        if self.actor_shapes:
+        if self.device_columns:
+            # Save only valid frames on CPU in the original, portable checkpoint format.
+            payload["actor_observations"] = [
+                {
+                    key: self.device_columns[key]
+                    .narrow(0, index * (self.horizon + 1), int(steps) + 1)
+                    .to("cpu", copy=True)
+                    for key in self.actor_shapes
+                }
+                for index, steps in enumerate(payload["lengths"])
+            ]
+        elif self.actor_shapes:
             # Tensor storage keeps large uint8 arrays out of the pickle metadata.
             payload["actor_observations"] = [
                 {name: torch.from_numpy(values) for name, values in observations.items()}
@@ -235,12 +303,11 @@ class FutureGoalReplayBuffer:
         if saved_actor is not None:
             if len(saved_actor) != count:
                 raise ValueError("invalid replay actor episode count")
-            actor_observations = []
-            for values, steps in zip(saved_actor, lengths, strict=True):
+            self.actor_observations.clear()
+            for index, (values, steps) in enumerate(zip(saved_actor, lengths, strict=True)):
                 arrays = {name: value.cpu().numpy() for name, value in values.items()}
                 self._check_actor_observations(arrays, int(steps))
-                actor_observations.append(arrays)
-            self.actor_observations = actor_observations
+                self._store_frames(index, int(steps), arrays)
         self.lengths[:count] = lengths
         self.episode_ends = np.cumsum(self.lengths[:count])
         self.position = int(payload["position"]) % self.max_episodes
