@@ -12,7 +12,7 @@ from pathlib import Path
 import gymnasium as gym
 import torch
 
-from agent.rlpd import RLPDAgent, RLPDConfig
+from agent.rlpd import DEFAULT_UTD_RATIO, RLPDAgent, RLPDConfig
 from agent.training import (
     GoalTrainingConfig,
     TeacherRegularization,
@@ -50,7 +50,11 @@ def main() -> None:
     parser.add_argument(
         "--num-envs", type=int, help=f"Parallel RGB environments (default: {DEFAULT_NUM_ENVS})"
     )
-    parser.add_argument("--utd-ratio", type=int, default=4)
+    parser.add_argument(
+        "--utd-ratio",
+        type=int,
+        help=f"Critic updates per transition (default: {DEFAULT_UTD_RATIO})",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--batch-size", type=int, default=256)
@@ -77,6 +81,8 @@ def main() -> None:
     previous = (
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
+    if args.utd_ratio is None:
+        args.utd_ratio = previous.get("agent_config", {}).get("utd_ratio", DEFAULT_UTD_RATIO)
     started_at = previous.get("started_at_unix_s", started_at)
     task = SO101_TASK
     external_height = None

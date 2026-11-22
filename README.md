@@ -24,9 +24,9 @@ python scripts/train_pipeline.py --demos data/demos.npz \
 ```
 
 The pipeline uses 100 balanced simulation demos and one shared MuJoCo scene.
-Both RL stages start from scratch with **8 environments, UTD 4**, and 50/50
-demo/online sampling: **state 500k** with mass/friction and gain DR, then
-**visual 1M** with all three DR types and best-teacher weight **1.0**.
+Both RL stages start from scratch with **8 environments, UTD 1**, and 50/50
+demo/online sampling. Train **state for 500k** with mass/friction and gain DR,
+then **visual for 1M** with all three DR types and best-teacher weight **1.0**.
 Best selection uses placement success, then lift success, on 100 fixed seeds.
 
 All stages use **25 Hz, nominal 40 ms latency**, and command-relative joint
@@ -54,7 +54,21 @@ and supplies a fourth channel to the external encoder. Both runs use wrist RGB.
 Logs and checkpoints live in the run directory. Individual training scripts
 support `--resume`; the pipeline supports `--state-only` / `--continue-visual`.
 
-CUDA visual training keeps demonstration and online replay on the GPU.
+CUDA visual training keeps demonstration and online replay on the GPU. To compare
+RGB and RGB-D, train a second actor from scratch with the same frozen teacher,
+demonstrations, DR, and evaluation seeds.
+
+```bash
+python -m scripts.train_so101_vision_rlpd --steps 1000000 --num-envs 8 \
+  --demos data/rgb_demos --teacher-checkpoint runs/final/visual/teacher.pt \
+  --teacher-weight 1 --visual-dr --dynamics-dr --actuator-dr --external-depth \
+  --run-dir runs/final/rgbd
+python -m scripts.compare_runs --reference runs/final/visual --candidate runs/final/rgbd
+```
+
+`evaluation_time.csv` records elapsed time and transitions per second at each
+evaluation. The comparison reports both runs at the same transition count and
+the first evaluations with 90/100 and 100/100 placements.
 
 ## Evaluate
 

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import time
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import gymnasium as gym
 import torch
 
-from agent.rlpd import RLPDAgent, RLPDConfig
+from agent.rlpd import DEFAULT_UTD_RATIO, RLPDAgent, RLPDConfig
 from agent.training import GoalTrainingConfig, train_goal_agent
 from envs.so101_state.config import DEFAULT_NUM_ENVS, TaskConfig
 from envs.so101_state.demos import DemoDataset
@@ -20,6 +21,7 @@ from envs.so101_state.simulation import DEFAULT_SCENE
 
 
 def main() -> None:
+    started_at = time.time()
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--demos", type=Path, required=True)
@@ -39,7 +41,11 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--hidden-dims", type=int, nargs="+", default=(256, 256))
     parser.add_argument("--num-critics", type=int, default=10)
-    parser.add_argument("--utd-ratio", type=int, default=4)
+    parser.add_argument(
+        "--utd-ratio",
+        type=int,
+        help=f"Critic updates per transition (default: {DEFAULT_UTD_RATIO})",
+    )
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--random-steps", type=int, default=5_000)
     parser.add_argument("--replay-capacity", type=int, default=1_000_000)
@@ -51,6 +57,12 @@ def main() -> None:
     )
     parser.add_argument("--command-change-weight", type=float, default=0.05)
     args = parser.parse_args()
+    previous = (
+        json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
+    )
+    if args.utd_ratio is None:
+        args.utd_ratio = previous.get("agent_config", {}).get("utd_ratio", DEFAULT_UTD_RATIO)
+    started_at = previous.get("started_at_unix_s", started_at)
 
     task = (
         replace(TaskConfig(), success_radius_m=args.success_radius)
@@ -61,7 +73,6 @@ def main() -> None:
     control = dataset.control_config
     control_metadata = json.loads(json.dumps(asdict(control)))
     if args.resume:
-        previous = json.loads((args.resume.parent / "run_config.json").read_text())
         if (
             bool(previous.get("dynamics_dr")) != args.dynamics_dr
             or bool(previous.get("actuator_dr")) != args.actuator_dr
@@ -181,6 +192,7 @@ def main() -> None:
                     "goal_spec": asdict(goal_spec),
                     "agent_config": asdict(agent_config),
                     "training_config": asdict(training_config),
+                    "started_at_unix_s": started_at,
                     "demonstrations": len(dataset.episodes),
                     "demo_sha256": hashlib.sha256(args.demos.read_bytes()).hexdigest(),
                     **{
@@ -215,6 +227,7 @@ def main() -> None:
                 )
                 for episode in dataset.episodes
             ),
+            started_at_unix_s=started_at,
         )
         print(f"Saved {checkpoint}", flush=True)
     finally:

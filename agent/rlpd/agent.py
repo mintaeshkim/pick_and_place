@@ -1,4 +1,4 @@
-"""RLPD: online SAC with prior data, LayerNorm critics, and high critic UTD."""
+"""RLPD with demonstration replay and an ensemble of LayerNorm critics."""
 
 from dataclasses import dataclass
 from itertools import pairwise
@@ -10,12 +10,14 @@ from torch.nn import functional as F
 
 from agent.sac import Actor, SACAgent, SACConfig
 
+DEFAULT_UTD_RATIO = 1
+
 
 @dataclass(frozen=True, slots=True)
 class RLPDConfig(SACConfig):
     num_critics: int = 10
     target_subset_size: int = 2
-    utd_ratio: int = 20
+    utd_ratio: int = DEFAULT_UTD_RATIO
 
     def __post_init__(self) -> None:
         if self.num_critics < 2 or not 1 <= self.target_subset_size <= self.num_critics:

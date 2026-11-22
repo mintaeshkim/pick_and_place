@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from hashlib import file_digest
 from pathlib import Path
 
+from agent.rlpd import DEFAULT_UTD_RATIO
 from envs.so101_state.demos import DemoDataset
 from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
@@ -69,7 +70,7 @@ def main() -> None:
     parser.add_argument("--state-steps", type=int, default=500_000)
     parser.add_argument("--visual-steps", type=int, default=1_000_000)
     parser.add_argument("--num-envs", type=int, default=8)
-    parser.add_argument("--utd-ratio", type=int, default=4)
+    parser.add_argument("--utd-ratio", type=int, default=DEFAULT_UTD_RATIO)
     parser.add_argument("--evaluation-episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda")
