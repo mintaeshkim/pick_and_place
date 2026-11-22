@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+import cv2
 import mujoco
 import numpy as np
 import pytest
@@ -18,30 +19,62 @@ def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
     sizes = world.model.geom_size[walls]
     np.testing.assert_allclose(2 * np.min(sizes[:, :2], axis=1), 0.016)
     np.testing.assert_allclose(2 * sizes[:, 2], 0.019)
+    yaws = []
     try:
         for seed in range(50):
             _, info = env.reset(seed=seed)
             cube, goal = info["cube_position_true_m"], info["goal_xyz_m"]
             assert cube[2] == goal[2] == 0.015
-            assert np.any(np.abs(cube[:2] - goal[:2]) > 0.0555 + 0.015)
-            positions = world.data.geom_xpos[walls]
+            frame_axes = world.data.xmat[world.frame_body].reshape(3, 3)
+            cube_axes = world.data.geom_xmat[world.cube_geom].reshape(3, 3)
+            angles = [
+                np.rad2deg(np.arctan2(axes[1, 0], axes[0, 0])) for axes in (cube_axes, frame_axes)
+            ]
+            np.testing.assert_allclose(angles, [info["cube_yaw_deg"], info["frame_yaw_deg"]])
+            yaws.append(angles)
+            center = world.data.xpos[world.frame_body]
+            assert np.any(np.abs(((cube - center) @ frame_axes)[:2]) > 0.0555)
+            cube_rect = (tuple(cube[:2]), (0.030, 0.030), angles[0])
+            frame_rect = (tuple(goal[:2]), (0.111, 0.111), angles[1])
+            assert cv2.rotatedRectangleIntersection(cube_rect, frame_rect)[0] == cv2.INTERSECT_NONE
+            assert world.cube_contacts.isdisjoint(walls)
+            positions = (world.data.geom_xpos[walls] - center) @ frame_axes
             np.testing.assert_allclose(
-                np.min(positions - sizes, axis=0), goal - [0.0555, 0.0555, 0.015]
+                np.min(positions - sizes, axis=0), [-0.0555, -0.0555, 0], atol=1e-12
             )
+            np.testing.assert_allclose(np.max(positions + sizes, axis=0), [0.0555, 0.0555, 0.019])
             np.testing.assert_allclose(
-                np.max(positions + sizes, axis=0), goal + [0.0555, 0.0555, 0.004]
-            )
-            np.testing.assert_allclose(
-                np.abs(positions[:, :2] - goal[:2]).max(axis=1)
-                - sizes[np.arange(4), np.argmax(np.abs(positions[:, :2] - goal[:2]), axis=1)],
+                np.abs(positions[:, :2]).max(axis=1)
+                - sizes[np.arange(4), np.argmax(np.abs(positions[:, :2]), axis=1)],
                 0.0395,
             )
+        yaws = np.asarray(yaws)
+        assert np.all(np.abs(yaws) <= 5)
+        assert np.all(yaws.min(axis=0) < -4) and np.all(yaws.max(axis=0) > 4)
+        assert np.any(yaws[:, 0] * yaws[:, 1] < 0)
         with pytest.raises(ValueError, match="outside|clear"):
             env.reset(options={"cube_xy_m": [0.30, 0], "goal_xyz_m": [0.24, 0, 0.015]})
         with pytest.raises(ValueError, match="on the table"):
             env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.08]})
     finally:
         env.close()
+
+
+def test_cube_footprint_uses_the_rotated_physical_opening() -> None:
+    with SO101GoalEnv() as env:
+        env.reset(seed=8)
+        world = env.world
+        world.reset(env.goal_xyz, env.goal_xyz, cube_yaw_deg=5, frame_yaw_deg=5)
+        frame_axes = world.data.xmat[world.frame_body].reshape(3, 3)
+        cube_xy = world.data.qpos[world.cube_qadr : world.cube_qadr + 2]
+        # A near-corner placement fits when expressed in the frame's axes.
+        cube_xy[:] = env.goal_xyz[:2] + frame_axes[:2, :2] @ [0.0239, 0.0239]
+        mujoco.mj_forward(world.model, world.data)
+        assert env._observation()[1]["cube_inside_frame"]
+        # Inside the old axis-aligned bounds, but one corner crosses the rotated wall.
+        cube_xy[:] = env.goal_xyz[:2] + [0.0232, 0.0232]
+        mujoco.mj_forward(world.model, world.data)
+        assert not env._observation()[1]["cube_inside_frame"]
 
 
 @pytest.mark.parametrize("picked", [False, True])
@@ -97,6 +130,10 @@ def test_seed_reproduces_cube_and_goal() -> None:
 
     np.testing.assert_allclose(first["cube_position_true_m"], second["cube_position_true_m"])
     np.testing.assert_allclose(first["goal_xyz_m"], second["goal_xyz_m"])
+    assert (first["cube_yaw_deg"], first["frame_yaw_deg"]) == (
+        second["cube_yaw_deg"],
+        second["frame_yaw_deg"],
+    )
     env.close()
 
 
@@ -106,6 +143,7 @@ def test_vision_scene_renders_both_rgb_views() -> None:
         model = env.world.model
         assert model.camera("wrist_cam").fovy.item() == 73.5
         assert model.camera("scene_camera").fovy.item() == 43.2
+        assert model.camera("scene_camera").pos[2] == pytest.approx(0.42)
         assert env.world.frame_body is not None
         views = render_views(env, RENDER_SIZES)
         assert views.keys() == {"wrist", "external"}

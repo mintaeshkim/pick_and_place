@@ -16,6 +16,11 @@ CAMERA_NAMES = {"wrist": "wrist_cam", "external": "scene_camera"}
 LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
 
 
+def saved_camera_geometry(geometry: dict) -> dict:
+    # Checkpoints made before recording the external lens height used 40.5 cm.
+    return {**geometry, "external": {"height_m": 0.405, **geometry["external"]}}
+
+
 def render_config(scene: SO101GoalEnv) -> dict:
     world = scene.world
     return {

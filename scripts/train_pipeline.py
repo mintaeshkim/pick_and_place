@@ -60,6 +60,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demos", type=Path, required=True)
     parser.add_argument("--rgb-demos", type=Path, required=True)
+    parser.add_argument(
+        "--external-depth",
+        action="store_true",
+        help="Use the shared RGB-D demos for a depth-enabled visual actor",
+    )
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--state-steps", type=int, default=500_000)
     parser.add_argument("--visual-steps", type=int, default=1_000_000)
@@ -139,7 +144,11 @@ def main() -> None:
         if any(episode.metadata["source"] != "sim" for episode in dataset.episodes):
             raise ValueError("this pipeline currently uses verified simulation demonstrations")
         with SO101VisionEnv(
-            control=dataset.control_config, visual_dr=True, dynamics_dr=True, actuator_dr=True
+            control=dataset.control_config,
+            visual_dr=True,
+            dynamics_dr=True,
+            actuator_dr=True,
+            external_depth=args.external_depth,
         ) as env:
             _, report = load_demos(args.rgb_demos, env)
             with demonstrations.open("rb") as source:
@@ -242,6 +251,7 @@ def main() -> None:
                 "--steps",
                 args.visual_steps,
                 "--visual-dr",
+                *(["--external-depth"] if args.external_depth else []),
                 "--teacher-checkpoint",
                 teacher,
                 "--teacher-weight",

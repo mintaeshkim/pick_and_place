@@ -17,13 +17,13 @@ from envs.so101_state.randomization import ActuatorRandomization, CubeDynamicsRa
 from envs.so101_state.simulation import (
     ASSETS,
     FRAME_HEIGHT_M,
-    FRAME_INNER_HALF_M,
     FRAME_OUTER_HALF_M,
     World,
 )
 
 SO101_TASK = TaskConfig(
     goal_type="frame",
+    initial_yaw_range_deg=5.0,
     goal_xyz_low_m=(0.22, -0.04, 0.015),
     goal_xyz_high_m=(0.26, 0.04, 0.015),
     air_goal_probability=0.0,
@@ -121,6 +121,8 @@ class SO101GoalEnv(gym.Env):
 
         if task.goal_type not in ("point", "frame"):
             raise ValueError(f"unknown goal type: {task.goal_type}")
+        if not 0 <= task.initial_yaw_range_deg <= 180:
+            raise ValueError("initial yaw range must be between 0 and 180 degrees")
         self.goal_spec = replace(
             SO101_GOAL_SPEC,
             success_radius=task.success_radius_m,
@@ -139,6 +141,7 @@ class SO101GoalEnv(gym.Env):
         self.dynamics_rng = np.random.default_rng()
         self.actuation = ActuatorRandomization(self.world) if actuator_dr else None
         self.actuator_rng = np.random.default_rng()
+        self.pose_rng = np.random.default_rng()
         self.joint_controller = JointTargetController(control)
         self.codec = JointPolicyCodec(control)
         self.encoder = GoalObservationEncoder(task.fps)
@@ -161,8 +164,14 @@ class SO101GoalEnv(gym.Env):
 
     def _separated(self, cube: NDArray, goal: NDArray) -> bool:
         if self.goal_spec.terminal_success:
-            half_size = self.world.model.geom_size[self.world.cube_geom, :2]
-            return bool(np.any(np.abs(cube[:2] - goal[:2]) > FRAME_OUTER_HALF_M + half_size))
+            # Two oriented rectangles are disjoint on at least one of their four edge normals.
+            cube_yaw, frame_yaw = np.deg2rad(self.initial_yaws_deg)
+            angles = np.array([cube_yaw, cube_yaw + np.pi / 2, frame_yaw, frame_yaw + np.pi / 2])
+            axes = np.column_stack((np.cos(angles), np.sin(angles)))
+            cube_half = self.world.model.geom_size[self.world.cube_geom, :2]
+            clearance = np.abs(axes @ axes[:2].T) @ cube_half
+            clearance += FRAME_OUTER_HALF_M * np.abs(axes @ axes[2:].T).sum(axis=1)
+            return bool(np.any(np.abs(axes @ (cube[:2] - goal[:2])) > clearance))
         return bool(np.linalg.norm(goal - cube) >= self.task.min_start_goal_distance_m)
 
     def _sample_task(self) -> tuple[NDArray, NDArray]:
@@ -242,11 +251,7 @@ class SO101GoalEnv(gym.Env):
         }
         if self.goal_spec.terminal_success:
             half_extents = self.world.cube_half_extents
-            inside = bool(
-                np.all(
-                    np.abs(cube[:2] - self.goal_xyz[:2]) + half_extents[:2] <= FRAME_INNER_HALF_M
-                )
-            )
+            inside = self.world.cube_inside_frame
             if (
                 cube[2] - half_extents[2] > FRAME_HEIGHT_M
                 and contacts & self.world.fixed_jaw_geoms
@@ -295,22 +300,28 @@ class SO101GoalEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             # Use the same independent physics streams as the visual environment.
-            _, dynamics_seed, actuator_seed, _ = np.random.SeedSequence(seed).spawn(4)
+            _, dynamics_seed, actuator_seed, pose_seed = np.random.SeedSequence(seed).spawn(4)
             self.dynamics_rng = np.random.default_rng(dynamics_seed)
             self.actuator_rng = np.random.default_rng(actuator_seed)
+            self.pose_rng = np.random.default_rng(pose_seed)
         if self.dynamics is not None:
             self.dynamics.reset(self.dynamics_rng)
         if self.actuation is not None:
             self.actuation.reset(self.actuator_rng)
+        limit = self.task.initial_yaw_range_deg
+        self.initial_yaws_deg = self.pose_rng.uniform(-limit, limit, size=2)
         cube, self.goal_xyz = self._fixed_task(options) if options else self._sample_task()
-        self.world.reset(cube, self.goal_xyz)
+        cube_yaw, frame_yaw = self.initial_yaws_deg
+        self.world.reset(cube, self.goal_xyz, cube_yaw_deg=cube_yaw, frame_yaw_deg=frame_yaw)
         joints = self.world.joint_state()
         self.joint_controller.reset(joints[:5])
         self.encoder.reset(joints)
         self.steps = 0
         self.picked = False
         self.max_cube_height_m = float(self.world.cube_position[2])
-        return self._observation()
+        observation, info = self._observation()
+        info.update(cube_yaw_deg=float(cube_yaw), frame_yaw_deg=float(frame_yaw))
+        return observation, info
 
     def step(self, action: NDArray) -> tuple[dict[str, NDArray], float, bool, bool, dict[str, Any]]:
         action = np.clip(np.asarray(action, dtype=np.float32), -1.0, 1.0)

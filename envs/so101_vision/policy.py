@@ -8,16 +8,24 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from agent.sac import Actor, SACConfig
 from envs.so101_state.config import ControlConfig
 from envs.so101_state.contracts import ALL_JOINTS
-from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE, VisionObservation
+from envs.so101_vision.observation import (
+    CAMERAS,
+    DEPTH_CONFIG,
+    DEPTH_MAX_MM,
+    PROPRIO_DIM,
+    RGB_SHAPE,
+    VisionObservation,
+)
 from envs.so101_vision.scene import LEGACY_RENDER_CONFIG
 
 
 class VisionActor(Actor):
-    def __init__(self, action_dim: int, config: SACConfig):
+    def __init__(self, action_dim: int, config: SACConfig, *, external_depth: bool = False):
         features = 64
         super().__init__(PROPRIO_DIM + len(CAMERAS) * features, action_dim, config)
         self.encoder = nn.Sequential(
@@ -32,24 +40,47 @@ class VisionActor(Actor):
             nn.Linear(32 * 4 * 8, features),
             nn.ReLU(),
         )
+        # A fourth input channel for only the external view. Both arms of the
+        # experiment start with identical RGB weights and policy outputs.
+        self.depth_kernel = (
+            nn.Parameter(torch.zeros_like(self.encoder[0].weight[:, :1]))
+            if external_depth
+            else None
+        )
 
     def forward(
-        self, proprio: torch.Tensor, rgb: torch.Tensor
+        self, proprio: torch.Tensor, rgb: torch.Tensor, depth: torch.Tensor | None = None
     ) -> tuple[torch.Tensor, torch.Tensor]:
         views = rgb.flatten(0, 1).float().mul_(1 / 255.0)
-        features = self.encoder(views).reshape(proprio.shape[0], -1)
-        return super().forward(torch.cat((proprio, features), dim=-1))
+        if (depth is None) != (self.depth_kernel is None):
+            raise ValueError("external depth input does not match the actor")
+        if depth is None:
+            features = self.encoder(views)
+        else:
+            first = self.encoder[0]
+            wrist, external = first(views).unflatten(0, (-1, 2)).unbind(dim=1)
+            depth_features = F.conv2d(
+                depth.float() / DEPTH_MAX_MM,
+                self.depth_kernel,
+                stride=first.stride,
+                padding=first.padding,
+            )
+            combined = torch.stack((wrist, external + depth_features), dim=1)
+            features = self.encoder[1:](combined.flatten(0, 1))
+        return super().forward(torch.cat((proprio, features.reshape(proprio.shape[0], -1)), dim=-1))
 
 
 class VisionJointPolicy:
     """Frozen visual actor with the exact camera, joint, and command contract."""
 
     def __init__(self, payload, device="cpu"):
-        if (
-            payload.get("format") != "so101_visual_joint_actor"
-            or payload.get("schema_version") != 1
-        ):
+        if payload.get("format") != "so101_visual_joint_actor" or payload.get(
+            "schema_version"
+        ) not in (1, 2):
             raise ValueError("expected an exported SO-101 visual joint actor")
+        self.external_depth = payload["schema_version"] == 2
+        if payload.get("external_depth") != (DEPTH_CONFIG if self.external_depth else None):
+            raise ValueError("unsupported external depth observation contract")
         if (
             tuple(payload["camera_order"]) != CAMERAS
             or tuple(payload["joint_order"]) != ALL_JOINTS
@@ -72,7 +103,12 @@ class VisionJointPolicy:
         names = {field.name for field in fields(SACConfig)}
         config = SACConfig(**{k: v for k, v in payload["agent_config"].items() if k in names})
         self.device = torch.device(device)
-        self.actor = VisionActor(6, config).to(self.device).eval().requires_grad_(False)
+        self.actor = (
+            VisionActor(6, config, external_depth=self.external_depth)
+            .to(self.device)
+            .eval()
+            .requires_grad_(False)
+        )
         self.actor.load_state_dict(payload["actor"])
         if not all(torch.isfinite(value).all() for value in self.actor.parameters()):
             raise ValueError("actor weights must be finite")
@@ -106,7 +142,8 @@ class VisionJointPolicy:
             raise RuntimeError("checkpoint changed during export; retry after the checkpoint save")
         return cls(
             {
-                "schema_version": 1,
+                "schema_version": 2 if settings.get("external_depth") else 1,
+                "external_depth": settings.get("external_depth"),
                 "format": "so101_visual_joint_actor",
                 "training_step": int(source["step"]),
                 "actor": source["agent"]["actor"],
@@ -159,7 +196,10 @@ class VisionJointPolicy:
         """Use the environment's already-preprocessed RGB, including sampled visual DR."""
         proprio = torch.as_tensor(observation["proprio"], device=self.device).unsqueeze(0)
         rgb = torch.as_tensor(observation["rgb"], device=self.device).unsqueeze(0)
-        action = self.actor.deterministic(proprio, rgb)[0].cpu().numpy()
+        depth = observation.get("depth")
+        if depth is not None:
+            depth = torch.as_tensor(depth, device=self.device).unsqueeze(0)
+        action = self.actor.deterministic(proprio, rgb, depth)[0].cpu().numpy()
         if not np.isfinite(action).all():
             raise ValueError("actor returned a non-finite action")
         return action

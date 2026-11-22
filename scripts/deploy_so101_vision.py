@@ -43,7 +43,13 @@ def main():
     )
     with ExitStack() as stack:
         cameras = {
-            view: stack.enter_context(RGBCamera(getattr(args, view), policy.camera_sizes[view]))
+            view: stack.enter_context(
+                RGBCamera(
+                    getattr(args, view),
+                    policy.camera_sizes[view],
+                    depth=policy.external_depth and view == "external",
+                )
+            )
             for view in CAMERAS
         }
         ready_by = time.perf_counter() + 5

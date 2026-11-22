@@ -13,7 +13,15 @@ from envs.so101_state.randomization import DYNAMICS_DR_RANGES
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.evaluation import _Recorder
-from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE, resize_rgb
+from envs.so101_vision.observation import (
+    CAMERAS,
+    DEPTH_MAX_MM,
+    DEPTH_SHAPE,
+    PROPRIO_DIM,
+    RGB_SHAPE,
+    resize_depth,
+    resize_rgb,
+)
 from envs.so101_vision.policy import VisionActor
 
 
@@ -107,6 +115,59 @@ def test_external_rgb_center_crop_matches_wrist_input_size():
     external[60:420] = (30, 50, 70)
     wrist = external[60:420].copy()
     np.testing.assert_array_equal(resize_rgb(external), resize_rgb(wrist))
+
+
+def test_external_depth_crop_units_and_missing_samples():
+    metres = np.zeros((480, 640), np.float32)
+    metres[60:420] = 0.543
+    metres[60:64, 0:4] = np.nan
+    metres[60:64, 4:8] = 5.0
+    depth = resize_depth(metres)
+    assert depth.shape == DEPTH_SHAPE and depth.dtype == np.int16
+    assert depth[0, 0, :3].tolist() == [0, DEPTH_MAX_MM, 543]
+    assert np.all(depth[0, -1] == 543)
+
+
+def test_rgb_and_rgbd_share_seeded_images_physics_and_camera_pose():
+    options = {"visual_dr": True, "dynamics_dr": True, "actuator_dr": True}
+    with SO101VisionEnv(**options) as rgb, SO101VisionEnv(external_depth=True, **options) as rgbd:
+        for seed in [42, 43]:
+            a, _ = rgb.reset(seed=seed)
+            b, _ = rgbd.reset(seed=seed)
+            for step in range(2):
+                np.testing.assert_allclose(a["actor"]["rgb"], b["actor"]["rgb"], atol=1, rtol=0)
+                np.testing.assert_array_equal(a["observation"], b["observation"])
+                np.testing.assert_array_equal(rgb.world.data.cam_xmat, rgbd.world.data.cam_xmat)
+                np.testing.assert_array_equal(rgb.world.data.cam_xpos, rgbd.world.data.cam_xpos)
+                assert set(a["actor"]) == {"rgb", "proprio"}
+                assert b["actor"]["depth"].shape == DEPTH_SHAPE
+                assert np.ptp(b["actor"]["depth"]) > 100
+                action = np.full(6, 0.2, np.float32)
+                a, *_ = rgb.step(action)
+                b, *_ = rgbd.step(action)
+
+
+def test_camera_height_dr_and_legacy_evaluation():
+    from pathlib import Path
+
+    from envs.so101_vision.evaluation import make_eval_env
+    from envs.so101_vision.policy import VisionJointPolicy
+
+    with SO101VisionEnv(visual_dr=True) as env:
+        assert env.camera_geometry["external"]["height_m"] == pytest.approx(0.42)
+        rng = np.random.default_rng(14)
+        heights = []
+        for _ in range(300):
+            env.randomization.reset(rng)
+            heights.append(env.world.model.camera("scene_camera").pos[2])
+        assert 0.40 <= min(heights) < 0.401 and 0.439 < max(heights) <= 0.44
+    policy = VisionJointPolicy.load(
+        Path(__file__).resolve().parents[1] / "data/deployment/visual_actor_800000.pt"
+    )
+    with make_eval_env(policy) as env:
+        assert env.camera_geometry["external"]["height_m"] == pytest.approx(0.405)
+        _, info = env.reset(seed=42)
+        assert info["cube_yaw_deg"] == info["frame_yaw_deg"] == 0
 
 
 def test_state_and_visual_use_identical_seeded_physics_randomization():
@@ -253,35 +314,36 @@ def test_actuator_dr_rescales_native_servo_gains_with_an_independent_seed():
         np.testing.assert_array_equal(model.actuator_biasprm[ids, 2], -kd)
 
 
-def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder():
+@pytest.mark.parametrize("external_depth", [False, True])
+def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder(external_depth):
     rng = np.random.default_rng(2)
     observations = rng.normal(size=(5, 37)).astype(np.float32)
     observations[:, 0] = np.arange(5)
     rgb = rng.integers(0, 128, size=(5, *RGB_SHAPE), dtype=np.uint8)
     rgb[:, 0, 0, 0, 0] = np.arange(5)
     proprio = rng.uniform(-1, 1, size=(5, PROPRIO_DIM)).astype(np.float32)
+    actor_obs = {"rgb": rgb, "proprio": proprio}
+    if external_depth:
+        actor_obs["depth"] = rng.integers(1, DEPTH_MAX_MM, (5, *DEPTH_SHAPE), dtype=np.int16)
     demo = GoalEpisode(
         observations,
         np.zeros((5, 3), np.float32),
         np.zeros(3, np.float32),
         np.zeros((4, 6), np.float32),
         np.array([0, 0, 0, 1], np.float32),
-        actor_observations={"rgb": rgb, "proprio": proprio},
+        actor_observations=actor_obs,
     )
     options = {
         "future_k": 0,
         "terminal_success": True,
-        "actor_shapes": {
-            "rgb": (RGB_SHAPE, np.dtype(np.uint8)),
-            "proprio": ((PROPRIO_DIM,), np.dtype(np.float32)),
-        },
+        "actor_shapes": {k: (v.shape[1:], v.dtype) for k, v in actor_obs.items()},
     }
     replay = FutureGoalReplayBuffer(37, 3, 6, 4, 4, **options)
     replay.add_episode(demo)
     restored = FutureGoalReplayBuffer(37, 3, 6, 4, 4, **options)
     restored.load_state_dict(replay.state_dict())
     config = RLPDConfig(hidden_dims=(16,), num_critics=2, utd_ratio=4)
-    agent = RLPDAgent(40, 6, config, actor=VisionActor(6, config))
+    agent = RLPDAgent(40, 6, config, actor=VisionActor(6, config, external_depth=external_depth))
     batch = sample_goal_batch(restored, replay, 4, 0.5, config.utd_ratio, agent.device)
     steps = batch["state"][:, 0].long()
     torch.testing.assert_close(batch["rgb"], torch.from_numpy(rgb)[steps])
@@ -291,6 +353,11 @@ def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder():
 
     before = agent.actor.encoder[0].weight.detach().clone()
     metrics = agent.update(batch)
+    if external_depth:
+        depth = torch.from_numpy(actor_obs["depth"])
+        torch.testing.assert_close(batch["depth"], depth[steps])
+        torch.testing.assert_close(batch["next_depth"], depth[steps + 1])
+        assert torch.count_nonzero(agent.actor.depth_kernel) > 0
     assert all(np.isfinite(value) for value in metrics.values())
     assert not torch.equal(before, agent.actor.encoder[0].weight)
     assert agent.critic_updates == 4 and agent.actor_updates == 1

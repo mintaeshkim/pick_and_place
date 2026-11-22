@@ -3,7 +3,7 @@
 import argparse
 import json
 from contextlib import ExitStack
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from hashlib import file_digest
 from pathlib import Path
@@ -17,16 +17,18 @@ from agent.training import (
     TeacherRegularization,
     train_goal_agent,
 )
-from envs.so101_state.config import DEFAULT_NUM_ENVS
+from envs.so101_state.config import DEFAULT_NUM_ENVS, TaskConfig
 from envs.so101_state.demos import DemoDataset
+from envs.so101_state.env import SO101_TASK
 from envs.so101_state.goal_policy import GoalJointPolicy
 from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
 from envs.so101_state.simulation import DEFAULT_SCENE
 from envs.so101_vision.demos import load_demos
 from envs.so101_vision.env import SO101VisionEnv
+from envs.so101_vision.observation import DEPTH_CONFIG
 from envs.so101_vision.policy import VisionActor
 from envs.so101_vision.randomization import VISUAL_DR_RANGES
-from envs.so101_vision.scene import LEGACY_RENDER_CONFIG
+from envs.so101_vision.scene import LEGACY_RENDER_CONFIG, saved_camera_geometry
 
 
 def main() -> None:
@@ -35,6 +37,9 @@ def main() -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--visual-dr", action="store_true")
+    parser.add_argument(
+        "--external-depth", action="store_true", help="Include depth aligned to external RGB"
+    )
     parser.add_argument(
         "--dynamics-dr", action="store_true", help="Randomize cube mass and friction"
     )
@@ -70,9 +75,17 @@ def main() -> None:
     previous = (
         json.loads((args.resume.parent / "run_config.json").read_text()) if args.resume else {}
     )
+    task = SO101_TASK
+    external_height = None
+    if args.resume:
+        task = TaskConfig(**previous["task_config"])
+        previous["task_config"] = asdict(task)
+        previous["camera_geometry"] = saved_camera_geometry(previous["camera_geometry"])
+        external_height = previous["camera_geometry"]["external"]["height_m"]
     previous.setdefault("scene", DEFAULT_SCENE)
     previous.setdefault("render_config", LEGACY_RENDER_CONFIG)
     previous.setdefault("visual_dr", None)
+    previous.setdefault("external_depth", None)
     previous.setdefault("dynamics_dr", None)
     previous.setdefault("actuator_dr", None)
     previous.setdefault("latency_dr", None)
@@ -101,10 +114,15 @@ def main() -> None:
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
+    external_depth = args.external_depth or previous["external_depth"] is not None
+    visual_dr = previous["visual_dr"] or (VISUAL_DR_RANGES if args.visual_dr else None)
     make_env = partial(
         SO101VisionEnv,
+        task=task,
+        external_camera_height_m=external_height,
         control=DemoDataset.load(args.demos / "state.npz").control_config,
-        visual_dr=args.visual_dr,
+        visual_dr=visual_dr or False,
+        external_depth=external_depth,
         dynamics_dr=args.dynamics_dr,
         actuator_dr=args.actuator_dr,
     )
@@ -116,7 +134,8 @@ def main() -> None:
             "scene": DEFAULT_SCENE,
             "camera_geometry": env.camera_geometry,
             "render_config": env.render_config,
-            "visual_dr": VISUAL_DR_RANGES if args.visual_dr else None,
+            "visual_dr": visual_dr,
+            "external_depth": DEPTH_CONFIG if external_depth else None,
             "dynamics_dr": (
                 {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": env.dynamics.nominal_mass}
                 if env.dynamics is not None
@@ -152,7 +171,10 @@ def main() -> None:
             policy = GoalJointPolicy.load(args.teacher_checkpoint)
             contracts = {
                 "goal_spec": policy.spec,
-                "task_config": policy.task,
+                # A changed reset yaw does not change the teacher's observation, action or goal.
+                "task_config": replace(
+                    policy.task, initial_yaw_range_deg=env.task.initial_yaw_range_deg
+                ),
                 "control_config": policy.control,
             }
             if any(
@@ -201,7 +223,7 @@ def main() -> None:
             spec.action_dim,
             agent_config,
             args.device,
-            actor=VisionActor(spec.action_dim, agent_config),
+            actor=VisionActor(spec.action_dim, agent_config, external_depth=external_depth),
         )
         training_env = env
         if args.num_envs > 1:

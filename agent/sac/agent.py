@@ -113,13 +113,20 @@ class SACAgent:
         return self.log_alpha.exp()
 
     def act(
-        self, state: NDArray, deterministic: bool = False, *, rgb: NDArray | None = None
+        self,
+        state: NDArray,
+        deterministic: bool = False,
+        *,
+        rgb: NDArray | None = None,
+        depth: NDArray | None = None,
     ) -> NDArray:
         tensor = torch.as_tensor(state, dtype=torch.float32, device=self.device)
         single = tensor.ndim == 1
         inputs = (tensor,)
         if rgb is not None:
             inputs += (torch.as_tensor(rgb, device=self.device),)
+        if depth is not None:
+            inputs += (torch.as_tensor(depth, device=self.device),)
         if single:
             inputs = tuple(value.unsqueeze(0) for value in inputs)
         with torch.no_grad():
@@ -133,7 +140,11 @@ class SACAgent:
     @staticmethod
     def _actor_inputs(batch: dict[str, torch.Tensor], prefix: str = "") -> tuple[torch.Tensor, ...]:
         if prefix + "rgb" in batch:
-            return batch[prefix + "proprio"], batch[prefix + "rgb"]
+            return tuple(
+                batch[prefix + name]
+                for name in ("proprio", "rgb", "depth")
+                if prefix + name in batch
+            )
         return (batch[prefix + "state"],)
 
     def _update_critic(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:

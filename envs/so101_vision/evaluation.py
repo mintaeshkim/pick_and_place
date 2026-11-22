@@ -11,18 +11,27 @@ import numpy as np
 
 from agent.goal import GoalNormalizer
 from agent.training import evaluate_goal_env
+from envs.so101_state.config import TaskConfig
 from envs.so101_vision.env import SO101VisionEnv
 from envs.so101_vision.observation import CAMERAS
+from envs.so101_vision.scene import saved_camera_geometry
 
 
 def make_eval_env(policy):
-    settings = policy.metadata
+    settings = dict(policy.metadata)
+    task = TaskConfig(**settings["task_config"])
+    settings["task_config"] = asdict(task)
+    settings["camera_geometry"] = saved_camera_geometry(settings["camera_geometry"])
     dr = settings.get("domain_randomization", {})
     if dr.get("latency_dr"):
         raise ValueError("latency DR evaluation belongs to the retired experiment code")
     env = SO101VisionEnv(
+        task=task,
+        external_camera_height_m=settings["camera_geometry"]["external"]["height_m"],
         control=policy.control,
-        **{key: bool(dr.get(key)) for key in ("visual_dr", "dynamics_dr", "actuator_dr")},
+        visual_dr=dr.get("visual_dr") or False,
+        external_depth=policy.external_depth,
+        **{key: bool(dr.get(key)) for key in ("dynamics_dr", "actuator_dr")},
     )
     try:
         for key, actual in (
@@ -43,10 +52,10 @@ class _Actor:
     def __init__(self, policy):
         self.policy = policy
 
-    def act(self, proprio, deterministic=False, *, rgb=None):
+    def act(self, proprio, deterministic=False, **images):
         if not deterministic:
             raise ValueError("evaluation must use deterministic actions")
-        return self.policy.action_observation({"proprio": proprio, "rgb": rgb})
+        return self.policy.action_observation({"proprio": proprio, **images})
 
 
 class _Video:
@@ -212,6 +221,8 @@ def evaluate_policy(policy, output: Path, episodes=100, seed=1_000_000, record_s
             "seed": seed,
             "render_config": env.render_config,
             "camera_geometry": env.camera_geometry,
+            "external_depth": policy.metadata.get("external_depth"),
+            "visual_dr": env.randomization.ranges if env.randomization else None,
             "source_sha256": policy.metadata["source_sha256"],
             "metrics": metrics,
         }

@@ -36,6 +36,14 @@ def _check_ages(frames, now, max_age_ns):
             raise RuntimeError(f"{view} camera frame became stale before command emission")
 
 
+def _images(frames):
+    images = {view: frame.rgb for view, frame in frames.items()}
+    depth = frames["external"].depth
+    if depth is not None:
+        images["external_depth"] = depth.metres
+    return images
+
+
 def run_episode(
     policy,
     robot,
@@ -93,7 +101,7 @@ def run_episode(
         session["initial_measured"] = initial.tolist()
         frames = _frames(cameras, clock, max_age_ns)
         # Warm up kernels without issuing a command or changing command history.
-        policy.action({view: frame.rgb for view, frame in frames.items()}, initial, history)
+        policy.action(_images(frames), initial, history)
         for view, frame in frames.items():
             for suffix, rgb in (
                 ("native", frame.rgb),
@@ -116,9 +124,7 @@ def run_episode(
                     frames = _frames(cameras, clock, max_age_ns)
                     row["command_history"] = history.tolist()
                     row["inference_start_ns"] = clock()
-                    action = policy.action(
-                        {view: frame.rgb for view, frame in frames.items()}, measured, history
-                    )
+                    action = policy.action(_images(frames), measured, history)
                     row["inference_end_ns"] = clock()
                     command = controller.propose(codec.decode_action(action))
                     requested = np.r_[command.joint_target_deg, command.gripper_target]
@@ -134,6 +140,13 @@ def run_episode(
                         }
                         for view, frame in frames.items()
                     }
+                    depth = frames["external"].depth
+                    if depth is not None:
+                        row["frames"]["external"].update(
+                            depth_number=depth.number,
+                            depth_timestamp_ms=depth.timestamp_ms,
+                            depth_timestamp_domain=depth.timestamp_domain,
+                        )
                     _check_ages(frames, now, max_age_ns)
                     if now >= scheduled + period_ns:
                         raise RuntimeError("25 Hz deadline missed before command emission")

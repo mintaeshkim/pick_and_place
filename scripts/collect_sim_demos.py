@@ -4,6 +4,7 @@ import argparse
 import json
 from collections import Counter
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 
 from envs.so101_state.config import TaskConfig
@@ -61,7 +62,18 @@ def collect_balanced(env, args, demonstrator):
     }
     episodes, rows = [], []
     accepted = Counter()
-    for seed in range(args.seed, args.seed + args.max_attempts):
+    reference_seeds = (
+        [int(ep.metadata["seed"]) for ep in DemoDataset.load(args.reference).episodes]
+        if args.reference
+        else []
+    )
+    seen = set()
+    for seed in chain(reference_seeds, range(args.seed, args.seed + args.max_attempts)):
+        if seed in seen:
+            continue
+        if len(seen) >= args.max_attempts:
+            break
+        seen.add(seed)
         _, info = env.reset(seed=seed)
         cube, frame = info["cube_position_true_m"], info["goal_xyz_m"]
         region = coverage_bin(env.task, cube[:2], frame[:2], clearance)
@@ -80,6 +92,8 @@ def collect_balanced(env, args, demonstrator):
                 "seed": seed,
                 "cube_xyz_m": cube.tolist(),
                 "frame_xyz_m": frame.tolist(),
+                "cube_yaw_deg": info["cube_yaw_deg"],
+                "frame_yaw_deg": info["frame_yaw_deg"],
                 "side": side,
                 "bin": index,
                 "saved": episode is not None,
@@ -135,7 +149,10 @@ def collect_balanced(env, args, demonstrator):
             **summary,
             "first_seed": args.seed,
             "last_seed_seen": seed,
-            "candidates_seen": seed - args.seed + 1,
+            "candidates_seen": len(seen),
+            "reference_seeds_retained": sum(
+                ep.metadata["seed"] in reference_seeds for ep in episodes
+            ),
             "attempts": rows,
             "bins": [
                 {"side": side, "bin": index, "target": target, "saved": accepted[side, index]}
@@ -153,6 +170,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-attempts", type=int, default=1000)
     parser.add_argument(
+        "--reference", type=Path, help="Try these demo seeds first in balanced collection"
+    )
+    parser.add_argument(
         "--balanced",
         action="store_true",
         help="Fill successful demo quotas on all four frame sides",
@@ -162,6 +182,8 @@ def main() -> None:
         parser.error("--episodes and --max-attempts must be positive")
     if args.balanced and args.task != "frame":
         parser.error("--balanced requires the frame task")
+    if args.reference and not args.balanced:
+        parser.error("--reference requires --balanced")
 
     report_path = args.output.with_suffix(".collection.json")
     if args.balanced and (args.output.exists() or report_path.exists()):

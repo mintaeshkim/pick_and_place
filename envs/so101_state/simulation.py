@@ -115,14 +115,30 @@ class World:
         cube_position: NDArray,
         goal_xyz: NDArray,
         joint_state: NDArray = HOME,
+        *,
+        cube_yaw_deg: float = 0.0,
+        frame_yaw_deg: float = 0.0,
     ) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
         self.data.ctrl[self.actuators] = self.data.qpos[self.qadr]
-        self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [*cube_position, 1, 0, 0, 0]
+        cube_half_yaw, frame_half_yaw = np.deg2rad([cube_yaw_deg, frame_yaw_deg]) / 2
+        self.data.qpos[self.cube_qadr : self.cube_qadr + 7] = [
+            *cube_position,
+            np.cos(cube_half_yaw),
+            0,
+            0,
+            np.sin(cube_half_yaw),
+        ]
         self.model.site_pos[self.goal_site] = goal_xyz
         if self.frame_body is not None:
             self.model.body_pos[self.frame_body, :2] = goal_xyz[:2]
+            self.model.body_quat[self.frame_body] = [
+                np.cos(frame_half_yaw),
+                0,
+                0,
+                np.sin(frame_half_yaw),
+            ]
         mujoco.mj_forward(self.model, self.data)
         initial_goal = self.data.qpos[self.qadr].copy()
         self.data.ctrl[self.actuators] = initial_goal
@@ -166,7 +182,11 @@ class World:
         return renderer
 
     def render(
-        self, camera: str = "scene_camera", image_size: tuple[int, int] | None = None
+        self,
+        camera: str = "scene_camera",
+        image_size: tuple[int, int] | None = None,
+        *,
+        depth=False,
     ) -> NDArray:
         if self.renderer is None:
             raise RuntimeError("rendering is disabled for this environment")
@@ -177,6 +197,12 @@ class World:
                 self._renderers[image_size] = self._make_renderer(height, width)
             renderer = self._renderers[image_size]
         renderer.update_scene(self.data, camera=camera)
+        if depth:
+            renderer.enable_depth_rendering()
+            try:
+                return renderer.render()
+            finally:
+                renderer.disable_depth_rendering()
         return renderer.render().copy()
 
     @property
@@ -195,6 +221,14 @@ class World:
     def cube_half_extents(self) -> NDArray:
         rotation = self.data.geom_xmat[self.cube_geom].reshape(3, 3)
         return np.abs(rotation) @ self.model.geom_size[self.cube_geom]
+
+    @property
+    def cube_inside_frame(self) -> bool:
+        frame_axes = self.data.xmat[self.frame_body].reshape(3, 3).T[:2]
+        cube_axes = self.data.geom_xmat[self.cube_geom].reshape(3, 3)
+        offset = self.data.geom_xpos[self.cube_geom] - self.data.xpos[self.frame_body]
+        half_extents = np.abs(frame_axes @ cube_axes) @ self.model.geom_size[self.cube_geom]
+        return bool(np.all(np.abs(frame_axes @ offset) + half_extents <= FRAME_INNER_HALF_M))
 
     @property
     def cube_contacts(self) -> set[int]:

@@ -8,16 +8,18 @@ from envs.so101_vision.observation import CAMERAS
 from envs.so101_vision.scene import CAMERA_NAMES
 
 VISUAL_DR_RANGES = {
-    "camera_translation_m": {"wrist": 0.003, "external": 0.010},
-    "camera_rotation_deg": 3.0,
-    "camera_fovy_deg": 2.0,
+    "camera_translation_m": {"wrist": [0.005] * 3, "external": [0.030, 0.030, 0.020]},
+    # Camera-local axes are right (pitch), up (yaw), and optical axis (roll).
+    "camera_rotation_deg": {"wrist": [4.0] * 3, "external": [8.0, 8.0, 4.0]},
+    "camera_fovy_deg": {"wrist": 3.0, "external": 4.0},
     "light_scale": [0.9, 1.1],
     "rgb_gain": [0.9, 1.1],
 }
 
 
 class VisualRandomization:
-    def __init__(self, model: mujoco.MjModel):
+    def __init__(self, model: mujoco.MjModel, ranges: dict = VISUAL_DR_RANGES):
+        self.ranges = ranges
         self.cameras = [model.camera(CAMERA_NAMES[view]) for view in CAMERAS]
         self.camera_defaults = [
             (camera.pos.copy(), camera.quat.copy(), float(camera.fovy.item()))
@@ -35,13 +37,16 @@ class VisualRandomization:
         self.rgb_gain = np.ones((len(CAMERAS), 3, 1, 1), dtype=np.float32)
 
     def reset(self, rng: np.random.Generator) -> None:
-        ranges = VISUAL_DR_RANGES
-        rotation = ranges["camera_rotation_deg"]
-        fovy = ranges["camera_fovy_deg"]
+        ranges = self.ranges
         for view, camera, (position, orientation, field_of_view) in zip(
             CAMERAS, self.cameras, self.camera_defaults, strict=True
         ):
-            translation = ranges["camera_translation_m"][view]
+            # Older checkpoints store one rotation and FOV range for both cameras.
+            rotation = ranges["camera_rotation_deg"]
+            fovy = ranges["camera_fovy_deg"]
+            rotation = np.asarray(rotation[view] if isinstance(rotation, dict) else rotation)
+            fovy = fovy[view] if isinstance(fovy, dict) else fovy
+            translation = np.asarray(ranges["camera_translation_m"][view])
             camera.pos[:] = position + rng.uniform(-translation, translation, size=3)
             offset = np.empty(4)
             angles = np.deg2rad(rng.uniform(-rotation, rotation, size=3))

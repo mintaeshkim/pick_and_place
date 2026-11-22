@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -10,18 +11,34 @@ from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK, SO1
 from envs.so101_vision.cameras import RGBCamera, RGBFrame
 from envs.so101_vision.deployment import _frames, run_episode
 from envs.so101_vision.env import SO101VisionEnv
-from envs.so101_vision.observation import CAMERAS, PROPRIO_DIM, RGB_SHAPE, VisionObservation
+from envs.so101_vision.observation import (
+    CAMERAS,
+    DEPTH_CONFIG,
+    PROPRIO_DIM,
+    RGB_SHAPE,
+    VisionObservation,
+)
 from envs.so101_vision.policy import VisionActor, VisionJointPolicy
 from envs.so101_vision.scene import render_views
 from scripts.export_vision_policy import export_policy
 
 
-def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(tmp_path):
+@pytest.mark.parametrize("external_depth", [False, True])
+def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
+    tmp_path, external_depth
+):
     config = RLPDConfig(hidden_dims=(16, 16), num_critics=2)
-    actor = VisionActor(6, config).eval()
-    with SO101VisionEnv() as env:
+    actor = VisionActor(6, config, external_depth=external_depth).eval()
+    if external_depth:
+        with torch.no_grad():
+            actor.depth_kernel.fill_(0.125)
+    with SO101VisionEnv(external_depth=external_depth) as env:
         observation, _ = env.reset(seed=42)
         frames = render_views(env, env.render_sizes)
+        if external_depth:
+            frames["external_depth"] = env.world.render(
+                "scene_camera", env.render_sizes["external"], depth=True
+            )
         metadata = {
             "algorithm": "asymmetric visual GC-RLPD",
             "scene": "vision",
@@ -35,6 +52,7 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(tm
             "camera_order": list(CAMERAS),
             "rgb_shape": list(RGB_SHAPE),
             "proprio_dim": PROPRIO_DIM,
+            "external_depth": DEPTH_CONFIG if external_depth else None,
         }
         (tmp_path / "run_config.json").write_text(json.dumps(metadata))
         checkpoint = tmp_path / "checkpoint.pt"
@@ -64,6 +82,7 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(tm
             expected = actor.deterministic(
                 torch.from_numpy(inputs["proprio"]).unsqueeze(0),
                 torch.from_numpy(inputs["rgb"]).unsqueeze(0),
+                torch.from_numpy(inputs["depth"]).unsqueeze(0) if external_depth else None,
             )[0].numpy()
         np.testing.assert_allclose(
             policy.action(frames, env.world.joint_state(), env.encoder.command_history),
@@ -310,3 +329,34 @@ def test_sdk_callbacks_copy_rgb_and_propagate_errors_to_control_loop():
     camera._callback(Frame())
     with pytest.raises(RuntimeError, match="RGB uint8"):
         camera.latest()
+
+
+def test_rgbd_callback_publishes_aligned_metres_and_rejects_reused_or_skewed_pairs():
+    camera = RGBCamera("realsense:test", (2, 3), depth=True)
+    frame = Mock()
+    pair = frame.as_frameset.return_value
+    color, raw = pair.get_color_frame.return_value, pair.get_depth_frame.return_value
+    color.get_data.return_value = np.zeros((2, 3, 3), np.uint8)
+    color.get_frame_number.return_value, raw.get_frame_number.return_value = 10, 21
+    color.get_timestamp.return_value, raw.get_timestamp.return_value = 100.0, 99.0
+    color.get_frame_timestamp_domain.return_value = raw.get_frame_timestamp_domain.return_value = (
+        "global_time"
+    )
+    raw.get_units.return_value = 0.001
+    camera.align = Mock()
+    aligned = np.array([[0, 250, 800], [400, 600, 1100]], np.uint16)
+    camera.align.process.return_value.get_depth_frame.return_value.get_data.return_value = aligned
+    camera._rgbd_callback(frame)
+    saved = camera.latest()
+    np.testing.assert_allclose(saved.depth.metres, aligned * 0.001)
+    assert saved.number == 10 and saved.depth.number == 21
+    color.get_frame_number.return_value = 11
+    camera._rgbd_callback(frame)
+    assert camera.latest() is saved
+    raw.get_frame_number.return_value = 22
+    raw.get_timestamp.return_value = 20.0
+    camera._rgbd_callback(frame)
+    assert camera.latest() is saved
+    raw.get_timestamp.return_value = 101.0
+    camera._rgbd_callback(frame)
+    assert camera.latest().depth.number == 22

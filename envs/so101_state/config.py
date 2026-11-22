@@ -20,6 +20,7 @@ class TaskConfig:
     min_start_goal_distance_m: float = 0.05
     success_radius_m: float = 0.025
     goal_type: str = "point"  # Checkpoints predating frame placement omit this field.
+    initial_yaw_range_deg: float = 0.0  # Older checkpoints used aligned cube and frame resets.
 
 
 @dataclass(frozen=True, slots=True)

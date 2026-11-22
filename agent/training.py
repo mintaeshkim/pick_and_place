@@ -156,7 +156,8 @@ def _mean_metrics(metrics: list[dict[str, float]]) -> dict[str, float]:
 def _act(agent, observation, normalizer, deterministic=False):
     if "actor" in observation:
         actor = observation["actor"]
-        return agent.act(actor["proprio"], deterministic=deterministic, rgb=actor["rgb"])
+        images = {key: value for key, value in actor.items() if key != "proprio"}
+        return agent.act(actor["proprio"], deterministic=deterministic, **images)
     return agent.act(normalizer.state(observation), deterministic=deterministic)
 
 
