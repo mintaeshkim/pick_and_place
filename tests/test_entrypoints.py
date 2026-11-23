@@ -270,3 +270,6 @@ def test_deploy_uses_the_existing_driver_and_read_only_default(tmp_path, monkeyp
     )
     deploy.main()
     assert runner.call_args.kwargs["execute"] is False
+    assert runner.call_args.kwargs["home"] is False
+    deploy.main([*sys.argv[1:], "--home", "--execute"])
+    assert runner.call_args.kwargs["home"] is True and runner.call_args.kwargs["execute"] is True

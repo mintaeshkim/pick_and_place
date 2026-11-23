@@ -9,14 +9,14 @@ import numpy as np
 from numpy.typing import NDArray
 
 from config import ControlConfig
-from robot.control import ALL_JOINTS, JointTarget
+from robot.control import ALL_JOINTS, HOME_POSE, JointTarget
 
 ASSETS = Path(__file__).parent / "assets"
 SCENE_APPEARANCE = "white-lego-v3"
 RENDER_SIZES = {"wrist": (360, 640), "external": (480, 640)}
 CAMERA_NAMES = {"wrist": "wrist_cam", "external": "scene_camera"}
 DECOR = {"contype": 0, "conaffinity": 0, "group": 2, "mass": 0}
-HOME = np.array([0.0, -43.0, 38.0, 55.0, 0.0, 30.0], dtype=np.float64)
+HOME = np.array(HOME_POSE, dtype=np.float64)
 FRAME_OUTER_HALF_M = 0.111 / 2
 FRAME_WALL_M = 0.016
 FRAME_INNER_HALF_M = FRAME_OUTER_HALF_M - FRAME_WALL_M
