@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 import torch
 
-from agent.goal import GoalNormalizer
-from agent.rlpd import RLPDAgent, RLPDConfig
-from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK
-from envs.so101_state.goal_policy import GoalJointPolicy
+from config import SO101_GOAL_SPEC, RLPDConfig
+from rl.policy import GoalJointPolicy, GoalNormalizer
+from rl.rlpd import RLPDAgent
+from task.env import SO101_CONTROL, SO101_TASK
 
 
 def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp_path):

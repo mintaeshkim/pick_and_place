@@ -1,0 +1,15 @@
+{
+  "repo_before_entrypoints": "ba53ab216ad4438b7bdb277994471a42e688769d",
+  "demo_seed_start": 50000,
+  "eval_seeds_inclusive": [1000000, 1000099],
+  "sha256": {
+    "data/so101-dr-from-scratch/demos.npz": "f36c93c4439e1b0c4bfc4b2ab746b16d7561edb968538d37531b61c87bc35022",
+    "data/deployment/visual_actor_800000.pt": "5478561a147e7ee90ba15654d7f9adab225854970aea6971e6ae88071823046e",
+    "runs/so101-dr-from-scratch/state/best_checkpoint.pt": "2a499cba331823767136de1e8a51b6147c8ddf0dbaac2719028c6b9c49549fd3",
+    "runs/so101-dr-from-scratch/visual/teacher.pt": "93629befa51c1225f615bb676ae98992375d301e735727fc037d5a294e5d2562",
+    "runs/so101-dr-from-scratch/rgb-utd1-teacher350k/teacher.pt": "4f84a59950a915eafd6e530e2dbff7ca1ab277fa6719f5a0f9ef108514f75b19",
+    "runs/so101-dr-from-scratch/utd1-rgbd-state/state/best_checkpoint.pt": "861ceb75f68630cca7bbe3b39d217d1822cb6d6806040a1707f7217651f6bc34",
+    "runs/so101-dr-from-scratch/rgb-utd-comparison/utd1/best_checkpoint.pt": "b82e6b2da5b140eeed31c94fb72576e71f00bcbb00e247c8dd166709b1dcb471",
+    "runs/so101-dr-from-scratch/utd1-rgbd-state/rgbd/best_checkpoint.pt": "64ab08023103135a59f9033b0d60ed9c83c2cf52386e77dcae10825940b2de73"
+  }
+}

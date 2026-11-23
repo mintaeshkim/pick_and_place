@@ -1,8 +1,8 @@
 # SO-101 zero-shot deployment with the 800k visual policy
 
-The **800k visual actor** is the checkpoint selected for deployment. On the 100 fixed simulation seeds, it lifted the cube in **89 episodes** and placed it successfully in **87**. [Deployment actor](data/deployment/visual_actor_800000.pt)
+This guide uses the [released 800k RGB actor](data/deployment/visual_actor_800000.pt). In its original evaluation on 100 fixed simulation seeds, it lifted the cube in **89 episodes** and placed it successfully in **87**. These are not hardware success rates.
 
-The policy uses **wrist RGB, external RGB, measured joint and gripper positions, and recent command history**. The Mac deployment and simulation code produced identical actions on three matching observations. Hardware evaluation of this checkpoint is pending.
+The actor uses wrist RGB, external RGB, measured joint and gripper positions, and recent command history. For a new policy, replace the example `--policy` path with the exported `policy.pt`. An RGB-D policy also reads depth aligned to external RealSense RGB; the wrist stays RGB-only. Start with the read-only check for every new policy.
 
 ## 1. Connect the arm and both cameras to the Mac
 
@@ -13,7 +13,7 @@ cd /Users/mintaekim/Desktop/hrl/so101/pick_and_place
 conda activate so101
 
 python -m serial.tools.list_ports -v
-python -m scripts.check_realsense --list
+python -m robot.check_camera --list
 lerobot-find-cameras opencv --output-dir data/deployment/camera_ids
 ```
 
@@ -37,7 +37,7 @@ so101_wrist=uvc:0
 so101_external=realsense:231522073036
 
 so101_trial() {
-  python -m scripts.deploy_so101_vision \
+  python deploy.py \
     --policy data/deployment/visual_actor_800000.pt \
     --port "$so101_port" --robot-id my_follower \
     --wrist "$so101_wrist" --external "$so101_external" "$@"

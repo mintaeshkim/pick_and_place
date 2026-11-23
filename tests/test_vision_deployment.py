@@ -6,21 +6,18 @@ import numpy as np
 import pytest
 import torch
 
-from agent.rlpd import RLPDConfig
-from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101_TASK, SO101GoalEnv
-from envs.so101_vision.cameras import RGBCamera, RGBFrame
-from envs.so101_vision.deployment import _frames, run_episode
-from envs.so101_vision.env import SO101VisionEnv
-from envs.so101_vision.observation import (
+from config import SO101_GOAL_SPEC, RLPDConfig
+from deploy import _frames, run_episode
+from rl.policy import VisionActor, VisionJointPolicy
+from robot.cameras import RGBCamera, RGBFrame
+from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
+from task.observations import (
     CAMERAS,
     DEPTH_CONFIG,
     PROPRIO_DIM,
     RGB_SHAPE,
     VisionObservation,
 )
-from envs.so101_vision.policy import VisionActor, VisionJointPolicy
-from envs.so101_vision.scene import render_views
-from scripts.export_vision_policy import export_policy
 
 
 @pytest.mark.parametrize("external_depth", [False, True])
@@ -32,9 +29,9 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
     if external_depth:
         with torch.no_grad():
             actor.depth_kernel.fill_(0.125)
-    with SO101VisionEnv(external_depth=external_depth) as env:
+    with VisualFrameEnv(external_depth=external_depth) as env:
         observation, _ = env.reset(seed=42)
-        frames = render_views(env, env.render_sizes)
+        frames = env.world.render_views(env.render_sizes)
         if external_depth:
             frames["external_depth"] = env.world.render(
                 "scene_camera", env.render_sizes["external"], depth=True
@@ -69,7 +66,7 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
             checkpoint,
         )
         output = tmp_path / "actor.pt"
-        export_policy(checkpoint, output)
+        VisionJointPolicy.from_checkpoint(checkpoint).save(output)
         exported = torch.load(output, weights_only=False)
         assert not {"critic", "replay", "normalizer", "teacher"} & exported.keys()
         assert exported["training_step"] == 80000
@@ -166,7 +163,7 @@ def test_runner_matches_sim_commands_history_limits_and_25_hz(tmp_path):
     robot = Robot(clock)
     actions = np.random.default_rng(42).uniform(-1, 1, (60, 6)).astype(np.float32)
     cameras = {view: Camera(clock) for view in CAMERAS}
-    with SO101GoalEnv() as env:
+    with FrameEnv() as env:
         env.reset(seed=42)
 
         class MatchingPolicy(Policy):

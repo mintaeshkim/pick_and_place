@@ -1,7 +1,6 @@
 # SO-101 Pick and Place
 
-Demo → state teacher → visual GC-RLPD → zero-shot deployment on SO-101.
-Task: lift a red cube and release it inside a green LEGO frame.
+Teach an SO-101 to lift a red cube and leave it inside a green LEGO frame. First an agent learns from simulator state; then it teaches a policy that uses cameras and joint feedback. Only the visual policy runs on the real arm.
 
 ## Setup
 
@@ -10,94 +9,41 @@ conda env create -f environment.yml
 conda activate so101
 ```
 
-Headless Linux: `MUJOCO_GL=egl`. Videos require FFmpeg.
+Run the commands below from the repo root. Training uses a CUDA GPU. On headless Linux, set `export MUJOCO_GL=egl`. Recording videos requires FFmpeg.
 
 ## Train
 
 ```bash
-python scripts/collect_sim_demos.py --balanced --episodes 100 --seed 10000 \
-  --max-attempts 20000 --output data/demos.npz
-python scripts/replay_so101_vision_demos.py --source data/demos.npz \
-  --output data/rgb_demos --visual-dr --external-depth
-python scripts/train_pipeline.py --demos data/demos.npz \
-  --rgb-demos data/rgb_demos --run-dir runs/final
+python train.py demos   # Collect 100 successful demos and render both cameras once
+python train.py state   # Train for 500k transitions; export the best teacher
+python train.py rgb     # Train a visual policy from scratch for 1M transitions
+python train.py rgbd    # Optional second run: same teacher and demos, plus external depth
 ```
 
-The pipeline uses 100 balanced simulation demos and one shared MuJoCo scene.
-Both RL stages start from scratch with **8 environments, UTD 1**, and 50/50
-demo/online sampling. Train **state for 500k** with mass/friction and gain DR,
-then **visual for 1M** with all three DR types and best-teacher weight **1.0**.
-Best selection uses placement success, then lift success, on 100 fixed seeds.
+- **Demos:** [collect](demos/collect.py) 100 successes across the four sides of the frame, starting at seed 50,000. Collection uses nominal physics. [Render and validate](demos/dataset.py) one visually randomized RGB-D cache: RGB uses its two color views; RGB-D also uses external depth. Existing data in `data/so101-dr-from-scratch/` is reused, not overwritten.
+- **Training:** 8 environments, UTD 1, half demo and half online samples. State randomizes mass, friction and actuator gains from the start. Visual adds camera and lighting variation; teacher weight stays at 1.0. Both use 25 Hz control and 40 ms simulated command delay.
+- **Outputs:** `runs/final/state/teacher.pt`, `runs/final/rgb/policy.pt` and `runs/final/rgbd/policy.pt`. Each is exported from its best checkpoint by placement success, then lift on ties. Use `--run-root` for a separate experiment, `--teacher` to select a different state teacher, or `--resume` to continue a stopped stage.
 
-All stages use **25 Hz, nominal 40 ms latency**, and command-relative joint
-deltas with speed/acceleration limits. The sparse task reward includes a 0.05
-command-change cost. Success ends the episode after a lift, with the whole cube
-inside the frame on the table, no gripper contact, and cube speed ≤10 mm/s.
+To follow one training run, read [train.py](train.py) (build the environment and learner) → [rl/loop.py](rl/loop.py) (collect experience and sample batches) → [rl/rlpd.py](rl/rlpd.py) (update the critic and actor). All three stages share this path.
 
-The visual actor uses RGB plus joint/command history; teacher and critics use
-simulator state. Wrist RGB is 640×360; external is 640×480, center-cropped to
-640×360; both resize to 160×90. Rendering uses MSAA 4, shadows, ambient 0.7,
-and lighting DR ×0.9–1.1. Re-render demos after scene changes.
-
-Camera DR varies wrist position by ±5 mm, rotation by ±4°, and vertical FOV by
-±3°. External position varies by ±30/30/20 mm, pitch/yaw/roll by ±8/8/4°,
-and vertical FOV by ±4°. Each camera pose stays fixed for the episode.
-The external lens sits 42 cm above the tabletop (40–44 cm with DR). Each reset
-independently rotates the cube and frame by up to ±5° about the vertical axis.
-
-For a matched RGB/RGB-D experiment, render once with `--external-depth` on
-`replay_so101_vision_demos.py`. Point both visual training runs at that dataset
-and pass `--external-depth` only to the RGB-D run. The external depth image
-shares the RGB crop, stores millimetres up to 2,000 (zero for missing pixels),
-and supplies a fourth channel to the external encoder. Both runs use wrist RGB.
-
-Logs and checkpoints live in the run directory. Individual training scripts
-support `--resume`; the pipeline supports `--state-only` / `--continue-visual`.
-
-CUDA visual training keeps demonstration and online replay on the GPU. To compare
-RGB and RGB-D, train a second actor from scratch with the same frozen teacher,
-demonstrations, DR, and evaluation seeds.
-
-```bash
-python -m scripts.train_so101_vision_rlpd --steps 1000000 --num-envs 8 \
-  --demos data/rgb_demos --teacher-checkpoint runs/final/visual/teacher.pt \
-  --teacher-weight 1 --visual-dr --dynamics-dr --actuator-dr --external-depth \
-  --run-dir runs/final/rgbd
-python -m scripts.compare_runs --reference runs/final/visual --candidate runs/final/rgbd
-```
-
-`evaluation_time.csv` records elapsed time and transitions per second at each
-evaluation. The comparison reports both runs at the same transition count and
-the first evaluations with 90/100 and 100/100 placements.
+The [scene and cameras](task/world.py), [domain randomization](task/dr.py), and [joint command used in both sim and deployment](robot/control.py) each live in one file. Training lengths and intervals are in [config.py](config.py).
 
 ## Evaluate
 
 ```bash
-python scripts/evaluate_so101_vision.py \
-  --checkpoint runs/final/visual/best_checkpoint.pt --output data/eval \
-  --episodes 100 --seed 1000000 --record-seeds 1000000 1000001
+python eval.py --record-seeds 1000000 1000001                  # Default: best RGB checkpoint
+python eval.py --checkpoint runs/final/rgbd/best_checkpoint.pt  # Same 100 seeds: 1000000–1000099
+python eval.py --compare runs/final/rgb runs/final/rgbd         # Compare existing training logs
 ```
 
-Evaluation shares the training loop and saved DR settings; videos reuse actor
-RGB. `scripts/evaluate_goal_policy.py` evaluates exported state teachers.
+[eval.py](eval.py) uses the same rollout loop as training. Results and requested videos go to a new `eval/` directory beside the visual weights. Use `--policy` for an exported actor. To save a comparison at matching steps, add `--output NEW_DIR` to the `--compare` command above.
 
 ## Deploy
 
-The lab Mac uses the 800k visual actor. [Policy weights](data/deployment/visual_actor_800000.pt) · [Mac deployment guide](DEPLOY.md)
-
-To deploy a checkpoint from your own training run, install RealSense `pyrealsense2`, calibrate the arm, and set the camera IDs and port.
-
 ```bash
-pip install -e '.[hardware,train]'
-python scripts/export_vision_policy.py \
-  --checkpoint runs/final/visual/best_checkpoint.pt --output data/visual_actor.pt
-python scripts/deploy_so101_vision.py --policy data/visual_actor.pt \
+python deploy.py --policy data/deployment/visual_actor_800000.pt \
   --wrist uvc:0 --external realsense:SERIAL --port /dev/ttyACM0 \
-  --robot-id my_follower --output data/deployment/trial_001
+  --robot-id my_follower --steps 25 --output data/deployment/dry_001
 ```
 
-Match native camera sizes; start at `[0, -43, 38, 55, 0]` degrees, gripper `30`.
-The runner defaults to reading sensors; add `--execute` to send commands. It
-shares simulation preprocessing/limits and logs I/O timing at 25 Hz. The 800k
-actor uses RGB and joint feedback/history. An RGB-D export also requests
-aligned depth from the external RealSense. The operator assesses success and resets.
+Replace the camera and port IDs with your own. The [included 800k actor](data/deployment/visual_actor_800000.pt) uses RGB; you can also pass a newly trained `policy.pt`. [deploy.py](deploy.py) sends **no position commands without `--execute`**. Follow the [hardware setup and first-motion guide](DEPLOY.md) before enabling motion.

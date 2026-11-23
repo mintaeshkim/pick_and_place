@@ -1,19 +1,18 @@
-import json
-
 import mujoco
 import numpy as np
 import pytest
 import torch
 
-from agent.replay import FutureGoalReplayBuffer, GoalEpisode
-from agent.rlpd import RLPDAgent, RLPDConfig
-from agent.training import sample_goal_batch
-from envs.so101_state.env import SO101GoalEnv
-from envs.so101_state.randomization import DYNAMICS_DR_RANGES
-from envs.so101_vision.demos import load_demos
-from envs.so101_vision.env import SO101VisionEnv
-from envs.so101_vision.evaluation import _Recorder
-from envs.so101_vision.observation import (
+from config import RLPDConfig
+from demos.dataset import load_views
+from eval import _Recorder, make_eval_env
+from rl.loop import sample_goal_batch
+from rl.policy import VisionActor
+from rl.replay import GoalEpisode, ReplayBuffer
+from rl.rlpd import RLPDAgent
+from task.dr import DYNAMICS_DR_RANGES
+from task.env import FrameEnv, VisualFrameEnv
+from task.observations import (
     CAMERAS,
     DEPTH_MAX_MM,
     DEPTH_SHAPE,
@@ -22,11 +21,10 @@ from envs.so101_vision.observation import (
     resize_depth,
     resize_rgb,
 )
-from envs.so101_vision.policy import VisionActor
 
 
 def test_common_render_contract_is_msaa_four_with_shadows_and_lego_appearance():
-    with SO101VisionEnv(visual_dr=True, dynamics_dr=True, actuator_dr=True) as env:
+    with VisualFrameEnv(visual_dr=True, dynamics_dr=True, actuator_dr=True) as env:
         observation, _ = env.reset(seed=1_000_000)
         assert env.render_config == {
             "msaa_samples": 4,
@@ -44,7 +42,7 @@ def test_common_render_contract_is_msaa_four_with_shadows_and_lego_appearance():
     (None, {"msaa_samples": 0, "shadows": True}, {"msaa_samples": 4, "shadows": True}),
 )
 def test_vision_demo_loader_rejects_legacy_rendering(tmp_path, saved_render):
-    with SO101VisionEnv() as env:
+    with VisualFrameEnv() as env:
         report = {
             "schema_version": 1,
             "scene": "vision",
@@ -55,9 +53,8 @@ def test_vision_demo_loader_rejects_legacy_rendering(tmp_path, saved_render):
         }
         if saved_render is not None:
             report["render_config"] = saved_render
-        (tmp_path / "validation.json").write_text(json.dumps(report))
         with pytest.raises(ValueError, match="rendering and scene appearance"):
-            load_demos(tmp_path, env)
+            load_views(tmp_path, env, report)
 
 
 def test_recording_reuses_actor_frames_without_extra_rendering(tmp_path, monkeypatch):
@@ -71,9 +68,9 @@ def test_recording_reuses_actor_frames_without_extra_rendering(tmp_path, monkeyp
         def close(self):
             pass
 
-    monkeypatch.setattr("envs.so101_vision.evaluation._Video", Video)
+    monkeypatch.setattr("eval._Video", Video)
     actions = np.random.default_rng(3).uniform(-1, 1, (12, 6)).astype(np.float32)
-    with SO101VisionEnv(visual_dr=True, dynamics_dr=True, actuator_dr=True) as env:
+    with VisualFrameEnv(visual_dr=True, dynamics_dr=True, actuator_dr=True) as env:
         observation, _ = env.reset(seed=1_000_000)
         expected = [(observation, env.world.data.qpos.copy())]
         for action in actions:
@@ -130,7 +127,7 @@ def test_external_depth_crop_units_and_missing_samples():
 
 def test_rgb_and_rgbd_share_seeded_images_physics_and_camera_pose():
     options = {"visual_dr": True, "dynamics_dr": True, "actuator_dr": True}
-    with SO101VisionEnv(**options) as rgb, SO101VisionEnv(external_depth=True, **options) as rgbd:
+    with VisualFrameEnv(**options) as rgb, VisualFrameEnv(external_depth=True, **options) as rgbd:
         for seed in [42, 43]:
             a, _ = rgb.reset(seed=seed)
             b, _ = rgbd.reset(seed=seed)
@@ -150,10 +147,9 @@ def test_rgb_and_rgbd_share_seeded_images_physics_and_camera_pose():
 def test_camera_height_dr_and_legacy_evaluation():
     from pathlib import Path
 
-    from envs.so101_vision.evaluation import make_eval_env
-    from envs.so101_vision.policy import VisionJointPolicy
+    from rl.policy import VisionJointPolicy
 
-    with SO101VisionEnv(visual_dr=True) as env:
+    with VisualFrameEnv(visual_dr=True) as env:
         assert env.camera_geometry["external"]["height_m"] == pytest.approx(0.42)
         rng = np.random.default_rng(14)
         heights = []
@@ -172,7 +168,7 @@ def test_camera_height_dr_and_legacy_evaluation():
 
 def test_state_and_visual_use_identical_seeded_physics_randomization():
     options = {"dynamics_dr": True, "actuator_dr": True}
-    with SO101GoalEnv(**options) as state, SO101VisionEnv(visual_dr=True, **options) as visual:
+    with FrameEnv(**options) as state, VisualFrameEnv(visual_dr=True, **options) as visual:
         assert state.world.renderer is None
         for seed in (42, 43, 42):
             state_obs, _ = state.reset(seed=seed)
@@ -199,12 +195,12 @@ def test_state_and_visual_use_identical_seeded_physics_randomization():
 
 def test_visual_dr_changes_rgb_with_reproducible_resets():
     action = np.full(6, 0.2, dtype=np.float32)
-    with SO101VisionEnv() as env:
+    with VisualFrameEnv() as env:
         nominal, _ = env.reset(seed=42)
         for _ in range(3):
             nominal_step, nominal_reward, *_ = env.step(action)
 
-    with SO101VisionEnv(visual_dr=True) as env:
+    with VisualFrameEnv(visual_dr=True) as env:
         first, _ = env.reset(seed=42)
         model = env.world.model
         parameters = (
@@ -234,14 +230,14 @@ def test_visual_dr_changes_rgb_with_reproducible_resets():
 
 
 def test_cube_dynamics_dr_keeps_seeded_appearance_and_changes_contact_friction():
-    with SO101VisionEnv(visual_dr=True) as env:
+    with VisualFrameEnv(visual_dr=True) as env:
         nominal, _ = env.reset(seed=42)
         world = env.world
         mass = world.model.body_mass[world.cube_body]
         inertia = world.model.body_inertia[world.cube_body].copy()
         friction = world.model.geom_friction.copy()
 
-    with SO101VisionEnv(visual_dr=True, dynamics_dr=True) as env:
+    with VisualFrameEnv(visual_dr=True, dynamics_dr=True) as env:
         first, _ = env.reset(seed=42)
         for key in ("achieved_goal", "desired_goal"):
             np.testing.assert_array_equal(first[key], nominal[key])
@@ -277,14 +273,14 @@ def test_cube_dynamics_dr_keeps_seeded_appearance_and_changes_contact_friction()
 
 def test_actuator_dr_rescales_native_servo_gains_with_an_independent_seed():
     options = {"visual_dr": True, "dynamics_dr": True}
-    with SO101VisionEnv(**options) as env:
+    with VisualFrameEnv(**options) as env:
         previous, _ = env.reset(seed=42)
         model = env.world.model
         mass = model.body_mass.copy()
         friction = model.geom_friction.copy()
         force_range = model.actuator_forcerange.copy()
 
-    with SO101VisionEnv(**options, actuator_dr=True) as env:
+    with VisualFrameEnv(**options, actuator_dr=True) as env:
         first, _ = env.reset(seed=42)
         for key in ("achieved_goal", "desired_goal"):
             np.testing.assert_array_equal(first[key], previous[key])
@@ -334,17 +330,15 @@ def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder(external_d
         actor_observations=actor_obs,
     )
     options = {
-        "future_k": 0,
-        "terminal_success": True,
         "actor_shapes": {k: (v.shape[1:], v.dtype) for k, v in actor_obs.items()},
     }
-    replay = FutureGoalReplayBuffer(37, 3, 6, 4, 4, **options)
+    replay = ReplayBuffer(37, 3, 6, 4, 4, **options)
     replay.add_episode(demo)
-    restored = FutureGoalReplayBuffer(37, 3, 6, 4, 4, **options)
+    restored = ReplayBuffer(37, 3, 6, 4, 4, **options)
     restored.load_state_dict(replay.state_dict())
-    config = RLPDConfig(hidden_dims=(16,), num_critics=2, utd_ratio=4)
+    config = RLPDConfig(hidden_dims=(16,), num_critics=2, utd_ratio=1)
     agent = RLPDAgent(40, 6, config, actor=VisionActor(6, config, external_depth=external_depth))
-    batch = sample_goal_batch(restored, replay, 4, 0.5, config.utd_ratio, agent.device)
+    batch = sample_goal_batch(restored, replay, 4, agent.device)
     steps = batch["state"][:, 0].long()
     torch.testing.assert_close(batch["rgb"], torch.from_numpy(rgb)[steps])
     torch.testing.assert_close(batch["next_rgb"], torch.from_numpy(rgb)[steps + 1])
@@ -360,4 +354,4 @@ def test_visual_replay_preserves_frame_pairs_and_rlpd_updates_encoder(external_d
         assert torch.count_nonzero(agent.actor.depth_kernel) > 0
     assert all(np.isfinite(value) for value in metrics.values())
     assert not torch.equal(before, agent.actor.encoder[0].weight)
-    assert agent.critic_updates == 4 and agent.actor_updates == 1
+    assert agent.critic_updates == 1 and agent.actor_updates == 1

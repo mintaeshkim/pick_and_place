@@ -5,12 +5,12 @@ import mujoco
 import numpy as np
 import pytest
 
-from envs.so101_state.env import SO101_CONTROL, SO101GoalEnv
-from envs.so101_vision.scene import RENDER_SIZES, make_scene, render_views
+from task.env import SO101_CONTROL, FrameEnv
+from task.world import RENDER_SIZES
 
 
 def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
-    env = SO101GoalEnv()
+    env = FrameEnv()
     world = env.world
     walls = np.flatnonzero(
         (world.model.geom_bodyid == world.frame_body) & (world.model.geom_contype != 0)
@@ -61,7 +61,7 @@ def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
 
 
 def test_cube_footprint_uses_the_rotated_physical_opening() -> None:
-    with SO101GoalEnv() as env:
+    with FrameEnv() as env:
         env.reset(seed=8)
         world = env.world
         world.reset(env.goal_xyz, env.goal_xyz, cube_yaw_deg=5, frame_yaw_deg=5)
@@ -79,7 +79,7 @@ def test_cube_footprint_uses_the_rotated_physical_opening() -> None:
 
 @pytest.mark.parametrize("picked", [False, True])
 def test_settled_cube_in_frame_terminates_only_after_lift(picked) -> None:
-    with SO101GoalEnv() as env:
+    with FrameEnv() as env:
         env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.015]})
         world = env.world
         cube_position = world.data.qpos[world.cube_qadr : world.cube_qadr + 3]
@@ -103,7 +103,7 @@ def test_settled_cube_in_frame_terminates_only_after_lift(picked) -> None:
 
 
 def test_environment_reset_and_step_use_cube_state() -> None:
-    with SO101GoalEnv() as env:
+    with FrameEnv() as env:
         table = env.world.model.geom("table")
         np.testing.assert_allclose(
             [table.pos[0] - table.size[0], table.pos[0] + table.size[0]],
@@ -124,7 +124,7 @@ def test_environment_reset_and_step_use_cube_state() -> None:
 
 
 def test_seed_reproduces_cube_and_goal() -> None:
-    env = SO101GoalEnv()
+    env = FrameEnv()
     _, first = env.reset(seed=11)
     _, second = env.reset(seed=11)
 
@@ -138,14 +138,14 @@ def test_seed_reproduces_cube_and_goal() -> None:
 
 
 def test_vision_scene_renders_both_rgb_views() -> None:
-    with make_scene() as env:
+    with FrameEnv(render_mode="rgb_array", image_size=RENDER_SIZES["external"]) as env:
         env.reset(seed=3)
         model = env.world.model
         assert model.camera("wrist_cam").fovy.item() == 73.5
         assert model.camera("scene_camera").fovy.item() == 43.2
         assert model.camera("scene_camera").pos[2] == pytest.approx(0.42)
         assert env.world.frame_body is not None
-        views = render_views(env, RENDER_SIZES)
+        views = env.world.render_views(RENDER_SIZES)
         assert views.keys() == {"wrist", "external"}
         for name, rgb in views.items():
             assert rgb.shape == (*RENDER_SIZES[name], 3)
@@ -153,12 +153,12 @@ def test_vision_scene_renders_both_rgb_views() -> None:
 
 
 def test_lego_details_preserve_mass_and_do_not_participate_in_contact(monkeypatch) -> None:
-    from envs.so101_state import simulation
+    from task import world as simulation
 
-    decorated = simulation.build_model(with_frame=True)
+    decorated = simulation.build_model()
     monkeypatch.setattr(simulation, "add_cube_details", lambda *_: None)
     monkeypatch.setattr(simulation, "add_frame_details", lambda *_: None)
-    plain = simulation.build_model(with_frame=True)
+    plain = simulation.build_model()
     np.testing.assert_array_equal(decorated.body_mass, plain.body_mass)
     np.testing.assert_array_equal(decorated.body_inertia, plain.body_inertia)
     assert decorated.body("cube").mass.item() == pytest.approx(0.014)
@@ -179,7 +179,7 @@ def test_lego_details_preserve_mass_and_do_not_participate_in_contact(monkeypatc
 
 def test_simulator_applies_measured_command_latency() -> None:
     control = replace(SO101_CONTROL, joint_command_latency_s=(2 / SO101_CONTROL.fps,) * 5)
-    env = SO101GoalEnv(control=control)
+    env = FrameEnv(control=control)
     env.reset(seed=1)
     initial_goal = env.world.data.ctrl[env.world.actuators].copy()
     action = np.array([1, 0, 0, 0, 0, -0.4], dtype=np.float32)
@@ -194,7 +194,7 @@ def test_simulator_applies_measured_command_latency() -> None:
 
 
 def test_native_position_actuator_tracks_a_slow_ramp_without_reversing() -> None:
-    env = SO101GoalEnv()
+    env = FrameEnv()
     env.reset(seed=0)
     world = env.world
     initial = world.data.ctrl[world.actuators].copy()

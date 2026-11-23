@@ -20,12 +20,15 @@ dev = ["pytest>=8.3", "ruff>=0.8"]
 hardware = ["lerobot[feetech]>=0.7,<0.8"]
 train = ["torch>=2.4"]
 
+[tool.setuptools]
+py-modules = ["config", "train", "eval", "deploy"]
+
 [tool.setuptools.packages.find]
-include = ["agent", "agent.*", "envs", "envs.*"]
+include = ["task", "demos", "rl", "robot"]
 namespaces = false
 
 [tool.setuptools.package-data]
-"envs.so101_vision" = [
+"task" = [
   "assets/*.xml",
   "assets/robotstudio_so101/*.xml",
   "assets/robotstudio_so101/LICENSE",
