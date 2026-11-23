@@ -4,8 +4,8 @@ import cv2
 import numpy as np
 import pytest
 
-from envs.so101_vision.realsense import RGB_PROFILES, find_rgb_stream
-from scripts import check_realsense
+from robot import check_camera as check_realsense
+from robot.cameras import RGB_PROFILES, find_rgb_stream
 
 
 def test_summary_uses_full_window_and_distinguishes_missing_repeated_and_reset_frames():

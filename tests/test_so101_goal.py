@@ -1,18 +1,17 @@
 import json
-import sys
 from dataclasses import asdict
 
 import numpy as np
 import pytest
 
-from envs.so101_state.config import ControlConfig
-from envs.so101_state.demos import DemoDataset, DemoEpisode
-from envs.so101_state.env import SO101_CONTROL, SO101_GOAL_SPEC, SO101GoalEnv
-from envs.so101_state.kinematics import MujocoIK
-from envs.so101_state.normalization import JointPolicyCodec
-from envs.so101_state.randomization import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
-from envs.so101_state.simulation import HOME, build_model
-from scripts import train_so101_rlpd
+import train
+from config import SO101_GOAL_SPEC, ControlConfig
+from demos.dataset import DemoDataset, DemoEpisode, DemoSource
+from demos.ik import MujocoIK
+from robot.control import JointPolicyCodec
+from task.dr import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
+from task.env import SO101_CONTROL, FrameEnv
+from task.world import HOME, build_model
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
@@ -50,7 +49,7 @@ def test_ik_limits_consecutive_command_acceleration() -> None:
 
 
 def test_goal_environment_uses_deployable_contract() -> None:
-    env = SO101GoalEnv()
+    env = FrameEnv()
     observation, _ = env.reset(seed=4)
     state = observation["observation"]
 
@@ -66,7 +65,7 @@ def test_goal_environment_uses_deployable_contract() -> None:
 
 
 def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
-    env = SO101GoalEnv()
+    env = FrameEnv()
     env.reset(seed=2)
     world = env.world
     initial = world.data.ctrl[world.actuators].copy()
@@ -103,7 +102,7 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
 
 
 def test_joint_targets_keep_position_bounds_and_use_native_position_actuators() -> None:
-    env = SO101GoalEnv()
+    env = FrameEnv()
     env.reset(seed=0)
     world = env.world
     env.joint_controller.reset(np.asarray(SO101_CONTROL.joint_max_deg))
@@ -141,36 +140,21 @@ def test_state_trainer_records_dr_ranges_without_overwriting_them_with_cli_flags
             "source": "sim",
             "scene": "vision",
             "goal_type": "frame",
+            "initial_yaw_range_deg": 5.0,
             "action_mode": SO101_CONTROL.joint_action_mode,
             "control_config": json.loads(json.dumps(asdict(SO101_CONTROL))),
         },
     )
-    DemoDataset((episode,)).save(demos)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "train_so101_rlpd",
-            "--demos",
-            str(demos),
-            "--run-dir",
-            str(run),
-            "--num-envs",
-            "1",
-            "--device",
-            "cpu",
-            "--dynamics-dr",
-            "--actuator-dr",
-        ],
-    )
+    DemoDataset((episode,) * 100).save(demos)
+    from unittest.mock import Mock, patch
 
-    def collect_once(env, *args, **kwargs):
-        env.reset(seed=42)
-        assert env.dynamics is not None and env.actuation is not None
-        return run / "checkpoint.pt"
-
-    monkeypatch.setattr(train_so101_rlpd, "train_goal_agent", collect_once)
-    train_so101_rlpd.main()
+    run.mkdir()
+    monkeypatch.setattr(train, "RLPDAgent", lambda *a, **kw: None)
+    monkeypatch.setattr(train.gym.vector, "AsyncVectorEnv", lambda *a, **kw: Mock())
+    monkeypatch.setattr(train, "train_loop", lambda *a, **kw: None)
+    with patch.object(DemoDataset, "load", wraps=DemoDataset.load) as read:
+        train.train_stage("state", DemoSource.load(demos), run)
+    assert read.call_count == 1
     config = json.loads((run / "run_config.json").read_text())
     assert config["dynamics_dr"] == {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": 0.014}
     assert config["actuator_dr"] == {

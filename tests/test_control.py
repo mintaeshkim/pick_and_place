@@ -1,10 +1,9 @@
 import numpy as np
 import pytest
 
-from envs.so101_state.contracts import JointAction
-from envs.so101_state.control import JointTargetController
-from envs.so101_state.env import SO101_CONTROL, SO101GoalEnv
-from envs.so101_state.hardware import LeRobotSO101
+from robot.control import JointAction, JointTargetController
+from robot.hardware import LeRobotSO101
+from task.env import SO101_CONTROL, FrameEnv
 
 
 def test_command_relative_controller_brakes_at_joint_bounds() -> None:
@@ -38,7 +37,7 @@ def test_hardware_and_simulator_issue_the_same_command_sequence() -> None:
             return action
 
     config = SO101_CONTROL
-    env = SO101GoalEnv(control=config)
+    env = FrameEnv(control=config)
     robot = LeRobotSO101.__new__(LeRobotSO101)
     robot.robot = Driver()
     controller = JointTargetController(config)
