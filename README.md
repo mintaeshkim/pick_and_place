@@ -2,9 +2,16 @@
 
 An SO-101 learns to lift a red LEGO cube and leave it inside a green frame. In MuJoCo, it learns from demonstrations and its own attempts using goal-conditioned RLPD. A teacher sees the simulator state; the policy it teaches runs on the real arm using two cameras, joint feedback and recent commands. No cube coordinates are needed on the robot.
 
-## Try the included policy in simulation
+## Try a pretrained RGB policy in simulation
 
-The [included RGB policy](data/deployment/visual_actor_800000.pt) runs on CPU. No robot or training is needed. With Conda installed:
+Both actors run on CPU. No robot or training is needed. These are the best checkpoints from two runs, scored on the same 100 MuJoCo evaluation seeds (1,000,000–1,000,099), not on hardware.
+
+| RGB policy | State teacher | Lift | Placement |
+|---|---:|---:|---:|
+| [870k · pre-refactor](data/deployment/visual_actor_870000.pt) | 215k | 97/100 | 97/100 |
+| [820k · post-refactor](data/deployment/visual_actor_820000.pt) | 350k | 95/100 | 92/100 |
+
+With Conda installed:
 
 ```bash
 git clone https://github.com/mintaeshkim/pick_and_place.git
@@ -13,13 +20,14 @@ conda env create -f environment.yml
 conda activate so101
 ```
 
-Run all commands from the repo root. On a headless NVIDIA server, set `export MUJOCO_GL=egl` first.
+From the repo root, choose a policy to evaluate. On a headless NVIDIA server, set `export MUJOCO_GL=egl` first.
 
 ```bash
-python eval.py --policy data/deployment/visual_actor_800000.pt --output runs/eval_800k
+python eval.py --policy data/deployment/visual_actor_870000.pt --output runs/eval_870k
+python eval.py --policy data/deployment/visual_actor_820000.pt --output runs/eval_820k
 ```
 
-Open `runs/eval_800k/evaluation.json` for lift and placement rates on 100 fixed seeds (1,000,000–1,000,099). To save both camera views of one episode, add `--record-seeds 1000000` (requires FFmpeg). Choose a new output directory for each evaluation.
+Open `evaluation.json` in the output directory for lift and placement rates. To save both camera views of one episode, add `--record-seeds 1000000` (requires FFmpeg). Choose a new output directory for each evaluation.
 
 ## Train your own policy
 
@@ -51,7 +59,7 @@ Use `--resume` to continue an interrupted stage, `--run-root` for a new experime
 
 ## Deploy on a real SO-101
 
-Use the included RGB policy or copy your exported `policy.pt` to the robot computer. **Start each new policy or camera setup with a read-only check.**
+The example below uses the [original 800k RGB policy](data/deployment/visual_actor_800000.pt). To use either actor above or your own exported `policy.pt`, change `--policy` to its path on the robot computer. **Start each new policy or camera setup with a read-only check.**
 
 ### 1. Connect the arm and match the scene
 
@@ -73,7 +81,7 @@ If this follower is not yet calibrated, run `lerobot-calibrate --robot.type=so10
 
 ### 2. Run a five-second read-only check
 
-Replace the port and camera IDs below with yours (on macOS, use the listed `/dev/cu.*` port). To try your own policy, also change `--policy`. Paste the helper into your terminal. Support the arm when it connects: the driver briefly cycles torque even in read-only mode.
+Replace the port and camera IDs below with yours (on macOS, use the listed `/dev/cu.*` port). Paste the helper into your terminal. Support the arm when it connects: the driver briefly cycles torque even in read-only mode.
 
 ```bash
 so101_trial() {
