@@ -1,49 +1,107 @@
 # SO-101 Pick and Place
 
-Teach an SO-101 to lift a red cube and leave it inside a green LEGO frame. First an agent learns from simulator state; then it teaches a policy that uses cameras and joint feedback. Only the visual policy runs on the real arm.
+An SO-101 learns to lift a red LEGO cube and leave it inside a green frame. In MuJoCo, it learns from demonstrations and its own attempts using goal-conditioned RLPD. A teacher sees the simulator state; the policy it teaches runs on the real arm using two cameras, joint feedback and recent commands. No cube coordinates are needed on the robot.
 
-## Setup
+## Try the included policy in simulation
+
+The [included RGB policy](data/deployment/visual_actor_800000.pt) runs on CPU. No robot or training is needed. With Conda installed:
 
 ```bash
+git clone https://github.com/mintaeshkim/pick_and_place.git
+cd pick_and_place
 conda env create -f environment.yml
 conda activate so101
 ```
 
-Run the commands below from the repo root. Training uses a CUDA GPU. On headless Linux, set `export MUJOCO_GL=egl`. Recording videos requires FFmpeg.
-
-## Train
+Run all commands from the repo root. On a headless NVIDIA server, set `export MUJOCO_GL=egl` first.
 
 ```bash
-python train.py demos   # Collect 100 successful demos and render both cameras once
-python train.py state   # Train for 500k transitions; export the best teacher
-python train.py rgb     # Train a visual policy from scratch for 1M transitions
-python train.py rgbd    # Optional second run: same teacher and demos, plus external depth
+python eval.py --policy data/deployment/visual_actor_800000.pt --output runs/eval_800k
 ```
 
-- **Demos:** [collect](demos/collect.py) 100 successes across the four sides of the frame, starting at seed 50,000. Collection uses nominal physics. [Render and validate](demos/dataset.py) one visually randomized RGB-D cache: RGB uses its two color views; RGB-D also uses external depth. Existing data in `data/so101-dr-from-scratch/` is reused, not overwritten.
-- **Training:** 8 environments, UTD 1, half demo and half online samples. State randomizes mass, friction and actuator gains from the start. Visual adds camera and lighting variation; teacher weight stays at 1.0. Both use 25 Hz control and 40 ms simulated command delay.
-- **Outputs:** `runs/final/state/teacher.pt`, `runs/final/rgb/policy.pt` and `runs/final/rgbd/policy.pt`. Each is exported from its best checkpoint by placement success, then lift on ties. Use `--run-root` for a separate experiment, `--teacher` to select a different state teacher, or `--resume` to continue a stopped stage.
+Open `runs/eval_800k/evaluation.json` for lift and placement rates on 100 fixed seeds (1,000,000–1,000,099). To save both camera views of one episode, add `--record-seeds 1000000` (requires FFmpeg). Choose a new output directory for each evaluation.
 
-To follow one training run, read [train.py](train.py) (build the environment and learner) → [rl/loop.py](rl/loop.py) (collect experience and sample batches) → [rl/rlpd.py](rl/rlpd.py) (update the critic and actor). All three stages share this path.
+## Train your own policy
 
-The [scene and cameras](task/world.py), [domain randomization](task/dr.py), and [joint command used in both sim and deployment](robot/control.py) each live in one file. Training lengths and intervals are in [config.py](config.py).
-
-## Evaluate
+On a CUDA GPU, run these in order:
 
 ```bash
-python eval.py --record-seeds 1000000 1000001                  # Default: best RGB checkpoint
-python eval.py --checkpoint runs/final/rgbd/best_checkpoint.pt  # Same 100 seeds: 1000000–1000099
-python eval.py --compare runs/final/rgb runs/final/rgbd         # Compare existing training logs
+python train.py demos   # Collect 100 successful demos and render the camera views
+python train.py state   # Train the state teacher for 500k transitions
+python train.py rgb     # Train the two-camera RGB policy for 1M transitions
 ```
 
-[eval.py](eval.py) uses the same rollout loop as training. Results and requested videos go to a new `eval/` directory beside the visual weights. Use `--policy` for an exported actor. To save a comparison at matching steps, add `--output NEW_DIR` to the `--compare` command above.
+For RGB-D, replace the last command with `python train.py rgbd`. It uses the same demos and teacher; only the external camera adds depth. The demos cover all four sides of the frame and are cached in `data/so101-dr-from-scratch/`.
 
-## Deploy
+The best state teacher is saved to `runs/final/state/teacher.pt`. The policy to deploy is `runs/final/rgb/policy.pt` or `runs/final/rgbd/policy.pt`. Best means highest placement rate, then highest lift rate on ties.
 
 ```bash
-python deploy.py --policy data/deployment/visual_actor_800000.pt \
-  --wrist uvc:0 --external realsense:SERIAL --port /dev/ttyACM0 \
-  --robot-id my_follower --steps 25 --output data/deployment/dry_001
+python eval.py                                           # Evaluate the best trained RGB checkpoint
+python eval.py --compare runs/final/rgb runs/final/rgbd  # Compare logs if you trained both
 ```
 
-Replace the camera and port IDs with your own. The [included 800k actor](data/deployment/visual_actor_800000.pt) uses RGB; you can also pass a newly trained `policy.pt`. [deploy.py](deploy.py) sends **no position commands without `--execute`**. Follow the [hardware setup and first-motion guide](DEPLOY.md) before enabling motion.
+<details>
+<summary>Training settings and options</summary>
+
+Both stages use 8 environments, one update per transition after warmup (UTD 1), and batches split evenly between demos and online experience. Mass, friction and actuator gains vary from the start. Visual training also varies the cameras, lighting and colors; its teacher weight is fixed at 1.0. The control rate is 25 Hz with a 40 ms simulated command delay.
+
+Use `--resume` to continue an interrupted stage, `--run-root` for a new experiment, or `--teacher` to select a different state teacher. See [config.py](config.py) for defaults and [rl/loop.py](rl/loop.py) for the training loop.
+
+</details>
+
+## Deploy on a real SO-101
+
+Use the included RGB policy or copy your exported `policy.pt` to the robot computer. **Start each new policy or camera setup with a read-only check.**
+
+### 1. Connect the arm and match the scene
+
+Connect the follower’s USB and motor power, a wrist webcam (640×360) and an external RealSense D435i (640×480), both at 30 fps. Install the [RealSense Python binding](https://github.com/realsenseai/librealsense/tree/master/wrappers/python) (`pyrealsense2`) in the `so101` environment, then identify your devices:
+
+```bash
+python -m pip install -e '.[hardware]'
+python -m serial.tools.list_ports -v                      # Follower port
+lerobot-find-cameras opencv --output-dir runs/camera_ids  # Wrist camera index
+python -m robot.check_camera --list                       # RealSense serial number
+```
+
+If this follower is not yet calibrated, run `lerobot-calibrate --robot.type=so101_follower --robot.port=YOUR_PORT --robot.id=my_follower` with its port. Use the same calibration ID below.
+
+- **Arm:** Use teleoperation to set shoulder pan 0°, shoulder lift −43°, elbow flex 38°, wrist flex 55°, wrist roll 0°, and gripper opening 30/100. Exit teleoperation. The runner does not home the arm.
+- **Table:** Center the frame about 24 cm in front of the base on a white tabletop. Place the 14 g cube about 9 cm to one side of the frame center. Match the views below: wrist left, external right.
+
+![Simulated starting pose as seen by the wrist and external cameras](data/deployment/sim_home_wrist_external.png)
+
+### 2. Run a five-second read-only check
+
+Replace the port and camera IDs below with yours (on macOS, use the listed `/dev/cu.*` port). To try your own policy, also change `--policy`. Paste the helper into your terminal. Support the arm when it connects: the driver briefly cycles torque even in read-only mode.
+
+```bash
+so101_trial() {
+  python deploy.py --policy data/deployment/visual_actor_800000.pt \
+    --port /dev/ttyACM0 --robot-id my_follower \
+    --wrist uvc:0 --external realsense:YOUR_SERIAL "$@"
+}
+
+so101_trial --steps 125 --output runs/hardware/dry_001
+```
+
+Before enabling motion, check `runs/hardware/dry_001/`:
+
+- `session.json`: status is `completed`, `commands_sent` is 0, `read_hz` is near 25, and `initial_measured` matches the start pose.
+- `wrist_actor.png` and `external_actor.png`: the views are not swapped and the framing matches the reference.
+
+### 3. Try one second of motion, then a full episode
+
+**There is no collision check against the table or frame.** Joint speed and acceleration are limited. Watch the clearance and keep the motor power switch within reach. `Ctrl+C` stops new commands but leaves torque enabled; support the arm before cutting power.
+
+```bash
+so101_trial --execute --steps 25 --output runs/hardware/motion_001
+```
+
+If the arm moved in the expected direction without a collision, restore the starting pose and cube position, exit teleoperation, then run the 10-second episode:
+
+```bash
+so101_trial --execute --steps 250 --output runs/hardware/trial_001
+```
+
+Judge success by eye: the cube was lifted and now rests fully inside the frame, clear of the gripper (in simulation, the speed limit for success is 10 mm/s). Hardware does not stop automatically on success. Use a fresh output directory for every trial.
