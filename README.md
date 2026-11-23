@@ -8,8 +8,8 @@ Both actors run on CPU. No robot or training is needed. These are the best check
 
 | RGB policy | State teacher | Lift | Placement |
 |---|---:|---:|---:|
-| [870k · pre-refactor](data/deployment/visual_actor_870000.pt) | 215k | 97/100 | 97/100 |
-| [820k · post-refactor](data/deployment/visual_actor_820000.pt) | 350k | 95/100 | 92/100 |
+| [870k · pre-refactor · 97% placement](data/deployment/visual_actor_870000_placement97pct.pt) | 215k | 97/100 | 97/100 |
+| [820k · post-refactor · 92% placement](data/deployment/visual_actor_820000_placement92pct.pt) | 350k | 95/100 | 92/100 |
 
 With Conda installed:
 
@@ -23,8 +23,8 @@ conda activate so101
 From the repo root, choose a policy to evaluate. On a headless NVIDIA server, set `export MUJOCO_GL=egl` first.
 
 ```bash
-python eval.py --policy data/deployment/visual_actor_870000.pt --output runs/eval_870k
-python eval.py --policy data/deployment/visual_actor_820000.pt --output runs/eval_820k
+python eval.py --policy data/deployment/visual_actor_870000_placement97pct.pt --output runs/eval_870k
+python eval.py --policy data/deployment/visual_actor_820000_placement92pct.pt --output runs/eval_820k
 ```
 
 Open `evaluation.json` in the output directory for lift and placement rates. To save both camera views of one episode, add `--record-seeds 1000000` (requires FFmpeg). Choose a new output directory for each evaluation.
