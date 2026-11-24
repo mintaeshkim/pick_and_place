@@ -1,5 +1,6 @@
 """Latest-frame capture from UVC or RealSense cameras; only the external view can add depth."""
 
+import sys
 import threading
 import time
 from contextlib import ExitStack
@@ -187,7 +188,13 @@ class RGBCamera:
                 self.resources.callback(sensor.stop)
             else:
                 address = int(self.address) if self.address.isdecimal() else self.address
-                self.capture = cv2.VideoCapture(address)
+                # Match the DirectShow indices used to identify Windows webcams.
+                backend = (
+                    cv2.CAP_DSHOW
+                    if sys.platform == "win32" and isinstance(address, int)
+                    else cv2.CAP_ANY
+                )
+                self.capture = cv2.VideoCapture(address, backend)
                 self.thread = None
                 self.resources.callback(self._stop_uvc)
                 if not self.capture.isOpened():
