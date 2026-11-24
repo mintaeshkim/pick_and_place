@@ -1,0 +1,202 @@
+[
+  {
+    "host_monotonic_ns": 569385286294800,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569385537945500,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569385789764900,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569386043334400,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569386296199800,
+    "temperature_raw": 42,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569386547887300,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569386800639900,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569387052330100,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569387304346000,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569387555766100,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569387807778400,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569388059759400,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569388311164100,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569388563084700,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569388814817000,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569389066602300,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569389318351900,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569389569877700,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569389821425500,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569390072957600,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569390324822300,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569390576715000,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569390828546400,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569391080129500,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569391332105300,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569391584324700,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569391835985900,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569392087774200,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569392339923100,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569392592625000,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569392844525400,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569393096233800,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569393348113900,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569393599521800,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569393851793300,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569394103348800,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569394355230500,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569394608083200,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569394860944700,
+    "temperature_raw": 38,
+    "current_raw": 0
+  },
+  {
+    "host_monotonic_ns": 569395113589900,
+    "temperature_raw": 38,
+    "current_raw": 0
+  }
+]

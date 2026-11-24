@@ -1,0 +1,5 @@
+Open index.html for the three-policy deployment report.
+policies/ contains copied raw logs, previews and derived step CSVs, grouped by policy and calibration cohort.
+Completed sessions are not labelled as hardware successes. See outcome_labels.csv.
+Use manifest.json to check whether this bundle contains completed execute-mode trials only.
+The 800k sessions are historical; no current-calibration 800k trial was found.

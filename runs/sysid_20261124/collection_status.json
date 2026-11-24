@@ -1,0 +1,313 @@
+{
+  "status": "collection_incomplete",
+  "completed_coverage": [
+    "settings inspection",
+    "stationary baseline",
+    "standard step tests for five arm joints",
+    "sweeps for shoulder_pan, elbow_flex, wrist_flex, wrist_roll, gripper",
+    "two-trial gripper timing",
+    "four-cycle shoulder-pan friction check"
+  ],
+  "gaps": [
+    "shoulder_lift sweep failed tracking-error limit; do not repeat unchanged",
+    "completed gripper timing has two trials; previous session had four"
+  ],
+  "limitations": [
+    "strict retests failed initial/return pose checks",
+    "several rise/settling metrics not reached",
+    "intermittent gripper temperature-stop readings remain unexplained",
+    "sweep velocity/acceleration estimates describe achieved response under these conditions, not hardware maxima"
+  ],
+  "runs": [
+    {
+      "directory": "open_close_timing_gripper_20261124_005354_247983",
+      "mode": "gripper",
+      "joints": [
+        "gripper"
+      ],
+      "trials": 4,
+      "completed": false,
+      "error": "RuntimeError: Temperature stop on gripper: raw=55"
+    },
+    {
+      "directory": "open_close_timing_gripper_20261124_005707_910649",
+      "mode": "gripper",
+      "joints": [
+        "gripper"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "position_settings_inspection_all_joints_20261124_001614_495881",
+      "mode": "inspect",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "position_settings_inspection_all_joints_20261124_001922_014662",
+      "mode": "inspect",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "position_settings_inspection_all_joints_20261124_003230_133912",
+      "mode": "inspect",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "position_settings_inspection_all_joints_20261124_005507_067406",
+      "mode": "inspect",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "slow_motion_friction_check_shoulder_pan_20261124_010935_218745",
+      "mode": "friction",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 4,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "stationary_vibration_all_joints_20261124_001717_828617",
+      "mode": "baseline",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "step_response_latency_elbow_flex_20261124_004932_136400",
+      "mode": "step",
+      "joints": [
+        "elbow_flex"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "step_response_latency_shoulder_lift_20261124_004711_533555",
+      "mode": "step",
+      "joints": [
+        "shoulder_lift"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "KeyboardInterrupt: "
+    },
+    {
+      "directory": "step_response_latency_shoulder_lift_20261124_004742_939948",
+      "mode": "step",
+      "joints": [
+        "shoulder_lift"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "step_response_latency_shoulder_pan_20261124_004134_103398",
+      "mode": "step",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "step_response_latency_shoulder_pan_20261124_004255_447464",
+      "mode": "step",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 20,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "step_response_latency_wrist_flex_20261124_005042_513631",
+      "mode": "step",
+      "joints": [
+        "wrist_flex"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "step_response_latency_wrist_roll_20261124_005242_353633",
+      "mode": "step",
+      "joints": [
+        "wrist_roll"
+      ],
+      "trials": 2,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "velocity_acceleration_sweep_elbow_flex_20261124_010058_705830",
+      "mode": "sweep",
+      "joints": [
+        "elbow_flex"
+      ],
+      "trials": 3,
+      "completed": false,
+      "error": "RuntimeError: Temperature stop on gripper: raw=53"
+    },
+    {
+      "directory": "velocity_acceleration_sweep_elbow_flex_20261124_010209_617121",
+      "mode": "sweep",
+      "joints": [
+        "elbow_flex"
+      ],
+      "trials": 3,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "velocity_acceleration_sweep_gripper_20261124_010744_580929",
+      "mode": "sweep",
+      "joints": [
+        "gripper"
+      ],
+      "trials": 1,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "velocity_acceleration_sweep_shoulder_lift_20261124_005946_390500",
+      "mode": "sweep",
+      "joints": [
+        "shoulder_lift"
+      ],
+      "trials": 3,
+      "completed": false,
+      "error": "RuntimeError: Tracking error exceeded limit on shoulder_lift"
+    },
+    {
+      "directory": "velocity_acceleration_sweep_shoulder_pan_20261124_005831_236557",
+      "mode": "sweep",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 3,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "velocity_acceleration_sweep_wrist_flex_20261124_010415_498733",
+      "mode": "sweep",
+      "joints": [
+        "wrist_flex"
+      ],
+      "trials": 3,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "velocity_acceleration_sweep_wrist_roll_20261124_010548_729737",
+      "mode": "sweep",
+      "joints": [
+        "wrist_roll"
+      ],
+      "trials": 3,
+      "completed": true,
+      "error": null
+    },
+    {
+      "directory": "verified_step_response_latency_elbow_flex_20261124_003055_951403",
+      "mode": "retest",
+      "joints": [
+        "elbow_flex"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on elbow_flex: last=15.209, target=12.835; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    },
+    {
+      "directory": "verified_step_response_latency_gripper_20261124_003514_286166",
+      "mode": "retest",
+      "joints": [
+        "gripper"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on gripper: last=29.056, target=28.785; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    },
+    {
+      "directory": "verified_step_response_latency_gripper_negative_20261124_003716_171889",
+      "mode": "retest",
+      "joints": [
+        "gripper"
+      ],
+      "trials": 1,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on gripper: last=28.785, target=29.056; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    },
+    {
+      "directory": "verified_step_response_latency_shoulder_lift_20261124_003357_009766",
+      "mode": "retest",
+      "joints": [
+        "shoulder_lift"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on shoulder_lift: last=5.846, target=5.407; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    },
+    {
+      "directory": "verified_step_response_latency_shoulder_pan_20261124_002402_261957",
+      "mode": "retest",
+      "joints": [
+        "shoulder_pan"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on shoulder_pan: last=-0.352, target=-0.791; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    },
+    {
+      "directory": "verified_step_response_latency_wrist_flex_20261124_002923_908713",
+      "mode": "retest",
+      "joints": [
+        "wrist_flex"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on wrist_flex: last=-6.725, target=-7.868; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    },
+    {
+      "directory": "verified_step_response_latency_wrist_roll_20261124_002635_265698",
+      "mode": "retest",
+      "joints": [
+        "wrist_roll"
+      ],
+      "trials": 2,
+      "completed": false,
+      "error": "RuntimeError: Starting/return pose check failed on wrist_roll: last=-1.890, target=-2.330; need error <= 0.25 and stable readings for 1.0s within 8.0s. Keep gains and tolerance unchanged; review the saved readback and position data."
+    }
+  ]
+}

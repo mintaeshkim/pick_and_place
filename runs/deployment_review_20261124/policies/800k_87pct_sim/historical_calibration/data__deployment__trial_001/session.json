@@ -1,0 +1,397 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-11-21T00:17:02.048887+00:00",
+  "mode": "execute",
+  "status": "completed",
+  "requested_hz": 25,
+  "planned_steps": 250,
+  "max_frame_age_ms": 100,
+  "policy": {
+    "schema_version": 1,
+    "format": "so101_visual_joint_actor",
+    "training_step": 800000,
+    "agent_config": {
+      "hidden_dims": [
+        256,
+        256
+      ],
+      "gamma": 0.98,
+      "tau": 0.005,
+      "actor_lr": 0.0003,
+      "critic_lr": 0.0003,
+      "alpha_lr": 0.0003,
+      "initial_alpha": 0.2,
+      "target_entropy": null,
+      "log_std_min": -5.0,
+      "log_std_max": 2.0,
+      "num_critics": 10,
+      "target_subset_size": 2,
+      "utd_ratio": 4
+    },
+    "joint_order": [
+      "shoulder_pan",
+      "shoulder_lift",
+      "elbow_flex",
+      "wrist_flex",
+      "wrist_roll",
+      "gripper"
+    ],
+    "source_sha256": "4e239ba28d5d9b717acf5c6ec4825d8adacd97648f66a18f50738b49562710dc",
+    "render_config": {
+      "msaa_samples": 4,
+      "shadows": true,
+      "appearance": "white-lego-v3"
+    },
+    "domain_randomization": {
+      "visual_dr": {
+        "camera_translation_m": {
+          "wrist": 0.003,
+          "external": 0.01
+        },
+        "camera_rotation_deg": 3.0,
+        "camera_fovy_deg": 2.0,
+        "light_scale": [
+          0.9,
+          1.1
+        ],
+        "rgb_gain": [
+          0.9,
+          1.1
+        ]
+      },
+      "dynamics_dr": {
+        "cube_mass_scale": [
+          0.8,
+          1.2
+        ],
+        "contact_friction_scale": [
+          0.75,
+          1.25
+        ],
+        "nominal_cube_mass_kg": 0.014
+      },
+      "actuator_dr": {
+        "kp_scale": [
+          0.8,
+          1.2
+        ],
+        "kd_scale": [
+          0.8,
+          1.2
+        ],
+        "nominal_kp": [
+          250.0,
+          250.0,
+          250.0,
+          250.0,
+          250.0,
+          250.0
+        ],
+        "nominal_kd": [
+          5.0,
+          5.0,
+          5.0,
+          5.0,
+          5.0,
+          5.0
+        ]
+      },
+      "latency_dr": null
+    },
+    "scene": "vision",
+    "action_mode": "joint_delta_command+absolute_gripper",
+    "camera_order": [
+      "wrist",
+      "external"
+    ],
+    "camera_geometry": {
+      "wrist": {
+        "render_size": [
+          360,
+          640
+        ],
+        "fovy_deg": 73.5
+      },
+      "external": {
+        "render_size": [
+          480,
+          640
+        ],
+        "fovy_deg": 43.2
+      }
+    },
+    "rgb_shape": [
+      2,
+      3,
+      90,
+      160
+    ],
+    "proprio_dim": 18,
+    "control_config": {
+      "fps": 25,
+      "max_joint_delta_rad": [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "max_cartesian_velocity_m_s": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "ik_damping": 0.01,
+      "ik_iterations": 24,
+      "ik_tolerance_m": 0.001,
+      "ik_step_limit_deg": 12.0,
+      "minimum_gripper_pitch_deg": 35.0,
+      "preferred_gripper_pitch_deg": 90.0,
+      "preferred_gripper_roll_offset_deg": 0.0,
+      "joint_min_deg": [
+        -110.0,
+        -100.0,
+        -96.8,
+        -95.0,
+        -157.0
+      ],
+      "joint_max_deg": [
+        110.0,
+        100.0,
+        96.8,
+        95.0,
+        163.0
+      ],
+      "max_velocity_deg_s": [
+        60.0,
+        60.0,
+        60.0,
+        60.0,
+        90.0
+      ],
+      "max_acceleration_deg_s2": [
+        180.0,
+        180.0,
+        180.0,
+        180.0,
+        270.0
+      ],
+      "joint_command_latency_s": [
+        0.04,
+        0.04,
+        0.04,
+        0.04,
+        0.04
+      ],
+      "gripper_command_latency_s": 0.04,
+      "gripper_min": 0.0,
+      "gripper_max": 100.0,
+      "table_clearance_m": 0.003,
+      "finger_table_clearance_m": 0.0005,
+      "path_samples": 8,
+      "safety_scale_steps": 8,
+      "workspace_low_m": [
+        0.05,
+        -0.28,
+        0.005
+      ],
+      "workspace_high_m": [
+        0.4,
+        0.28,
+        0.45
+      ],
+      "joint_delta_reference": "command"
+    },
+    "task_config": {
+      "fps": 25,
+      "episode_seconds": 10.0,
+      "cube_xy_low_m": [
+        0.16,
+        -0.12
+      ],
+      "cube_xy_high_m": [
+        0.3,
+        0.12
+      ],
+      "goal_xyz_low_m": [
+        0.22,
+        -0.04,
+        0.015
+      ],
+      "goal_xyz_high_m": [
+        0.26,
+        0.04,
+        0.015
+      ],
+      "air_goal_probability": 0.0,
+      "air_goal_height_m": [
+        0.06,
+        0.2
+      ],
+      "table_goal_height_m": 0.015,
+      "min_start_goal_distance_m": 0.05,
+      "success_radius_m": 0.025,
+      "goal_type": "frame"
+    },
+    "goal_spec": {
+      "observation_dim": 37,
+      "goal_dim": 3,
+      "action_dim": 6,
+      "horizon": 250,
+      "success_radius": 0.025,
+      "terminal_success": true
+    }
+  },
+  "timing_note": "Monotonic host nanoseconds; frame age excludes exposure and pre-arrival buffering.",
+  "software_command_delay_steps": 0,
+  "metadata": {
+    "robot": {
+      "lerobot_version": "0.6.2",
+      "driver_config": {
+        "port": "COM10",
+        "disable_torque_on_disconnect": false,
+        "max_relative_target": null,
+        "cameras": {},
+        "use_degrees": true,
+        "position_p_coefficient": 16,
+        "position_i_coefficient": 0,
+        "position_d_coefficient": 32,
+        "num_read_retries": 2,
+        "perturb_enabled": false,
+        "perturb_step": 100,
+        "perturb_joints": [
+          "shoulder_lift",
+          "elbow_flex"
+        ],
+        "perturb_torque_limit": 250,
+        "perturb_p_gain": null,
+        "perturb_latency_ms": 0.0,
+        "perturb_fifo_buffer_size": 0,
+        "perturb_virtual_gravity_sag_deg": 0.0,
+        "id": "lab_follower_20261116",
+        "calibration_dir": null
+      },
+      "calibration": {
+        "shoulder_pan": {
+          "id": 1,
+          "drive_mode": 0,
+          "homing_offset": -1746,
+          "range_min": 918,
+          "range_max": 3205
+        },
+        "shoulder_lift": {
+          "id": 2,
+          "drive_mode": 0,
+          "homing_offset": -1078,
+          "range_min": 854,
+          "range_max": 3233
+        },
+        "elbow_flex": {
+          "id": 3,
+          "drive_mode": 0,
+          "homing_offset": 1136,
+          "range_min": 793,
+          "range_max": 3025
+        },
+        "wrist_flex": {
+          "id": 4,
+          "drive_mode": 0,
+          "homing_offset": -1867,
+          "range_min": 727,
+          "range_max": 3102
+        },
+        "wrist_roll": {
+          "id": 5,
+          "drive_mode": 0,
+          "homing_offset": -1072,
+          "range_min": 0,
+          "range_max": 4095
+        },
+        "gripper": {
+          "id": 6,
+          "drive_mode": 0,
+          "homing_offset": 1762,
+          "range_min": 2046,
+          "range_max": 3560
+        }
+      }
+    },
+    "cameras": {
+      "wrist": {
+        "source": "uvc:3",
+        "image_size": [
+          360,
+          640
+        ],
+        "requested_fps": 30,
+        "reported_fps": 30.00003000003
+      },
+      "external": {
+        "source": "realsense:231522073036",
+        "image_size": [
+          480,
+          640
+        ],
+        "requested_fps": 30,
+        "intrinsics": {
+          "width": 640,
+          "height": 480,
+          "fx": 604.19970703125,
+          "fy": 603.82666015625,
+          "ppx": 319.22357177734375,
+          "ppy": 255.1797637939453,
+          "distortion_model": "distortion.inverse_brown_conrady",
+          "coefficients": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    }
+  },
+  "initial_measured": [
+    -0.4835164835164835,
+    -41.27472527472528,
+    41.75824175824176,
+    56.043956043956044,
+    -0.3076923076923077,
+    30.250990752972257
+  ],
+  "finished_at_utc": "2026-11-21T00:17:12.059688+00:00",
+  "elapsed_s": 9.9679727,
+  "completed_steps": 250,
+  "commands_sent": 250,
+  "read_ms": {
+    "median": 1.46735,
+    "p95": 2.06545,
+    "max": 3.9194
+  },
+  "read_hz": 24.999303985241454,
+  "inference_ms": {
+    "median": 3.49205,
+    "p95": 5.326445,
+    "max": 6.2383
+  },
+  "inference_hz": 24.99845541672054,
+  "send_ms": {
+    "median": 0.6117999999999999,
+    "p95": 0.9581649999999993,
+    "max": 2.0644
+  },
+  "send_hz": 24.993912125420053,
+  "frames": {
+    "wrist": {
+      "unique_frames_used": 243,
+      "age_p95_ms": 37.1145,
+      "age_max_ms": 47.3169
+    },
+    "external": {
+      "unique_frames_used": 250,
+      "age_p95_ms": 35.837065,
+      "age_max_ms": 38.7685
+    }
+  }
+}

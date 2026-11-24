@@ -9,6 +9,14 @@ MUJOCO_LOG.TXT
 build/
 dist/
 runs/
+# Share only the collected SysID results and the cleaned deployment bundle.
+!/runs/
+/runs/*
+!/runs/sysid_20261124/
+!/runs/sysid_20261124/**
+!/runs/deployment_review_20261124/
+!/runs/deployment_review_20261124/**
+!/runs/deployment_review_20261124.zip
 data/
 /reports/
 /media/

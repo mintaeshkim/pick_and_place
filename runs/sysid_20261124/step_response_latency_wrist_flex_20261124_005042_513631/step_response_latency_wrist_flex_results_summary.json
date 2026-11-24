@@ -1,0 +1,475 @@
+{
+  "completed": true,
+  "error": null,
+  "joints": {
+    "shoulder_pan": {
+      "position_interval_ms": {
+        "n": 1787,
+        "mean": 10.047976161163962,
+        "std": 0.49925247783124865,
+        "median": 10.0134,
+        "p95": 10.8204,
+        "min": 7.0438,
+        "max": 13.8126
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Load": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Voltage": {
+          "n": 37,
+          "mean": 120.0,
+          "std": 0.0,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 37,
+          "mean": 34.027027027027025,
+          "std": 0.1643989873053573,
+          "median": 34.0,
+          "p95": 34.0,
+          "min": 34.0,
+          "max": 35.0
+        },
+        "Present_Velocity": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "latency_ms_by_direction": {
+        "positive": null,
+        "negative": null
+      },
+      "motion_estimates": []
+    },
+    "shoulder_lift": {
+      "position_interval_ms": {
+        "n": 1787,
+        "mean": 10.047976161163962,
+        "std": 0.49925247783124865,
+        "median": 10.0134,
+        "p95": 10.8204,
+        "min": 7.0438,
+        "max": 13.8126
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 37,
+          "mean": 0.8108108108108109,
+          "std": 0.3970612769556579,
+          "median": 1.0,
+          "p95": 1.0,
+          "min": 0.0,
+          "max": 1.0
+        },
+        "Present_Load": {
+          "n": 37,
+          "mean": 35.027027027027025,
+          "std": 5.9183635429928625,
+          "median": 36.0,
+          "p95": 36.0,
+          "min": 0.0,
+          "max": 36.0
+        },
+        "Present_Voltage": {
+          "n": 37,
+          "mean": 120.0,
+          "std": 0.0,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 37,
+          "mean": 33.0,
+          "std": 0.0,
+          "median": 33.0,
+          "p95": 33.0,
+          "min": 33.0,
+          "max": 33.0
+        },
+        "Present_Velocity": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "latency_ms_by_direction": {
+        "positive": null,
+        "negative": null
+      },
+      "motion_estimates": []
+    },
+    "elbow_flex": {
+      "position_interval_ms": {
+        "n": 1787,
+        "mean": 10.047976161163962,
+        "std": 0.49925247783124865,
+        "median": 10.0134,
+        "p95": 10.8204,
+        "min": 7.0438,
+        "max": 13.8126
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 37,
+          "mean": 0.7027027027027027,
+          "std": 0.46337319162281576,
+          "median": 1.0,
+          "p95": 1.0,
+          "min": 0.0,
+          "max": 1.0
+        },
+        "Present_Load": {
+          "n": 37,
+          "mean": 35.027027027027025,
+          "std": 5.9183635429928625,
+          "median": 36.0,
+          "p95": 36.0,
+          "min": 0.0,
+          "max": 36.0
+        },
+        "Present_Voltage": {
+          "n": 37,
+          "mean": 120.0,
+          "std": 0.0,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 37,
+          "mean": 34.0,
+          "std": 0.0,
+          "median": 34.0,
+          "p95": 34.0,
+          "min": 34.0,
+          "max": 34.0
+        },
+        "Present_Velocity": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "latency_ms_by_direction": {
+        "positive": null,
+        "negative": null
+      },
+      "motion_estimates": []
+    },
+    "wrist_flex": {
+      "position_interval_ms": {
+        "n": 1787,
+        "mean": 10.047976161163962,
+        "std": 0.49925247783124865,
+        "median": 10.0134,
+        "p95": 10.8204,
+        "min": 7.0438,
+        "max": 13.8126
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 37,
+          "mean": 0.7567567567567568,
+          "std": 0.7603144599953877,
+          "median": 1.0,
+          "p95": 2.0,
+          "min": 0.0,
+          "max": 2.0
+        },
+        "Present_Load": {
+          "n": 37,
+          "mean": 20.43243243243243,
+          "std": 39.1893838661417,
+          "median": 52.0,
+          "p95": 60.0,
+          "min": -32.0,
+          "max": 60.0
+        },
+        "Present_Voltage": {
+          "n": 37,
+          "mean": 120.02702702702703,
+          "std": 0.1643989873053573,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 121.0
+        },
+        "Present_Temperature": {
+          "n": 37,
+          "mean": 33.0,
+          "std": 0.0,
+          "median": 33.0,
+          "p95": 33.0,
+          "min": 33.0,
+          "max": 33.0
+        },
+        "Present_Velocity": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": {
+        "n": 2,
+        "mean": 53.70525,
+        "std": 1.8300630603889017,
+        "median": 53.70525,
+        "p95": 54.9993,
+        "min": 52.4112,
+        "max": 54.9993
+      },
+      "latency_ms_by_direction": {
+        "positive": {
+          "n": 1,
+          "mean": 54.9993,
+          "std": 0.0,
+          "median": 54.9993,
+          "p95": 54.9993,
+          "min": 54.9993,
+          "max": 54.9993
+        },
+        "negative": {
+          "n": 1,
+          "mean": 52.4112,
+          "std": 0.0,
+          "median": 52.4112,
+          "p95": 52.4112,
+          "min": 52.4112,
+          "max": 52.4112
+        }
+      },
+      "motion_estimates": []
+    },
+    "wrist_roll": {
+      "position_interval_ms": {
+        "n": 1787,
+        "mean": 10.047976161163962,
+        "std": 0.49925247783124865,
+        "median": 10.0134,
+        "p95": 10.8204,
+        "min": 7.0438,
+        "max": 13.8126
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Load": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "Present_Voltage": {
+          "n": 37,
+          "mean": 119.0,
+          "std": 0.0,
+          "median": 119.0,
+          "p95": 119.0,
+          "min": 119.0,
+          "max": 119.0
+        },
+        "Present_Temperature": {
+          "n": 37,
+          "mean": 33.0,
+          "std": 0.0,
+          "median": 33.0,
+          "p95": 33.0,
+          "min": 33.0,
+          "max": 33.0
+        },
+        "Present_Velocity": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "latency_ms_by_direction": {
+        "positive": null,
+        "negative": null
+      },
+      "motion_estimates": []
+    },
+    "gripper": {
+      "position_interval_ms": {
+        "n": 1787,
+        "mean": 10.047976161163962,
+        "std": 0.49925247783124865,
+        "median": 10.0134,
+        "p95": 10.8204,
+        "min": 7.0438,
+        "max": 13.8126
+      },
+      "baseline_position": null,
+      "baseline_peak_to_peak": null,
+      "telemetry_raw": {
+        "Present_Current": {
+          "n": 37,
+          "mean": 0.7027027027027027,
+          "std": 0.5198752449100363,
+          "median": 1.0,
+          "p95": 1.0,
+          "min": 0.0,
+          "max": 2.0
+        },
+        "Present_Load": {
+          "n": 37,
+          "mean": -31.027027027027028,
+          "std": 5.2835514491595434,
+          "median": -32.0,
+          "p95": -28.0,
+          "min": -32.0,
+          "max": 0.0
+        },
+        "Present_Voltage": {
+          "n": 37,
+          "mean": 120.0,
+          "std": 0.0,
+          "median": 120.0,
+          "p95": 120.0,
+          "min": 120.0,
+          "max": 120.0
+        },
+        "Present_Temperature": {
+          "n": 37,
+          "mean": 38.0,
+          "std": 0.23570226039551584,
+          "median": 38.0,
+          "p95": 38.0,
+          "min": 37.0,
+          "max": 39.0
+        },
+        "Present_Velocity": {
+          "n": 37,
+          "mean": 0.0,
+          "std": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "latency_ms": null,
+      "latency_ms_by_direction": {
+        "positive": null,
+        "negative": null
+      },
+      "motion_estimates": []
+    }
+  },
+  "steps": {
+    "wrist_flex_001": {
+      "initial": 9.89010989010989,
+      "target": 10.945054945054945,
+      "measured_step_amplitude": 1.0549450549450547,
+      "direction": "positive",
+      "baseline_std": 0.0,
+      "onset_threshold": 0.17582417582417584,
+      "settling_tolerance": 0.17582417582417584,
+      "valid": true,
+      "latency_ms": 54.9993,
+      "latency_host_window_ms": [
+        43.5644,
+        54.9993
+      ],
+      "write_ms": 0.5476,
+      "rise_time_s": null,
+      "overshoot_percent": 0.0,
+      "settling_time_s": null,
+      "tail_error": 0.2637362637362646,
+      "tail_std": 0.0
+    },
+    "wrist_flex_002": {
+      "initial": 10.065934065934066,
+      "target": 6.989010989010989,
+      "measured_step_amplitude": -3.0769230769230766,
+      "direction": "negative",
+      "baseline_std": 0.0,
+      "onset_threshold": 0.17582417582417584,
+      "settling_tolerance": 0.17582417582417584,
+      "valid": true,
+      "latency_ms": 52.4112,
+      "latency_host_window_ms": [
+        41.3737,
+        52.4112
+      ],
+      "write_ms": 0.489,
+      "rise_time_s": null,
+      "overshoot_percent": 0.0,
+      "settling_time_s": null,
+      "tail_error": -0.9670329670329672,
+      "tail_std": 0.0
+    }
+  },
+  "goal_readback": {
+    "checks": 0,
+    "mismatches": 0
+  },
+  "starting_pose_checks": []
+}

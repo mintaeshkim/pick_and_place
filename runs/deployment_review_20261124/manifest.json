@@ -1,0 +1,1402 @@
+{
+  "status": "hardware_outcomes_unlabelled",
+  "completed_execute_only": true,
+  "active_calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+  "notes": [
+    "Simulation placement rates are model labels, not measured hardware success.",
+    "Current and historical calibration cohorts must be compared separately.",
+    "Nominal policy duration counts policy ticks, excluding homing.",
+    "Tracking compares measured feedback to the prior sent policy target; it is not a full dynamic model.",
+    "Saved RGB images are startup previews, not videos or final placement evidence."
+  ],
+  "validation_issues": [],
+  "sessions": [
+    {
+      "session_id": "data__deployment__trial_001",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_001",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_001",
+      "created_at_utc": "2026-11-21T00:17:02.048887+00:00",
+      "created_at_los_angeles": "2026-11-20T16:17:02.048887-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 250,
+      "completed_policy_steps": 250,
+      "nominal_policy_duration_s": 10.0,
+      "policy_commands_sent": 250,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 250,
+      "read_hz": 24.999303985241454,
+      "inference_median_ms": 3.49205,
+      "wrist_max_age_ms": 47.3169,
+      "external_max_age_ms": 38.7685,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 3.758241758241759,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -0.4835164835164835,
+        -41.27472527472528,
+        41.75824175824176,
+        56.043956043956044,
+        -0.3076923076923077,
+        30.250990752972257
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 249,
+          "median_abs_error": 1.7892420782570433,
+          "p95_abs_error": 4.428550974583949,
+          "max_abs_error": 5.185691507444366
+        },
+        "shoulder_lift": {
+          "sample_count": 249,
+          "median_abs_error": 1.908981830261487,
+          "p95_abs_error": 5.61840278512315,
+          "max_abs_error": 7.525630777380073
+        },
+        "elbow_flex": {
+          "sample_count": 249,
+          "median_abs_error": 2.473099186488513,
+          "p95_abs_error": 6.308879406268712,
+          "max_abs_error": 6.844088197477534
+        },
+        "wrist_flex": {
+          "sample_count": 249,
+          "median_abs_error": 1.6528904382056453,
+          "p95_abs_error": 3.9181176167683134,
+          "max_abs_error": 4.6789527857429505
+        },
+        "wrist_roll": {
+          "sample_count": 249,
+          "median_abs_error": 0.8428866464384415,
+          "p95_abs_error": 1.9508949893489742,
+          "max_abs_error": 3.595874614757527
+        },
+        "gripper": {
+          "sample_count": 249,
+          "median_abs_error": 38.169539659467375,
+          "p95_abs_error": 75.91099510041694,
+          "max_abs_error": 93.18749297531309
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_001",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_001",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_001",
+      "created_at_utc": "2026-11-21T00:40:38.833266+00:00",
+      "created_at_los_angeles": "2026-11-20T16:40:38.833266-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999852387386937,
+      "inference_median_ms": 3.7257499999999997,
+      "wrist_max_age_ms": 50.1613,
+      "external_max_age_ms": 47.2001,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 3.758241758241759,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -0.5714285714285714,
+        -41.27472527472528,
+        41.75824175824176,
+        55.86813186813187,
+        -0.4835164835164835,
+        29.590488771466315
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 0.9652143736827199,
+          "p95_abs_error": 4.204143448818904,
+          "max_abs_error": 5.412849902933477
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.1473413685078384,
+          "p95_abs_error": 5.553494092134487,
+          "max_abs_error": 8.087705880018667
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.7279999999999802,
+          "p95_abs_error": 5.486245428177767,
+          "max_abs_error": 7.059087260517012
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.0212457628091443,
+          "p95_abs_error": 3.5164572529089213,
+          "max_abs_error": 5.1238230805769405
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 0.7654986788781271,
+          "p95_abs_error": 3.3725386290412906,
+          "max_abs_error": 6.299005790048161
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 22.343818523452335,
+          "p95_abs_error": 68.0757785517442,
+          "max_abs_error": 96.24518657769993
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_002",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_002",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_002",
+      "created_at_utc": "2026-11-21T00:42:48.700190+00:00",
+      "created_at_los_angeles": "2026-11-20T16:42:48.700190-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.99978012543181,
+      "inference_median_ms": 3.6979,
+      "wrist_max_age_ms": 50.5367,
+      "external_max_age_ms": 47.1002,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 40.934065934065934,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -27.296703296703296,
+        -2.065934065934066,
+        35.16483516483517,
+        62.9010989010989,
+        -34.76923076923077,
+        0.33025099075297226
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.6793646068574937,
+          "p95_abs_error": 4.851720331988666,
+          "max_abs_error": 5.61774942075693
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.3058417368410717,
+          "p95_abs_error": 6.179918103735828,
+          "max_abs_error": 7.742413908407861
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.8882937812428011,
+          "p95_abs_error": 6.319120879120831,
+          "max_abs_error": 8.212809170633996
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.2653818226911469,
+          "p95_abs_error": 4.152093591469978,
+          "max_abs_error": 5.177976148668023
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.258288650868927,
+          "p95_abs_error": 3.377066231570376,
+          "max_abs_error": 6.9154560340211475
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 15.704110683506677,
+          "p95_abs_error": 60.896802269798286,
+          "max_abs_error": 91.3307730044525
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_005",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_005",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_005",
+      "created_at_utc": "2026-11-21T00:46:42.685887+00:00",
+      "created_at_los_angeles": "2026-11-20T16:46:42.685887-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999715039963746,
+      "inference_median_ms": 3.3283500000000004,
+      "wrist_max_age_ms": 58.6868,
+      "external_max_age_ms": 43.7452,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 30.835164835164832,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -5.670329670329671,
+        -64.92307692307692,
+        68.83516483516483,
+        49.97802197802198,
+        -16.13186813186813,
+        27.476882430647294
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.338363902857843,
+          "p95_abs_error": 4.861740345430924,
+          "max_abs_error": 8.865952212554555
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 1.8859219073985578,
+          "p95_abs_error": 5.172395604395483,
+          "max_abs_error": 8.070323876407047
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.996781646455645,
+          "p95_abs_error": 5.1994963550564,
+          "max_abs_error": 7.248209600510755
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.528247365390797,
+          "p95_abs_error": 4.3795615383264845,
+          "max_abs_error": 6.252571428571272
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.0417582417582514,
+          "p95_abs_error": 3.4147349932719173,
+          "max_abs_error": 6.373474551481356
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 28.306128709760344,
+          "p95_abs_error": 69.45673014591675,
+          "max_abs_error": 85.55098484497876
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_006",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_006",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_006",
+      "created_at_utc": "2026-11-21T01:00:23.634283+00:00",
+      "created_at_los_angeles": "2026-11-20T17:00:23.634283-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999546904073135,
+      "inference_median_ms": 3.3097000000000003,
+      "wrist_max_age_ms": 50.9199,
+      "external_max_age_ms": 44.3315,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 59.13186813186813,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        3.2967032967032965,
+        16.13186813186813,
+        -7.56043956043956,
+        85.14285714285714,
+        -7.252747252747253,
+        33.42140026420079
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 0.8940084625705271,
+          "p95_abs_error": 3.8484626388340044,
+          "max_abs_error": 5.183273624902266
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 1.6589578428692011,
+          "p95_abs_error": 5.961549875500912,
+          "max_abs_error": 7.203164835164845
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.7359291126889502,
+          "p95_abs_error": 5.01349014049481,
+          "max_abs_error": 6.683467753168351
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 0.8028218345417457,
+          "p95_abs_error": 3.731012035307458,
+          "max_abs_error": 5.0739648414026846
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 0.5602715439324086,
+          "p95_abs_error": 2.329294806050658,
+          "max_abs_error": 6.0585604585921065
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 16.124418281343537,
+          "p95_abs_error": 68.81279001777679,
+          "max_abs_error": 88.42022344962136
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_008",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_008",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_008",
+      "created_at_utc": "2026-11-21T01:04:59.536920+00:00",
+      "created_at_los_angeles": "2026-11-20T17:04:59.536920-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.9997155406199,
+      "inference_median_ms": 3.0496999999999996,
+      "wrist_max_age_ms": 53.7065,
+      "external_max_age_ms": 54.8157,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 24.153846153846153,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -3.6483516483516483,
+        -52.967032967032964,
+        62.15384615384615,
+        53.934065934065934,
+        2.5054945054945055,
+        99.07529722589167
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.53913400629067,
+          "p95_abs_error": 4.951884664347016,
+          "max_abs_error": 12.406677300000068
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.200700999836556,
+          "p95_abs_error": 6.692330687762766,
+          "max_abs_error": 13.943801180368727
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.8237115748211616,
+          "p95_abs_error": 5.430740601287843,
+          "max_abs_error": 7.917258447919302
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.5138896445527905,
+          "p95_abs_error": 4.397225672543826,
+          "max_abs_error": 7.321770185363505
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.0725743344531047,
+          "p95_abs_error": 2.78652507445112,
+          "max_abs_error": 4.432211404532147
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 24.16492891626597,
+          "p95_abs_error": 65.03028999641046,
+          "max_abs_error": 89.28560927679548
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_009",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_009",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_009",
+      "created_at_utc": "2026-11-21T01:05:45.915132+00:00",
+      "created_at_los_angeles": "2026-11-20T17:05:45.915132-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999713371110047,
+      "inference_median_ms": 3.748,
+      "wrist_max_age_ms": 93.0395,
+      "external_max_age_ms": 85.2416,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 38.20879120879121,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        4.8791208791208796,
+        -4.791208791208791,
+        24.087912087912088,
+        75.91208791208791,
+        -14.197802197802197,
+        41.21532364597093
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.5386827971828687,
+          "p95_abs_error": 4.556677104970735,
+          "max_abs_error": 7.715295619021571
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.0734692035198776,
+          "p95_abs_error": 6.131639840378142,
+          "max_abs_error": 7.5262475419415775
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 2.0547431125013276,
+          "p95_abs_error": 6.455751722130756,
+          "max_abs_error": 9.553438265418546
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.578422345506766,
+          "p95_abs_error": 3.883163333829117,
+          "max_abs_error": 5.362552801613177
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 0.9113249133306276,
+          "p95_abs_error": 3.41486145672814,
+          "max_abs_error": 6.2973761749333885
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 25.499886093240434,
+          "p95_abs_error": 68.8420477379581,
+          "max_abs_error": 85.34444271274099
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_010",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_010",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_010",
+      "created_at_utc": "2026-11-21T01:07:23.807992+00:00",
+      "created_at_los_angeles": "2026-11-20T17:07:23.807992-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999541313489317,
+      "inference_median_ms": 3.882,
+      "wrist_max_age_ms": 64.245,
+      "external_max_age_ms": 47.8133,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 37.40659340659341,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -33.362637362637365,
+        -9.010989010989011,
+        38.94505494505494,
+        62.81318681318681,
+        -37.40659340659341,
+        0.3963011889035667
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.463640069527699,
+          "p95_abs_error": 3.4011826477407343,
+          "max_abs_error": 5.131943053744337
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.581499381390728,
+          "p95_abs_error": 6.380907519791624,
+          "max_abs_error": 7.2628564534873306
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 2.2908128206023193,
+          "p95_abs_error": 6.216313264714124,
+          "max_abs_error": 8.846323563692678
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.521868554674839,
+          "p95_abs_error": 4.654968971503905,
+          "max_abs_error": 5.291616267671515
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 0.779074529856743,
+          "p95_abs_error": 2.426714727212847,
+          "max_abs_error": 4.223502406864373
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 17.945065308121112,
+          "p95_abs_error": 57.660545107553,
+          "max_abs_error": 92.32117779629706
+        }
+      }
+    },
+    {
+      "session_id": "data__deployment__trial_30s_011",
+      "policy_step": 800000,
+      "simulation_placement_percent": 87,
+      "cohort": "historical_calibration",
+      "source_directory": "data/deployment/trial_30s_011",
+      "bundle_directory": "policies/800k_87pct_sim/historical_calibration/data__deployment__trial_30s_011",
+      "created_at_utc": "2026-11-21T01:10:20.035179+00:00",
+      "created_at_los_angeles": "2026-11-20T17:10:20.035179-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999696098487348,
+      "inference_median_ms": 2.9482999999999997,
+      "wrist_max_age_ms": 50.866,
+      "external_max_age_ms": 50.6095,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 36.01098901098901,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -10.241758241758241,
+        -6.989010989010989,
+        25.054945054945055,
+        67.91208791208791,
+        -13.406593406593407,
+        23.8441215323646
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 2.027567248089486,
+          "p95_abs_error": 4.699704539539834,
+          "max_abs_error": 6.425401011454618
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.475225816621638,
+          "p95_abs_error": 6.079719044486583,
+          "max_abs_error": 7.508757819249318
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.8993353955947292,
+          "p95_abs_error": 5.16666923268172,
+          "max_abs_error": 7.115873329717683
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.7264498096071037,
+          "p95_abs_error": 4.885175833062263,
+          "max_abs_error": 8.1006440890813
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.3184257532477872,
+          "p95_abs_error": 3.682077134437826,
+          "max_abs_error": 7.264948571844247
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 20.078887708750866,
+          "p95_abs_error": 72.99960361415202,
+          "max_abs_error": 92.81436434384224
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_97_001",
+      "policy_step": 870000,
+      "simulation_placement_percent": 97,
+      "cohort": "historical_calibration",
+      "source_directory": "runs/hardware/trial_97_001",
+      "bundle_directory": "policies/870k_97pct_sim/historical_calibration/runs__hardware__trial_97_001",
+      "created_at_utc": "2026-11-23T21:57:17.924954+00:00",
+      "created_at_los_angeles": "2026-11-23T13:57:17.924954-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 250,
+      "completed_policy_steps": 250,
+      "nominal_policy_duration_s": 10.0,
+      "policy_commands_sent": 250,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 250,
+      "read_hz": 24.999163933583706,
+      "inference_median_ms": 3.92645,
+      "wrist_max_age_ms": 51.8422,
+      "external_max_age_ms": 38.8766,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 36.81318681318682,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -5.758241758241758,
+        -50.505494505494504,
+        74.81318681318682,
+        37.40659340659341,
+        -10.32967032967033,
+        39.96036988110964
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 249,
+          "median_abs_error": 1.8294438780061206,
+          "p95_abs_error": 4.30136678188447,
+          "max_abs_error": 5.134784452836607
+        },
+        "shoulder_lift": {
+          "sample_count": 249,
+          "median_abs_error": 1.618513779712515,
+          "p95_abs_error": 4.5936104994449956,
+          "max_abs_error": 5.964988981488087
+        },
+        "elbow_flex": {
+          "sample_count": 249,
+          "median_abs_error": 2.5114458917209888,
+          "p95_abs_error": 6.304212597705419,
+          "max_abs_error": 6.919778057407511
+        },
+        "wrist_flex": {
+          "sample_count": 249,
+          "median_abs_error": 1.4545127147179358,
+          "p95_abs_error": 3.528159834624205,
+          "max_abs_error": 4.6185494505493665
+        },
+        "wrist_roll": {
+          "sample_count": 249,
+          "median_abs_error": 0.9507391833052434,
+          "p95_abs_error": 2.1460333363250825,
+          "max_abs_error": 3.1006334427006426
+        },
+        "gripper": {
+          "sample_count": 249,
+          "median_abs_error": 41.1686745949749,
+          "p95_abs_error": 73.35033490320808,
+          "max_abs_error": 85.392585764473
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_97_003",
+      "policy_step": 870000,
+      "simulation_placement_percent": 97,
+      "cohort": "historical_calibration",
+      "source_directory": "runs/hardware/trial_97_003",
+      "bundle_directory": "policies/870k_97pct_sim/historical_calibration/runs__hardware__trial_97_003",
+      "created_at_utc": "2026-11-23T21:59:07.911204+00:00",
+      "created_at_los_angeles": "2026-11-23T13:59:07.911204-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.99952237227617,
+      "inference_median_ms": 3.3047500000000003,
+      "wrist_max_age_ms": 53.686,
+      "external_max_age_ms": 53.6661,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 57.46153846153846,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -13.934065934065934,
+        14.461538461538462,
+        -1.5824175824175823,
+        94.63736263736264,
+        -3.6483516483516483,
+        74.04227212681637
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.871716209661038,
+          "p95_abs_error": 4.557915033697217,
+          "max_abs_error": 8.460458592676424
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 1.8023202896120356,
+          "p95_abs_error": 5.764792216793321,
+          "max_abs_error": 7.295765183165579
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 2.1087189057841798,
+          "p95_abs_error": 6.04207628196661,
+          "max_abs_error": 7.249246958899647
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.575544182240023,
+          "p95_abs_error": 4.052456774988187,
+          "max_abs_error": 5.477434458379577
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.2198829926711952,
+          "p95_abs_error": 3.691984970392818,
+          "max_abs_error": 5.1004025947654235
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 30.29864099728069,
+          "p95_abs_error": 70.57163999449152,
+          "max_abs_error": 92.94499829391822
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_92_001",
+      "policy_step": 820000,
+      "simulation_placement_percent": 92,
+      "cohort": "historical_calibration",
+      "source_directory": "runs/hardware/trial_92_001",
+      "bundle_directory": "policies/820k_92pct_sim/historical_calibration/runs__hardware__trial_92_001",
+      "created_at_utc": "2026-11-23T22:00:18.115104+00:00",
+      "created_at_los_angeles": "2026-11-23T14:00:18.115104-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999644197320237,
+      "inference_median_ms": 3.50975,
+      "wrist_max_age_ms": 53.9789,
+      "external_max_age_ms": 57.0663,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 83.04395604395604,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        9.802197802197803,
+        40.043956043956044,
+        -18.021978021978022,
+        86.02197802197803,
+        1.098901098901099,
+        1.1889035667107
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.7673829692853174,
+          "p95_abs_error": 6.988720672355893,
+          "max_abs_error": 12.228396964408475
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.050057847109585,
+          "p95_abs_error": 6.7333949925287975,
+          "max_abs_error": 8.374505494505385
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 2.6847057429933123,
+          "p95_abs_error": 6.756997023865363,
+          "max_abs_error": 12.1441411398675
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.6827983429787423,
+          "p95_abs_error": 5.901098901098905,
+          "max_abs_error": 8.632636243547637
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.323726163193451,
+          "p95_abs_error": 4.272239862845673,
+          "max_abs_error": 8.227629607530957
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 18.406244537474457,
+          "p95_abs_error": 65.50552088990709,
+          "max_abs_error": 83.50383261676824
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_92_002",
+      "policy_step": 820000,
+      "simulation_placement_percent": 92,
+      "cohort": "historical_calibration",
+      "source_directory": "runs/hardware/trial_92_002",
+      "bundle_directory": "policies/820k_92pct_sim/historical_calibration/runs__hardware__trial_92_002",
+      "created_at_utc": "2026-11-23T22:01:08.111313+00:00",
+      "created_at_los_angeles": "2026-11-23T14:01:08.111313-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 0,
+      "total_commands_sent": 750,
+      "read_hz": 24.999678659003617,
+      "inference_median_ms": 3.747,
+      "wrist_max_age_ms": 49.7497,
+      "external_max_age_ms": 40.9496,
+      "calibration_sha256": "605a721098b91d4ecfba86f9f26f528227a6cb4146d91e4dce0f4376d61eb47f",
+      "wrist_roll_homing_offset": -1072,
+      "max_initial_arm_error_from_home_deg": 46.56043956043956,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -25.45054945054945,
+        3.5604395604395602,
+        26.373626373626372,
+        62.1978021978022,
+        -19.384615384615383,
+        1.1228533685601056
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.8323142562682406,
+          "p95_abs_error": 4.17793406593408,
+          "max_abs_error": 5.51246166991994
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 1.7505193946605457,
+          "p95_abs_error": 5.661536589220045,
+          "max_abs_error": 7.5073194042518665
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.7630249447318809,
+          "p95_abs_error": 5.528067654901051,
+          "max_abs_error": 7.270624181902578
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.8090382366809052,
+          "p95_abs_error": 4.230944545200842,
+          "max_abs_error": 5.097804014832917
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.0894404713922379,
+          "p95_abs_error": 2.743297220083196,
+          "max_abs_error": 4.64354629884955
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 32.145703636985786,
+          "p95_abs_error": 73.89153105107134,
+          "max_abs_error": 92.71435932880034
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_97_30s_001",
+      "policy_step": 870000,
+      "simulation_placement_percent": 97,
+      "cohort": "current_calibration",
+      "source_directory": "runs/hardware/trial_97_30s_001",
+      "bundle_directory": "policies/870k_97pct_sim/current_calibration/runs__hardware__trial_97_30s_001",
+      "created_at_utc": "2026-11-24T09:29:08.674470+00:00",
+      "created_at_los_angeles": "2026-11-24T01:29:08.674470-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 62,
+      "total_commands_sent": 812,
+      "read_hz": 24.999616077324525,
+      "inference_median_ms": 1.4861,
+      "wrist_max_age_ms": 45.5967,
+      "external_max_age_ms": 38.9934,
+      "calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+      "wrist_roll_homing_offset": -160,
+      "max_initial_arm_error_from_home_deg": 1.637362637362635,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        0.3516483516483517,
+        -41.362637362637365,
+        38.24175824175824,
+        54.72527472527472,
+        -0.4835164835164835,
+        29.667345553292602
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.4483664780171281,
+          "p95_abs_error": 3.812471539845344,
+          "max_abs_error": 4.952726648431838
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 1.7266374317212436,
+          "p95_abs_error": 4.823870404547206,
+          "max_abs_error": 6.788099505036556
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.5192508762948762,
+          "p95_abs_error": 4.046530477921891,
+          "max_abs_error": 5.969908920292681
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.1411745248734917,
+          "p95_abs_error": 2.6626051771250587,
+          "max_abs_error": 3.4443840333284896
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 0.8694941702396584,
+          "p95_abs_error": 2.6805848403266985,
+          "max_abs_error": 7.007627084703408
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 37.29080940620153,
+          "p95_abs_error": 75.52376004262433,
+          "max_abs_error": 88.64425313189494
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_97_30s_002",
+      "policy_step": 870000,
+      "simulation_placement_percent": 97,
+      "cohort": "current_calibration",
+      "source_directory": "runs/hardware/trial_97_30s_002",
+      "bundle_directory": "policies/870k_97pct_sim/current_calibration/runs__hardware__trial_97_30s_002",
+      "created_at_utc": "2026-11-24T09:30:07.602143+00:00",
+      "created_at_los_angeles": "2026-11-24T01:30:07.602143-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 111,
+      "total_commands_sent": 861,
+      "read_hz": 24.9994399324405,
+      "inference_median_ms": 1.6169,
+      "wrist_max_age_ms": 50.0581,
+      "external_max_age_ms": 36.1584,
+      "calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+      "wrist_roll_homing_offset": -160,
+      "max_initial_arm_error_from_home_deg": 1.46153846153846,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        0.26373626373626374,
+        -41.53846153846154,
+        38.24175824175824,
+        55.69230769230769,
+        0.4835164835164835,
+        29.667345553292602
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.5273484277407015,
+          "p95_abs_error": 4.299778027194591,
+          "max_abs_error": 6.8671670277489785
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.146321026875352,
+          "p95_abs_error": 5.555444871828444,
+          "max_abs_error": 8.302058023421061
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 2.1463866892017496,
+          "p95_abs_error": 4.909675167539497,
+          "max_abs_error": 6.210461875448865
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.132360550576614,
+          "p95_abs_error": 3.394926437126074,
+          "max_abs_error": 4.804730295118574
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.2080879120879122,
+          "p95_abs_error": 3.3813854676969015,
+          "max_abs_error": 7.3112904460823795
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 30.083598426306075,
+          "p95_abs_error": 76.21133837211076,
+          "max_abs_error": 95.34163650750952
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_97_30s_005",
+      "policy_step": 870000,
+      "simulation_placement_percent": 97,
+      "cohort": "current_calibration",
+      "source_directory": "runs/hardware/trial_97_30s_005",
+      "bundle_directory": "policies/870k_97pct_sim/current_calibration/runs__hardware__trial_97_30s_005",
+      "created_at_utc": "2026-11-24T09:32:46.545714+00:00",
+      "created_at_los_angeles": "2026-11-24T01:32:46.545714-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 107,
+      "total_commands_sent": 857,
+      "read_hz": 24.99970828110764,
+      "inference_median_ms": 1.4918,
+      "wrist_max_age_ms": 47.7814,
+      "external_max_age_ms": 44.0341,
+      "calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+      "wrist_roll_homing_offset": -160,
+      "max_initial_arm_error_from_home_deg": 1.7252747252747227,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        0.3516483516483517,
+        -41.27472527472528,
+        38.24175824175824,
+        54.72527472527472,
+        -0.5714285714285714,
+        29.667345553292602
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.4724382505312157,
+          "p95_abs_error": 3.504118988475727,
+          "max_abs_error": 4.6382985939418635
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 1.4756666009137156,
+          "p95_abs_error": 5.098866664163384,
+          "max_abs_error": 6.761092857858904
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.6771955013070077,
+          "p95_abs_error": 4.318466116432653,
+          "max_abs_error": 6.0617774782281835
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.1781802049364316,
+          "p95_abs_error": 3.3044701895435225,
+          "max_abs_error": 4.317450549450442
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.0182943242998714,
+          "p95_abs_error": 2.8873167005357896,
+          "max_abs_error": 5.151244322398012
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 30.560232584604343,
+          "p95_abs_error": 76.64795123875263,
+          "max_abs_error": 93.76537685044671
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_92_30s_001",
+      "policy_step": 820000,
+      "simulation_placement_percent": 92,
+      "cohort": "current_calibration",
+      "source_directory": "runs/hardware/trial_92_30s_001",
+      "bundle_directory": "policies/820k_92pct_sim/current_calibration/runs__hardware__trial_92_30s_001",
+      "created_at_utc": "2026-11-24T09:35:25.440193+00:00",
+      "created_at_los_angeles": "2026-11-24T01:35:25.440193-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 101,
+      "total_commands_sent": 851,
+      "read_hz": 24.999945093578532,
+      "inference_median_ms": 1.45995,
+      "wrist_max_age_ms": 46.0843,
+      "external_max_age_ms": 40.0576,
+      "calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+      "wrist_roll_homing_offset": -160,
+      "max_initial_arm_error_from_home_deg": 1.7252747252747227,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        0.3516483516483517,
+        -41.27472527472528,
+        38.24175824175824,
+        54.637362637362635,
+        0.4835164835164835,
+        29.599456890699255
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.7983774608569973,
+          "p95_abs_error": 4.488689675509352,
+          "max_abs_error": 5.672671365905611
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.2217443543003714,
+          "p95_abs_error": 5.88732614851523,
+          "max_abs_error": 8.227156977726985
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.7569538544037222,
+          "p95_abs_error": 5.641763076195051,
+          "max_abs_error": 6.802202636634608
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.5673640949152485,
+          "p95_abs_error": 4.070075520276319,
+          "max_abs_error": 5.0293722235730485
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.0617179542558794,
+          "p95_abs_error": 3.048146074512652,
+          "max_abs_error": 4.601850759770688
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 37.42809150628467,
+          "p95_abs_error": 76.40026938858603,
+          "max_abs_error": 94.70468222002391
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_92_30s_005",
+      "policy_step": 820000,
+      "simulation_placement_percent": 92,
+      "cohort": "current_calibration",
+      "source_directory": "runs/hardware/trial_92_30s_005",
+      "bundle_directory": "policies/820k_92pct_sim/current_calibration/runs__hardware__trial_92_30s_005",
+      "created_at_utc": "2026-11-24T09:37:40.124496+00:00",
+      "created_at_los_angeles": "2026-11-24T01:37:40.124496-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 51,
+      "total_commands_sent": 801,
+      "read_hz": 24.99958962622903,
+      "inference_median_ms": 1.48265,
+      "wrist_max_age_ms": 51.3707,
+      "external_max_age_ms": 36.3579,
+      "calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+      "wrist_roll_homing_offset": -160,
+      "max_initial_arm_error_from_home_deg": 2.615384615384613,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        0.26373626373626374,
+        -41.362637362637365,
+        40.61538461538461,
+        54.72527472527472,
+        -0.3956043956043956,
+        29.667345553292602
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.4459999322739137,
+          "p95_abs_error": 4.039482214875267,
+          "max_abs_error": 4.894685242007179
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.2483483646100773,
+          "p95_abs_error": 5.909457282181858,
+          "max_abs_error": 8.067617282490055
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.834597568886555,
+          "p95_abs_error": 5.561531918292562,
+          "max_abs_error": 6.7822898765788615
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.561318681318653,
+          "p95_abs_error": 4.253736435626365,
+          "max_abs_error": 5.0649891828790885
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.001437746357258,
+          "p95_abs_error": 2.8333181852456626,
+          "max_abs_error": 4.412659340659342
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 28.595465106536807,
+          "p95_abs_error": 68.95932947949981,
+          "max_abs_error": 87.94146365497845
+        }
+      }
+    },
+    {
+      "session_id": "runs__hardware__trial_92_30s_20261124_013947_969",
+      "policy_step": 820000,
+      "simulation_placement_percent": 92,
+      "cohort": "current_calibration",
+      "source_directory": "runs/hardware/trial_92_30s_20261124_013947_969",
+      "bundle_directory": "policies/820k_92pct_sim/current_calibration/runs__hardware__trial_92_30s_20261124_013947_969",
+      "created_at_utc": "2026-11-24T09:40:28.228518+00:00",
+      "created_at_los_angeles": "2026-11-24T01:40:28.228518-08:00",
+      "mode": "execute",
+      "status": "completed",
+      "planned_policy_steps": 750,
+      "completed_policy_steps": 750,
+      "nominal_policy_duration_s": 30.0,
+      "policy_commands_sent": 750,
+      "homing_commands_sent": 45,
+      "total_commands_sent": 795,
+      "read_hz": 24.99968666948116,
+      "inference_median_ms": 1.4719,
+      "wrist_max_age_ms": 47.5261,
+      "external_max_age_ms": 36.2132,
+      "calibration_sha256": "e33e1a1086c528f189c218ed160eed1796c1f0f34375eef8551ecff5f323e7e4",
+      "wrist_roll_homing_offset": -160,
+      "max_initial_arm_error_from_home_deg": 2.879120879120876,
+      "error": null,
+      "grasp_success": "unlabelled",
+      "initial_measured": [
+        -0.6153846153846154,
+        -41.362637362637365,
+        40.879120879120876,
+        54.72527472527472,
+        -0.5714285714285714,
+        29.667345553292602
+      ],
+      "tracking": {
+        "shoulder_pan": {
+          "sample_count": 749,
+          "median_abs_error": 1.5504701726411376,
+          "p95_abs_error": 4.773324693229158,
+          "max_abs_error": 5.856153783976032
+        },
+        "shoulder_lift": {
+          "sample_count": 749,
+          "median_abs_error": 2.443604395604332,
+          "p95_abs_error": 6.826778476220957,
+          "max_abs_error": 8.034476337106739
+        },
+        "elbow_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.9930578103247996,
+          "p95_abs_error": 5.716282847226271,
+          "max_abs_error": 7.089265580430035
+        },
+        "wrist_flex": {
+          "sample_count": 749,
+          "median_abs_error": 1.8321661618788454,
+          "p95_abs_error": 4.556303401820912,
+          "max_abs_error": 5.483402324365841
+        },
+        "wrist_roll": {
+          "sample_count": 749,
+          "median_abs_error": 1.0365391437035854,
+          "p95_abs_error": 3.3562402845999806,
+          "max_abs_error": 4.70984417288644
+        },
+        "gripper": {
+          "sample_count": 749,
+          "median_abs_error": 24.195125152525733,
+          "p95_abs_error": 70.01660555200519,
+          "max_abs_error": 90.84874877618918
+        }
+      }
+    }
+  ]
+}

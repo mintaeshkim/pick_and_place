@@ -1,0 +1,5 @@
+SO-101 SysID, November 24, 2026
+
+Open report/index.html for the formatted report.
+CSV tables and a JSON manifest are in report/. Raw timestamped recording folders are unchanged.
+Status: partial SysID. See the report for missing tests and tracking limitations.

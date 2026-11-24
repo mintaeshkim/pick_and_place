@@ -1,0 +1,26 @@
+{
+  "CW_Dead_Zone": {
+    "shoulder_pan": 1,
+    "wrist_roll": 1
+  },
+  "CCW_Dead_Zone": {
+    "shoulder_pan": 1,
+    "wrist_roll": 1
+  },
+  "P_Coefficient": {
+    "shoulder_pan": 16,
+    "wrist_roll": 16
+  },
+  "I_Coefficient": {
+    "shoulder_pan": 0,
+    "wrist_roll": 0
+  },
+  "D_Coefficient": {
+    "shoulder_pan": 32,
+    "wrist_roll": 32
+  },
+  "Torque_Enable": {
+    "shoulder_pan": 0,
+    "wrist_roll": 0
+  }
+}

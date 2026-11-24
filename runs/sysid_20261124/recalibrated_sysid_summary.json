@@ -1,0 +1,60 @@
+{
+  "status": "incomplete",
+  "protocol": "verified retest; gains and tolerances unchanged",
+  "joints": {
+    "shoulder_pan": {
+      "completed": false,
+      "failed_phase": "return_check",
+      "last_error_units": 0.4395604395604395,
+      "units": "degrees",
+      "positive_step_latency_ms_single_trial": 65.71119999999999,
+      "negative_step_recorded": false,
+      "source_directory": "runs/sysid_20261124/verified_step_response_latency_shoulder_pan_20261124_002402_261957"
+    },
+    "shoulder_lift": {
+      "completed": false,
+      "failed_phase": "pre",
+      "last_error_units": 0.4395604395604389,
+      "units": "degrees",
+      "positive_step_latency_ms_single_trial": null,
+      "negative_step_recorded": false,
+      "source_directory": "runs/sysid_20261124/verified_step_response_latency_shoulder_lift_20261124_003357_009766"
+    },
+    "elbow_flex": {
+      "completed": false,
+      "failed_phase": "return_check",
+      "last_error_units": 2.3736263736263723,
+      "units": "degrees",
+      "positive_step_latency_ms_single_trial": 46.7116,
+      "negative_step_recorded": false,
+      "source_directory": "runs/sysid_20261124/verified_step_response_latency_elbow_flex_20261124_003055_951403"
+    },
+    "wrist_flex": {
+      "completed": false,
+      "failed_phase": "return_check",
+      "last_error_units": 1.1428571428571423,
+      "units": "degrees",
+      "positive_step_latency_ms_single_trial": 53.7879,
+      "negative_step_recorded": false,
+      "source_directory": "runs/sysid_20261124/verified_step_response_latency_wrist_flex_20261124_002923_908713"
+    },
+    "wrist_roll": {
+      "completed": false,
+      "failed_phase": "return_check",
+      "last_error_units": 0.4395604395604398,
+      "units": "degrees",
+      "positive_step_latency_ms_single_trial": 53.225500000000004,
+      "negative_step_recorded": false,
+      "source_directory": "runs/sysid_20261124/verified_step_response_latency_wrist_roll_20261124_002635_265698"
+    },
+    "gripper": {
+      "completed": false,
+      "failed_phase": "return_check",
+      "last_error_units": 0.27155465037338544,
+      "units": "gripper_0_100",
+      "positive_step_latency_ms_single_trial": 54.8558,
+      "negative_step_recorded": false,
+      "source_directory": "runs/sysid_20261124/verified_step_response_latency_gripper_20261124_003514_286166"
+    }
+  }
+}
