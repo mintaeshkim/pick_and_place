@@ -90,12 +90,21 @@ def home_robot(
 
         def checked(value):
             value = np.asarray(value, dtype=float)
-            if value.shape != (6,) or not np.all((low <= value) & (value <= high)):
-                raise ValueError("invalid or out-of-bounds homing pose")
+            if value.shape != (6,):
+                raise ValueError("invalid homing pose: expected six joint/opening values")
+            invalid = ~(np.isfinite(value) & (low <= value) & (value <= high))
+            if np.any(invalid):
+                details = "; ".join(
+                    f"{ALL_JOINTS[i]}={value[i]:.3f}, allowed [{low[i]:.3f}, {high[i]:.3f}]"
+                    for i in np.flatnonzero(invalid)
+                )
+                raise ValueError(f"invalid or out-of-bounds homing pose: {details}")
             return value
 
         def read_pose():
-            pose = checked(robot.read()).copy()
+            measured = np.asarray(robot.read(), dtype=float)
+            report["last_measured"] = measured.tolist()
+            pose = checked(measured).copy()
             report["final_measured"] = pose.tolist()
             return pose
 

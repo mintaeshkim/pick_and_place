@@ -1,14 +1,14 @@
 # Current lab arm calibration
 
-Copied from this lab PC's active LeRobot calibration cache on 2026-11-20.
-These files correspond to the physical lab arms named in
-`../collection_config.json`, including the replacement follower wrist motor and
-the subsequent wrist alignment. They supersede the historical files in
-`../calibration_backups/`.
+The follower file was refreshed from this lab PC's active LeRobot calibration
+cache on 2026-11-24 after gripper replacement and follower recalibration. The
+leader file is unchanged from the 2026-11-20 copy. These files correspond to the
+physical lab arms named in `../collection_config.json`. Earlier follower offsets
+are superseded; verify wrist-roll alignment before homing or deployment.
 
 | Arm | File | Wrist-roll homing offset |
 | --- | --- | --- |
-| Follower | `robots/so_follower/lab_follower_20261116.json` | -1072 |
+| Follower | `robots/so_follower/lab_follower_20261116.json` | -160 |
 | Leader | `teleoperators/so_leader/lab_leader_20261116.json` | -1226 |
 
 For deployment on the same physical follower from another Windows computer,
