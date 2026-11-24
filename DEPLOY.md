@@ -142,3 +142,28 @@ python deploy.py --policy $So101Policy --port $So101Port --robot-id $So101RobotI
 Check the new dry run before enabling motion, and use separate output directories
 for the 820k motion tests. If motor-position reads fail again, stop and resolve
 motor power, temperature and serial connections before another policy trial.
+
+## New deployment stages (Windows)
+
+The new `check`, `test` and `run` stages keep camera streams and the arm connected
+while checking them. On Windows, always pass the lab identifiers explicitly;
+automatic wrist discovery and the `devices` stage currently target macOS.
+Use the PowerShell variables from section 1, then:
+
+```powershell
+python deploy.py check --policy $So101Policy --port $So101Port --robot-id $So101RobotId --wrist $So101Wrist --external $So101External
+python deploy.py test --execute --policy $So101Policy --port $So101Port --robot-id $So101RobotId --wrist $So101Wrist --external $So101External
+python deploy.py run --execute --policy $So101Policy --port $So101Port --robot-id $So101RobotId --wrist $So101Wrist --external $So101External
+```
+
+`check` sends no position targets. `test` and `run` first check both streams and
+the follower for five seconds, then home the arm and execute respectively one
+second or the policy horizon (10 seconds for the shipped actors). These two
+stages **move the arm during homing as well as policy execution**. Keep the
+path clear and gripper empty during homing. They refuse homing if any arm
+joint starts more than 45 degrees from home. Fresh timestamped output folders
+are created automatically under `runs/hardware/`.
+
+The existing explicit `--steps` commands above remain available, with manual
+homing unless `--home` is explicitly added. Do not combine `--steps`, `--home`
+or `--home-only` with a stage name.

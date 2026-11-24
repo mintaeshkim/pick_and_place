@@ -59,60 +59,54 @@ Use `--resume` to continue an interrupted stage, `--run-root` for a new experime
 
 ## Deploy on a real SO-101
 
-The example below uses the [original 800k RGB policy](data/deployment/visual_actor_800000.pt). To use either actor above or your own exported `policy.pt`, change `--policy` to its path on the robot computer. **Start each new policy or camera setup with a read-only check.**
+The automatic device-discovery examples below target macOS. For this Windows lab
+PC, use explicit camera/port IDs and `lab_follower_20261116` as described in
+[DEPLOY.md](DEPLOY.md); the default `my_follower` ID is for the other setup.
 
-### 1. Connect the arm and match the scene
-
-Connect the follower’s USB and motor power, a wrist webcam (640×360) and an external RealSense D435i (640×480), both at 30 fps. Install the [RealSense Python binding](https://github.com/realsenseai/librealsense/tree/master/wrappers/python) (`pyrealsense2`) in the `so101` environment, then identify your devices:
-
-```bash
-python -m pip install -e '.[hardware]'
-python -m serial.tools.list_ports -v                      # Follower port
-lerobot-find-cameras opencv --output-dir runs/camera_ids  # Wrist camera index
-python -m robot.check_camera --list                       # RealSense serial number
-```
-
-If this follower is not yet calibrated, run `lerobot-calibrate --robot.type=so101_follower --robot.port=YOUR_PORT --robot.id=my_follower` with its port. Use the same calibration ID below.
-
-- **Arm:** Use teleoperation to set shoulder pan 0°, shoulder lift −43°, elbow flex 38°, wrist flex 55°, wrist roll 0°, and gripper opening 30/100. Exit teleoperation. The runner does not home the arm.
-- **Table:** Center the frame about 24 cm in front of the base on a white tabletop. Place the 14 g cube about 9 cm to one side of the frame center. Match the views below: wrist left, external right.
-
-![Simulated starting pose as seen by the wrist and external cameras](data/deployment/sim_home_wrist_external.png)
-
-### 2. Run a five-second read-only check
-
-Replace the port and camera IDs below with yours (on macOS, use the listed `/dev/cu.*` port). Paste the helper into your terminal. Support the arm when it connects: the driver briefly cycles torque even in read-only mode.
+The default is the **870k RGB actor (97/100 simulated placements)**. Use the commands below from the repo root in the activated `so101` Conda environment. No shell functions, camera index, output folder or calibration environment variable are needed on the lab Mac.
 
 ```bash
-so101_trial() {
-  python deploy.py --policy data/deployment/visual_actor_800000.pt \
-    --port /dev/ttyACM0 --robot-id my_follower \
-    --wrist uvc:0 --external realsense:YOUR_SERIAL "$@"
-}
-
-so101_trial --steps 125 --output runs/hardware/dry_001
+conda activate so101
+python deploy.py devices  # Optional: show today's macOS camera IDs without opening the cameras or arm
 ```
 
-Before enabling motion, check `runs/hardware/dry_001/`:
+**Prepare the scene.** Connect follower USB and motor power, the Innomaker wrist camera (640×360) and external RealSense D435i (640×480), both at 30 fps. Close teleop and other camera apps. Put the green frame about 24 cm in front of the base and the red 14 g cube on the table outside it. Keep the empty gripper stationary, the path to home clear, and hands and loose cables out of reach. Support the arm during connection: the driver briefly cycles torque even in read-only mode.
 
-- `session.json`: status is `completed`, `commands_sent` is 0, `read_hz` is near 25, and `initial_measured` matches the start pose.
-- `wrist_actor.png` and `external_actor.png`: the views are not swapped and the framing matches the reference.
-
-### 3. Try one second of motion, then a full episode
-
-**There is no collision check against the table or frame.** Joint speed and acceleration are limited. Watch the clearance and keep the motor power switch within reach. `Ctrl+C` stops new commands but leaves torque enabled; support the arm before cutting power.
+**First use, or after changing a camera, policy or mount:** run these **separately**. On this Mac the RealSense SDK needs `sudo`; use the active Conda interpreter as shown. If USB access works without sudo, plain `python deploy.py …` is enough.
 
 ```bash
-so101_trial --execute --steps 25 --output runs/hardware/motion_001
+sudo "$CONDA_PREFIX/bin/python" deploy.py check
 ```
 
-If the arm moved in the expected direction without a collision, restore the starting pose and cube position, exit teleoperation, then run the 10-second episode:
+This sends **zero position targets**. It prints the resolved IDs, actual camera FPS, frame ages and PASS or an error. The saved `check/wrist_actor.png` should look toward the jaws; `check/external_actor.png` should show the cube and frame together. Compare once after a setup change:
+
+![Wrist (left) and external (right) views at the simulated start pose](data/deployment/sim_home_wrist_external.png)
 
 ```bash
-so101_trial --execute --steps 250 --output runs/hardware/trial_001
+sudo "$CONDA_PREFIX/bin/python" deploy.py test --execute
 ```
 
-Judge success by eye: the cube was lifted and now rests fully inside the frame, clear of the gripper (in simulation, the speed limit for success is 10 mm/s). Hardware does not stop automatically on success. Use a fresh output directory for every trial.
+This runs a fresh read-only check, homes, then moves under the policy for **1 second (25 steps)** and stops. Watch for contact with the table or frame; it does **not** continue into a full trial automatically.
+
+**Normal trial:** reset the cube, clear the workspace and run just this command:
+
+```bash
+sudo "$CONDA_PREFIX/bin/python" deploy.py run --execute
+```
+
+It checks both streams and the follower again, homes, then runs one episode (**10 seconds / 250 policy steps** for the shipped actors). Success is judged by eye; hardware does not stop early on placement. There is **no collision avoidance**. Keep the power switch accessible. Ctrl+C stops new targets but retains torque; support the arm before cutting power.
+
+<details>
+<summary>Device selection, checks and troubleshooting</summary>
+
+- Run `python deploy.py devices` on macOS to see the current OpenCV IDs **without opening cameras or connecting the arm**. Every stage finds the wrist by its exact name (`Innomaker-U20CAM-1080p-S1`), not a remembered 0 or 1. The external camera is pinned to SDK serial `231522073036`, and the calibrated `my_follower` to USB adapter serial `5B61032948`. A missing or ambiguous match stops the run. Wrist auto-detection uses Apple's Swift command-line tools.
+- A motion stage must first pass 125 read-only ticks at 24–26 Hz. **Each** camera must deliver at least 25 fresh frames/s, supply a new frame on at least 90% of ticks, and stay within the 100 ms host-arrival age limit. The check and motion within one command share the same open devices. A stale frame, robot read error or missed 40 ms deadline stops commands. There is no automatic motion retry.
+- Home is `[0, −43, 38, 55, 0]°`, gripper `30/100`. A joint more than 45° from home is refused; reposition roughly nearer in free space, never override the limit. The policy starts only after five readings within 3° per arm joint and 5 gripper units. For a home-only preview use `python deploy.py --home-only`; add `--execute` only on a clear path.
+- Every stage that captures data gets a **new** `runs/hardware/<UTC timestamp>_<stage>/`. The path is printed at startup. See `result.json` for the outcome or failed phase, `check/` for previews and the dry log, and `motion/` for homing, targets and feedback. After motion, the terminal also reports each target's error at the **next** joint read (degrees; gripper in 0–100 units). This measures tracking, not grasp success. `--output` must be new; session directories belong to the invoking user even under sudo.
+- Other policy: append `--policy data/deployment/visual_actor_820000_placement92pct.pt` or a trusted exported RGB/RGB-D actor. A depth-enabled actor requests aligned depth **only** from the external RealSense. For a different rig use the appropriate `--port`, `--robot-id`, `--external realsense:SERIAL` and/or a **verified** `--wrist uvc:INDEX` (also for non-macOS wrists). Never substitute the FaceTime or external view for the wrist.
+- One-time hardware setup: install `python -m pip install -e '.[hardware]'` and the [RealSense Python binding](https://github.com/realsenseai/librealsense/tree/master/wrappers/python) in the same environment. If the arm has not been calibrated, use `lerobot-calibrate --robot.type=so101_follower --robot.port=YOUR_PORT --robot.id=my_follower`. Deployment reads the existing matching calibration; it never recalibrates the arm. If streaming or serial feedback fails, check power/USB and camera access, then repeat `check` before motion.
+
+</details>
 
 
 ## Real-robot teleop data collection

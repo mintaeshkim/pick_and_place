@@ -1,15 +1,23 @@
 import json
-from dataclasses import asdict
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import torch
 
+import deploy
+import robot.cameras as camera_tools
 from config import SO101_GOAL_SPEC, RLPDConfig
 from deploy import _frames, run_episode
 from rl.policy import VisionActor, VisionJointPolicy
+from robot import hardware
 from robot.cameras import RGBCamera, RGBFrame
+from robot.control import HOME_POSE, JointTarget
+from robot.hardware import home_robot
 from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
 from task.observations import (
     CAMERAS,
@@ -158,6 +166,385 @@ class Policy:
         return np.array([0.5, -0.5, 0.5, -0.5, 1, 0.3], np.float32)
 
 
+@pytest.mark.parametrize(
+    "pose",
+    [
+        [-2.6, -42.9, 60, 34.1, -10.3, 70.6],
+        [-27.4, -33.6, 54.6, 73.6, -35.6, 49.8],
+    ],
+)
+def test_home_reaches_sim_reset_with_bounded_arm_and_gripper_motion(pose):
+    clock, robot = Clock(), Mock()
+    targets, times = [], []
+    held = np.array(pose)
+    with FrameEnv() as env:
+        env.world.reset(np.array([0.23, 0.09, 0.015]), np.array([0.24, 0, 0.015]), held)
+
+        def read():
+            env.world.apply(JointTarget(held[:5], held[5]))
+            return env.world.joint_state()
+
+        def send(target):
+            held[:] = target
+            targets.append(target.copy())
+            times.append(clock())
+            return held
+
+        robot.read, robot.send = read, send
+        report = home_robot(robot, env.control_config, execute=True, clock=clock, sleep=clock.sleep)
+
+    assert report["status"] == "completed" and report["commands_sent"] == len(targets)
+    np.testing.assert_array_equal(targets[0], report["initial_measured"])
+    np.testing.assert_allclose(targets[-1], HOME_POSE, atol=1e-10)
+    assert np.all(np.abs(np.array(report["final_measured"]) - HOME_POSE) <= (3, 3, 3, 3, 3, 5))
+    assert np.all(np.diff(times) >= 40_000_000)
+    velocity = np.diff(targets, axis=0) * 25
+    acceleration = np.diff(np.vstack([np.zeros(6), velocity, np.zeros(6)]), axis=0) * 25
+    assert np.all(np.abs(velocity) <= np.array([15] * 5 + [20]) + 1e-8)
+    assert np.all(np.abs(acceleration) <= np.array([30] * 5 + [40]) + 1e-8)
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_home_before_policy_uses_measured_pose_and_never_moves_in_preview(tmp_path, execute):
+    clock = Clock()
+    robot, policy = Robot(clock), Policy(clock)
+    robot.measured[2] += 15
+    original = robot.measured.copy()
+    policy_inputs = []
+    driver_send, actor_action = robot.send, policy.action
+
+    def send(target):
+        sent = driver_send(target)
+        robot.measured = sent + 0.25  # Feedback and acknowledged targets are distinct.
+        return sent
+
+    def action(frames, measured, history):
+        policy_inputs.append((measured.copy(), history.copy()))
+        return actor_action(frames, measured, history)
+
+    robot.send, policy.action = send, action
+    report = run_episode(
+        policy,
+        robot,
+        {v: Camera(clock) for v in CAMERAS},
+        tmp_path / "run",
+        home=True,
+        execute=execute,
+        steps=1,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    phase = report["homing"]
+    expected = np.array(HOME_POSE) + 0.25 if execute else original
+    assert phase["status"] == ("completed" if execute else "preview")
+    for measured, history in policy_inputs:
+        np.testing.assert_allclose(measured, expected)
+        np.testing.assert_allclose(history, np.tile(expected, (2, 1)))
+    assert report["policy_commands_sent"] == int(execute)
+    assert len(robot.sent) == report["commands_sent"] == phase["commands_sent"] + int(execute)
+    if not execute:
+        assert not robot.sent
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "far",
+        "invalid",
+        "moving",
+        "stuck",
+        "timeout",
+        "camera",
+        "camera_midway",
+        "late",
+        "interrupt",
+    ],
+)
+def test_homing_fault_never_starts_policy(tmp_path, fault):
+    clock = Clock()
+    robot, policy = Robot(clock), Policy(clock)
+    # A frozen joint 6° off home is inside the tracking guard but outside the settle tolerance.
+    robot.measured[2] += {"far": 46, "invalid": float("nan"), "stuck": 20}.get(fault, 6)
+
+    cameras = {v: Camera(clock, age_ms=101 if fault == "camera" else 0) for v in CAMERAS}
+
+    def read():
+        if fault == "late":
+            clock.sleep(0.05)
+        if fault == "moving":
+            robot.measured[0] += 2
+        if fault == "camera_midway" and len(robot.sent) == 3:
+            cameras["wrist"].age_ms = 101
+        return robot.measured.copy()
+
+    robot.read = read
+    if fault == "interrupt":
+        robot.failure = KeyboardInterrupt()
+    with pytest.raises((ValueError, RuntimeError, KeyboardInterrupt)):
+        run_episode(
+            policy,
+            robot,
+            cameras,
+            tmp_path / "run",
+            home=True,
+            execute=True,
+            steps=1,
+            clock=clock,
+            sleep=clock.sleep,
+        )
+    result = json.loads((tmp_path / "run/session.json").read_text())
+    assert (
+        result["status"]
+        == result["homing"]["status"]
+        == ("interrupted" if fault == "interrupt" else "failed")
+    )
+    assert len(robot.sent) == result["homing"]["commands_sent"] == result["commands_sent"]
+    assert result["policy_commands_sent"] == result["completed_steps"] == 0
+    assert not policy.histories
+    if fault == "camera_midway":
+        assert len(robot.sent) == 3
+    elif fault not in ("stuck", "timeout"):
+        assert not robot.sent
+    if fault == "stuck":
+        assert "not following" in result["error"]
+    if fault == "timeout":
+        assert "timed out" in result["error"]
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_home_only_cli_needs_no_cameras_or_policy(tmp_path, monkeypatch, execute):
+    clock = Clock()
+    robot = Robot(clock)
+    if not execute:
+        robot.measured[2] += 10
+    monkeypatch.setattr(deploy, "LeRobotSO101", lambda *a, **kw: nullcontext(robot))
+    monkeypatch.setattr(
+        deploy, "home_robot", lambda *a, **kw: home_robot(*a, **kw, clock=clock, sleep=clock.sleep)
+    )
+    monkeypatch.setattr(deploy.VisionJointPolicy, "load", lambda *a: pytest.fail("loaded a policy"))
+    monkeypatch.setattr(deploy, "RGBCamera", lambda *a, **kw: pytest.fail("opened a camera"))
+    out = tmp_path / "home"
+    args = ["--home-only", "--port", "test", "--robot-id", "test", "--output", str(out)]
+    deploy.main(args + (["--execute"] if execute else []))
+    report = json.loads((out / "homing.json").read_text())
+    assert report["status"] == ("completed" if execute else "preview")
+    assert report["target"] == list(HOME_POSE)
+    assert report["commands_sent"] == len(robot.sent) and bool(robot.sent) == execute
+
+
+def test_lab_devices_follow_identity_not_enumeration_order(monkeypatch):
+    wrist = camera_tools.WRIST_MODEL
+    for names, index in [([wrist, "RealSense"], 0), (["RealSense", wrist, "FaceTime"], 1)]:
+        monkeypatch.setattr(camera_tools, "mac_camera_names", Mock(return_value=names))
+        assert camera_tools.wrist_source() == f"uvc:{index}"
+    for names in [["RealSense", "FaceTime"], [wrist, wrist]]:
+        monkeypatch.setattr(camera_tools, "mac_camera_names", Mock(return_value=names))
+        with pytest.raises(RuntimeError, match="Expected one"):
+            camera_tools.wrist_source()
+
+    def usb(port, serial):
+        return SimpleNamespace(device=port, vid=0x1A86, pid=0x55D3, serial_number=serial)
+
+    arm = usb("/dev/cu.usbmodemA", "5B61032948")
+    other = usb("/dev/cu.usbmodemB", "OTHER")
+    assert hardware.follower_port([other, arm]) == arm.device
+    for devices in [[other], [arm, usb("/dev/cu.usbmodemC", arm.serial_number)]]:
+        with pytest.raises(RuntimeError, match="Expected one"):
+            hardware.follower_port(devices)
+
+
+def test_sudo_uses_users_calibration_and_creates_only_fresh_log_dirs(tmp_path, monkeypatch):
+    for key in ("HF_LEROBOT_CALIBRATION", "HF_LEROBOT_HOME", "HF_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(key, raising=False)
+    user = SimpleNamespace(pw_dir=str(tmp_path), pw_uid=501, pw_gid=20)
+    monkeypatch.setattr(hardware, "sudo_user", lambda: user)
+    assert (
+        hardware._sudo_calibration_dir()
+        == tmp_path / ".cache/huggingface/lerobot/calibration/robots/so_follower"
+    )
+    monkeypatch.setenv("HF_LEROBOT_CALIBRATION", "/chosen")
+    assert hardware._sudo_calibration_dir() is None  # LeRobot handles the explicit override.
+    mkdir = Mock()
+    monkeypatch.setattr(deploy, "sudo_user", lambda: user)
+    monkeypatch.setattr(deploy.subprocess, "run", mkdir)
+    deploy._new_log_dir(tmp_path / "run")
+    assert [c.args[0] for c in mkdir.call_args_list] == [
+        ["/bin/mkdir", "-p", str(tmp_path)],
+        ["/bin/mkdir", str(tmp_path / "run")],
+    ]
+    assert all(c.kwargs["user"] == 501 and c.kwargs["group"] == 20 for c in mkdir.call_args_list)
+
+
+def test_driver_refuses_mismatched_motor_calibration(tmp_path):
+    adapter = hardware.LeRobotSO101.__new__(hardware.LeRobotSO101)
+    adapter.robot = Mock(
+        calibration_fpath=tmp_path / "my_follower.json", is_calibrated=False, is_connected=True
+    )
+    with pytest.raises(FileNotFoundError):
+        adapter.connect()
+    adapter.robot.connect.assert_not_called()
+    adapter.robot.calibration_fpath.touch()
+    with pytest.raises(RuntimeError, match="does not match"):
+        adapter.connect()
+    adapter.robot.connect.assert_called_once_with(calibrate=False)
+    adapter.robot.disconnect.assert_called_once()
+
+
+def test_sudo_driver_metadata_saves_the_resolved_path_as_json(tmp_path, monkeypatch):
+    @dataclass
+    class Config:
+        calibration_dir: Path
+
+    calibration = tmp_path / "my_follower.json"
+    calibration.write_text("{}")
+    adapter = hardware.LeRobotSO101.__new__(hardware.LeRobotSO101)
+    adapter.robot = SimpleNamespace(config=Config(tmp_path), calibration_fpath=calibration)
+    monkeypatch.setattr(hardware, "version", lambda _: "test")
+    saved = json.loads(json.dumps(adapter.metadata()))
+    assert saved["driver_config"]["calibration_dir"] == str(tmp_path)
+
+
+@pytest.fixture
+def stage_rig(tmp_path, monkeypatch):
+    """Real CLI, preflight and episode loop; only the clock and devices are fake."""
+    clock = Clock()
+    robot, policy = Robot(clock), Policy(clock)
+    policy.metadata["training_step"] = 870_000
+    policy.camera_sizes = {"wrist": (360, 640), "external": (480, 640)}
+    policy.external_depth = False
+    robot.metadata = dict
+    rates, views, first_send = {}, [], []
+
+    def send(target):
+        if not first_send:
+            first_send.append(len(policy.histories))
+        robot.sent.append(target.copy())
+        robot.measured = target.copy()
+        return target
+
+    robot.send = send
+
+    class Stream:
+        def __init__(self, source, size, **kwargs):
+            views.append(source)
+            self.hz, self.used_hz = rates.get(source, (30, 30))
+            self.rgb = np.zeros((*size, 3), np.uint8)
+            self.metadata = {"source": source}
+
+        @property
+        def received(self):
+            return clock() * self.hz // 10**9
+
+        def latest(self):
+            n = clock() * self.used_hz // 10**9
+            return RGBFrame(self.rgb, n * 10**9 // self.used_hz, n)
+
+    monkeypatch.setattr(deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(deploy, "wrist_source", lambda: "uvc:1")
+    monkeypatch.setattr(deploy, "follower_port", lambda: "test-port")
+    monkeypatch.setattr(deploy, "sudo_user", lambda: None)
+    shipped_load = deploy.VisionJointPolicy.load
+    monkeypatch.setattr(deploy.VisionJointPolicy, "load", lambda *args: policy)
+    monkeypatch.setattr(deploy, "RGBCamera", lambda *args, **kw: nullcontext(Stream(*args, **kw)))
+    monkeypatch.setattr(deploy, "LeRobotSO101", lambda *args, **kw: nullcontext(robot))
+
+    def seconds():
+        return clock() / 1e9
+
+    monkeypatch.setattr(
+        deploy,
+        "time",
+        SimpleNamespace(
+            perf_counter=seconds, monotonic=seconds, perf_counter_ns=clock, sleep=clock.sleep
+        ),
+    )
+    monkeypatch.setattr(
+        deploy,
+        "run_episode",
+        lambda *a, **kw: run_episode(*a, **kw, clock=clock, sleep=clock.sleep),
+    )
+    return SimpleNamespace(
+        robot=robot, rates=rates, views=views, first_send=first_send, shipped_load=shipped_load
+    )
+
+
+@pytest.mark.parametrize(
+    "args,steps", [([], 0), (["test", "--execute"], 25), (["run", "--execute"], 250)]
+)
+def test_automatic_stages(stage_rig, tmp_path, args, steps):
+    deploy.main(args)
+    [directory] = (tmp_path / "runs/hardware").iterdir()
+    result = json.loads((directory / "result.json").read_text())
+    dry = json.loads((directory / "check/session.json").read_text())
+    assert result["status"] == "completed" and result["port"] == "test-port"
+    assert result["policy"] == str(deploy.DEFAULT_POLICY)
+    assert stage_rig.views == ["uvc:1", deploy.DEFAULT_EXTERNAL]
+    assert dry["completed_steps"] == 125 and dry["commands_sent"] == 0
+    assert all(29 <= f["received_hz"] <= 31 for f in result["preflight"]["frames"].values())
+    if steps:
+        motion = json.loads((directory / "motion/session.json").read_text())
+        assert stage_rig.first_send == [
+            126
+        ]  # Dry warm-up and all 125 ticks before any home target.
+        assert motion["homing"]["status"] == "completed"
+        assert motion["policy_commands_sent"] == motion["completed_steps"] == steps
+        assert len(stage_rig.robot.sent) == motion["commands_sent"]
+        tracking = result["episode"]["tracking_next_read"]
+        assert tracking["pairs"] == steps - 1
+        assert tracking["arm_max_deg"] == tracking["gripper_mae_opening_units"] == 0
+    else:
+        assert not stage_rig.robot.sent and not (directory / "motion").exists()
+
+
+@pytest.mark.parametrize("rates", [(20, 20), (30, 15)])
+def test_unhealthy_stream_never_arms(stage_rig, tmp_path, rates):
+    stage_rig.rates["uvc:1"] = rates
+    out = tmp_path / "bad-wrist"
+    with pytest.raises(RuntimeError, match="Preflight failed: wrist"):
+        deploy.main(["run", "--execute", "--output", str(out)])
+    result = json.loads((out / "result.json").read_text())
+    assert result["status"] == "failed" and result["phase"] == "preflight"
+    assert not stage_rig.robot.sent and not (out / "motion").exists()
+    with pytest.raises(SystemExit):
+        deploy.main(["check", "--output", str(out)])
+
+
+def test_shipped_870k_through_preflight_and_test_without_hardware(stage_rig, tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy.VisionJointPolicy, "load", stage_rig.shipped_load)
+    out = tmp_path / "shipped-actor"
+    deploy.main(["test", "--execute", "--output", str(out)])
+    motion = json.loads((out / "motion/session.json").read_text())
+    assert motion["policy"]["training_step"] == 870_000
+    assert motion["status"] == "completed" and motion["policy_commands_sent"] == 25
+    assert len(stage_rig.robot.sent) == motion["commands_sent"]
+
+
+def test_hotplug_during_discovery_aborts_before_robot(stage_rig, tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "wrist_source", Mock(side_effect=["uvc:1", "uvc:0"]))
+    monkeypatch.setattr(deploy, "LeRobotSO101", lambda *a, **kw: pytest.fail("connected robot"))
+    out = tmp_path / "changed"
+    with pytest.raises(RuntimeError, match="ID changed"):
+        deploy.main(["test", "--execute", "--output", str(out)])
+    assert json.loads((out / "result.json").read_text())["phase"] == "camera startup"
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["test"],
+        ["run"],
+        ["check", "--execute"],
+        ["devices", "--execute"],
+        ["run", "--execute", "--steps", "251"],
+        ["test", "--execute", "--max-frame-age-ms", "150"],
+    ],
+)
+def test_invalid_stage_never_opens_hardware(flags, monkeypatch):
+    monkeypatch.setattr(deploy, "wrist_source", lambda: pytest.fail("resolved wrist"))
+    with pytest.raises(SystemExit):
+        deploy.main(flags)
+
+
 def test_runner_matches_sim_commands_history_limits_and_25_hz(tmp_path):
     clock = Clock()
     robot = Robot(clock)
@@ -292,6 +679,18 @@ def test_camera_duplicate_ids_do_not_refresh_age_and_uvc_converts_bgr_to_rgb():
     camera._read_uvc()
     assert camera.capture.released
     np.testing.assert_array_equal(camera.latest().rgb[0, 0], [30, 20, 10])
+
+
+def test_uvc_allows_only_startup_warmup_not_runtime_retries():
+    camera = RGBCamera("uvc:1", (2, 3))
+    capture = Mock()
+    capture.read.side_effect = [(False, None), (True, np.zeros((2, 3, 3), np.uint8)), (False, None)]
+    camera.capture = capture
+    camera._read_uvc()
+    assert camera.received == 1 and capture.read.call_count == 3
+    capture.release.assert_called_once()
+    with pytest.raises(RuntimeError, match="stopped delivering"):
+        camera.latest()
 
 
 def test_snapshot_timestamps_are_compared_after_callbacks_complete():

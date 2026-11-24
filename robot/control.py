@@ -15,6 +15,8 @@ ARM_JOINTS = (
     "wrist_roll",
 )
 ALL_JOINTS = (*ARM_JOINTS, "gripper")
+# Simulation reset and hardware start pose: five joint angles (degrees), then opening (0–100).
+HOME_POSE = (0.0, -43.0, 38.0, 55.0, 0.0, 30.0)
 
 
 def _vector(value: NDArray | list[float] | tuple[float, ...], size: int, name: str) -> NDArray:

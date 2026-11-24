@@ -1,5 +1,6 @@
 """Latest-frame capture from UVC or RealSense cameras; only the external view can add depth."""
 
+import subprocess
 import sys
 import threading
 import time
@@ -14,6 +15,44 @@ RGB_PROFILES = {
     "usb2": (640, 480, 30),
     "usb2-lowres": (424, 240, 30),
 }
+
+WRIST_MODEL = "Innomaker-U20CAM-1080p-S1"
+
+
+def mac_camera_names() -> list[str]:
+    """Mirror the macOS OpenCV AVFoundation backend, which sorts video + muxed IDs."""
+    if sys.platform != "darwin":
+        raise RuntimeError("Automatic wrist ID lookup is macOS-only; pass --wrist uvc:INDEX.")
+    source = """import AVFoundation
+let devices = AVCaptureDevice.devices(for: .video) + AVCaptureDevice.devices(for: .muxed)
+for device in devices.sorted(by: { $0.uniqueID.compare($1.uniqueID) == .orderedAscending }) {
+    print(device.localizedName)
+}"""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/swift", "-suppress-warnings", "-"],
+            input=source,
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(
+            "Cannot list macOS cameras. Install Xcode Command Line Tools or pass --wrist uvc:INDEX."
+        ) from error
+    return result.stdout.splitlines()
+
+
+def wrist_source() -> str:
+    names = mac_camera_names()
+    matches = [i for i, name in enumerate(names) if name == WRIST_MODEL]
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"Expected one {WRIST_MODEL}, found {len(matches)} in {names}. "
+            "Check USB or identify the wrist and pass --wrist uvc:INDEX."
+        )
+    return f"uvc:{matches[0]}"
 
 
 def find_rgb_stream(rs, device, settings):
@@ -73,6 +112,13 @@ class RGBCamera:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._latest = self._error = None
+        self._received = 0
+
+    @property
+    def received(self):
+        """Count fresh frames delivered by the capture thread, not control-loop polls."""
+        with self._lock:
+            return self._received
 
     def _publish(self, rgb, received_ns, number, timestamp=None, domain="host_arrival", depth=None):
         if rgb.shape != (*self.image_size, 3) or rgb.dtype != np.uint8:
@@ -91,6 +137,7 @@ class RGBCamera:
                 ):
                     return
             self._latest = frame
+            self._received += 1
 
     def _rgbd_callback(self, frame):
         received = time.perf_counter_ns()
@@ -132,11 +179,17 @@ class RGBCamera:
 
     def _read_uvc(self):
         number = 0
+        startup_deadline = time.monotonic() + 2
         try:
             while not self._stop.is_set():
                 ok, bgr = self.capture.read()
                 received = time.perf_counter_ns()
                 if not ok:
+                    if self._stop.is_set():
+                        break
+                    if number == 0 and time.monotonic() < startup_deadline:
+                        self._stop.wait(0.03)
+                        continue
                     raise RuntimeError("UVC camera stopped delivering frames")
                 number += 1
                 self._publish(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), received, number)
@@ -188,12 +241,13 @@ class RGBCamera:
                 self.resources.callback(sensor.stop)
             else:
                 address = int(self.address) if self.address.isdecimal() else self.address
-                # Match the DirectShow indices used to identify Windows webcams.
-                backend = (
-                    cv2.CAP_DSHOW
-                    if sys.platform == "win32" and isinstance(address, int)
-                    else cv2.CAP_ANY
-                )
+                # Preserve platform-specific indices for both lab computers.
+                if sys.platform == "win32" and isinstance(address, int):
+                    backend = cv2.CAP_DSHOW
+                elif sys.platform == "darwin":
+                    backend = cv2.CAP_AVFOUNDATION
+                else:
+                    backend = cv2.CAP_ANY
                 self.capture = cv2.VideoCapture(address, backend)
                 self.thread = None
                 self.resources.callback(self._stop_uvc)
