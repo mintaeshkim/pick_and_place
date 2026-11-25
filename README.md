@@ -43,7 +43,7 @@ python train.py rgb     # Train the two-camera RGB policy for 1M transitions
 
 For RGB-D, replace the last command with `python train.py rgbd`. It uses the same demos and teacher; only the external camera adds depth. The demos cover all four sides of the frame and are cached in `data/so101-dr-from-scratch/`.
 
-The best state teacher is saved to `runs/final/state/teacher.pt`. The policy to deploy is `runs/final/rgb/policy.pt` or `runs/final/rgbd/policy.pt`. Best means highest placement rate, then highest lift rate on ties.
+The best state teacher is saved to `runs/final/state/teacher.pt`. The policy to deploy is `runs/final/rgb/policy.pt` or `runs/final/rgbd/policy.pt`. Best means highest placement rate, then highest lift rate. When both reach 100/100, the newest perfect checkpoint wins. Other exact ties keep the previous best.
 
 ```bash
 python eval.py                                           # Evaluate the best trained RGB checkpoint

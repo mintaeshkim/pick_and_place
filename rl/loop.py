@@ -18,6 +18,12 @@ from rl.replay import GoalEpisode, ReplayBuffer
 from rl.rlpd import RLPDAgent
 
 
+def _checkpoint_rank(evaluation):
+    placement = float(evaluation["success_rate"])
+    lift = float(evaluation.get("lift_success_rate", 0.0))
+    return placement, lift, int(evaluation["step"]) if placement == lift == 1.0 else 0
+
+
 def train_loop(
     env: gym.vector.VectorEnv,
     evaluation_env: gym.Env,
@@ -93,13 +99,9 @@ def train_loop(
     checkpoint = run_dir / "checkpoint.pt"
     best_checkpoint = run_dir / "best_checkpoint.pt"
     best_evaluation_path = run_dir / "best_evaluation.json"
-    best_score = (-1.0, -1.0)
+    best_score = (-1.0, -1.0, 0)
     if best_evaluation_path.exists():
-        previous_best = json.loads(best_evaluation_path.read_text())
-        best_score = (
-            float(previous_best["success_rate"]),
-            float(previous_best.get("lift_success_rate", 0.0)),
-        )
+        best_score = _checkpoint_rank(json.loads(best_evaluation_path.read_text()))
     (run_dir / "training_config.json").write_text(json.dumps(asdict(config), indent=2) + "\n")
     if resume is None:
         _save_checkpoint(
@@ -155,7 +157,7 @@ def train_loop(
                         "transitions_per_second": step / elapsed,
                     }
                 )
-            score = (evaluation["success_rate"], evaluation.get("lift_success_rate", 0.0))
+            score = _checkpoint_rank(evaluation)
             if score > best_score:
                 best_score = score
                 _save_checkpoint(
