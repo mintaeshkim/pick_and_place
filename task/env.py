@@ -81,6 +81,7 @@ class FrameEnv(gym.Env):
             *image_size,
             render_enabled=render_mode == "rgb_array",
             assets_dir=assets_dir,
+            robot_xml=task.robot_xml,
         )
         self.dynamics = CubeDynamicsRandomization(self.world) if dynamics_dr else None
         self.dynamics_rng = np.random.default_rng()

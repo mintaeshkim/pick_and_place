@@ -24,7 +24,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libosmesa6
       - run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.4'
-          python -m pip install -e '.[dev,train]'
+          python -m pip install -e '.[dev,train,sysid]'
       - run: ruff check .
       - run: ruff format --check .
       - run: python -m pytest -q

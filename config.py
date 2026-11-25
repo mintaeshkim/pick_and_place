@@ -5,6 +5,8 @@ from dataclasses import dataclass
 COMMAND_HISTORY_STEPS = 2
 DEFAULT_NUM_ENVS = 8
 DEFAULT_SCENE = "vision"
+LEGACY_XML = "so101.xml"
+SYSID_XML = "so101_sysid_40ms.xml"
 # Render metadata fallback for older exported policies and demo caches.
 LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
 
@@ -44,6 +46,7 @@ class TaskConfig:
     min_start_goal_distance_m: float = 0.05
     goal_type: str = "frame"
     initial_yaw_range_deg: float = 0.0  # Older checkpoints used aligned cube and frame resets.
+    robot_xml: str = LEGACY_XML  # Older policies and demos always use the original 250/5 robot.
 
 
 @dataclass(frozen=True, slots=True)

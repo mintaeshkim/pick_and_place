@@ -167,3 +167,34 @@ are created automatically under `runs/hardware/`.
 The existing explicit `--steps` commands above remain available, with manual
 homing unless `--home` is explicitly added. Do not combine `--steps`, `--home`
 or `--home-only` with a stage name.
+
+## New 650k SysID policy
+
+The new RGB actor is `data/deployment/visual_actor_650000_placement95pct.pt`.
+Its reported 95/100 placement result is from simulation. It was trained with the
+new 40 ms SysID actuator profile, whereas the older exported policies retain
+compatibility with the original robot model. The default deployment actor is
+still 870k unless `--policy` is supplied explicitly.
+
+With the PowerShell lab variables from section 1:
+
+```powershell
+$So101Policy = 'data/deployment/visual_actor_650000_placement95pct.pt'
+python deploy.py check --policy $So101Policy --port $So101Port --robot-id $So101RobotId --wrist $So101Wrist --external $So101External
+```
+
+The repository now also includes `sysid.py` for camera-free six-axis capture,
+held-out validation and offline model fitting. Preview its new protocol without
+moving the arm:
+
+```powershell
+python sysid.py --port COM10 --robot-id lab_follower_20261116
+```
+
+This is a different capture schema from the older measurements in
+`runs/sysid_20261124`. Those logs and their limitations remain preserved; the
+new fitter does not automatically convert them into a validated robot profile.
+Do not run the new capture with `--execute` before reviewing its larger trial
+amplitudes, homing requirements and hardware clearance. Fitting does not update
+motor firmware or edit the active XML. Its optional analysis dependencies are
+SciPy and Matplotlib; keep the working hardware environment intact.

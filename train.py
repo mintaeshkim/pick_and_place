@@ -10,7 +10,7 @@ from pathlib import Path
 import gymnasium as gym
 import torch
 
-from config import DEFAULT_NUM_ENVS, DEFAULT_SCENE, RLPDConfig, TrainingConfig
+from config import DEFAULT_NUM_ENVS, DEFAULT_SCENE, LEGACY_XML, RLPDConfig, TrainingConfig
 from demos.collect import collect
 from demos.dataset import DemoError, DemoSource, checksum, load_views, render_demos
 from rl.loop import train_loop
@@ -63,7 +63,10 @@ def prepare_demos(folder):
     if source.views.exists():
         report = source.view_manifest()
         with VisualFrameEnv(
-            control=source.dataset.control_config, visual_dr=True, external_depth=True
+            task=source.dataset.task_config,
+            control=source.dataset.control_config,
+            visual_dr=True,
+            external_depth=True,
         ) as env:
             load_views(source.views, env, report)
     else:
@@ -134,7 +137,12 @@ def train_stage(
     if visual != (teacher_path is not None) or visual != (view_report is not None):
         raise ValueError("visual training needs a frozen state teacher and a demo cache manifest")
     dataset = source.dataset
-    options = {"control": dataset.control_config, "dynamics_dr": True, "actuator_dr": True}
+    options = {
+        "task": dataset.task_config,
+        "control": dataset.control_config,
+        "dynamics_dr": True,
+        "actuator_dr": True,
+    }
     make_env = (
         partial(VisualFrameEnv, **options, visual_dr=True, external_depth=depth)
         if visual
@@ -167,6 +175,10 @@ def train_stage(
             "seed": training.seed,
             "demonstrations": len(dataset.episodes),
         }
+        if env.task.robot_xml == LEGACY_XML:
+            settings["task_config"].pop("robot_xml")  # Preserve the legacy resume manifest.
+        else:
+            settings["robot_xml_sha256"] = dataset.episodes[0].metadata["robot_xml_sha256"]
         actor = teacher = None
         if visual:
             demos = load_views(source.views, env, view_report)
