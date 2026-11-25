@@ -4,12 +4,13 @@ An SO-101 learns to lift a red LEGO cube and leave it inside a green frame. In M
 
 ## Try a pretrained RGB policy in simulation
 
-Both actors run on CPU. No robot or training is needed. These are the best checkpoints from two runs, scored on the same 100 MuJoCo evaluation seeds (1,000,000–1,000,099), not on hardware.
+All three actors run on CPU. No robot or training is needed. Scores are from the same 100 MuJoCo evaluation seeds (1,000,000–1,000,099), not from hardware. The 650k policy uses the [six-axis SysID actuator model](task/assets/robotstudio_so101/so101_sysid_40ms.xml); the other two use the original actuator model.
 
 | RGB policy | State teacher | Lift | Placement |
 |---|---:|---:|---:|
 | [870k · pre-refactor · 97% placement](data/deployment/visual_actor_870000_placement97pct.pt) | 215k | 97/100 | 97/100 |
 | [820k · post-refactor · 92% placement](data/deployment/visual_actor_820000_placement92pct.pt) | 350k | 95/100 | 92/100 |
+| [650k · SysID · 95% placement](data/deployment/visual_actor_650000_placement95pct.pt) | 495k | 97/100 | 95/100 |
 
 With Conda installed:
 
@@ -25,6 +26,7 @@ From the repo root, choose a policy to evaluate. On a headless NVIDIA server, se
 ```bash
 python eval.py --policy data/deployment/visual_actor_870000_placement97pct.pt --output runs/eval_870k
 python eval.py --policy data/deployment/visual_actor_820000_placement92pct.pt --output runs/eval_820k
+python eval.py --policy data/deployment/visual_actor_650000_placement95pct.pt --output runs/eval_650k_sysid
 ```
 
 Open `evaluation.json` in the output directory for lift and placement rates. To save both camera views of one episode, add `--record-seeds 1000000` (requires FFmpeg). Choose a new output directory for each evaluation.
