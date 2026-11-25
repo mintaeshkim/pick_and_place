@@ -103,3 +103,40 @@ It checks both streams and the follower again, homes, then runs one episode (**1
 - One-time hardware setup: install `python -m pip install -e '.[hardware]'` and the [RealSense Python binding](https://github.com/realsenseai/librealsense/tree/master/wrappers/python) in the same environment. If the arm has not been calibrated, use `lerobot-calibrate --robot.type=so101_follower --robot.port=YOUR_PORT --robot.id=my_follower`. Deployment reads the existing matching calibration; it never recalibrates the arm. If streaming or serial feedback fails, check power/USB and camera access, then repeat `check` before motion.
 
 </details>
+
+## Identify the servos (optional, no cameras)
+
+Use a calibrated follower with **empty jaws**. Remove the cube and frame, clear the entire homing path, support the arm during connection, and keep the power switch accessible. There is no collision checking; Ctrl+C stops new commands but leaves torque on.
+
+```bash
+python -m pip install -e '.[hardware,sysid]'    # Once, in the so101 environment
+python sysid.py --joints all                   # Preview only: no devices or files opened
+python sysid.py --joints all --execute         # Home, measure one axis at a time, disconnect, fit
+```
+
+Each axis gets 12 signed trials: fit ±5° and ±2°, validate on unseen ±3.5° (gripper: ±16, ±8, ±12 opening units). Commands run at 25 Hz with feedback up to 100 Hz. Weak but safe responses are logged; a stall, unsafe return, or communication fault stops motion. To resume, fix the cause and run `python sysid.py --resume runs/sysid/SESSION --execute`; it rechecks the rig and homes before measuring the unfinished trials. For a new offline fit, use `python sysid.py --analyze runs/sysid/SESSION`.
+
+The output includes encoder/command timestamps, held-out plots, `report.json`, and `candidate.json`. For our one-tick **40 ms** queue, read `recommended_at_nominal_delay`. Measured response time is not the same as communication delay. Fitting never writes firmware or edits XML.
+
+<details>
+<summary>Validated six-axis profile and training with it</summary>
+
+The [SysID model](task/assets/robotstudio_so101/so101_sysid_40ms.xml) changes only six position-actuator gain pairs. The [original 250/5 model](task/assets/robotstudio_so101/so101.xml) remains the default for older demos and policies. The table compares measured and simulated encoder positions on four held-out, unloaded trials per axis, with **all six** gains active and the same 40 ms delay. It is not a test of grip force or loaded accuracy.
+
+| Axis | Kp | Kd (MuJoCo `kv`) | Held-out RMSE: 250/5 → SysID |
+|---|---:|---:|---:|
+| Shoulder pan | 12.77 | 0.42 | 0.488° → 0.334° |
+| Shoulder lift | 16.68 | 1.49 | 0.921° → 0.451° |
+| Elbow flex | 16.78 | 4.73 | 1.791° → 0.615° |
+| Wrist flex | 13.04 | 0.49 | 0.605° → 0.331° |
+| Wrist roll | 12.11 | 0.25 | 0.389° → 0.218° |
+| Gripper | 37.84 | 2.32 | 0.941 → 0.276 (0–100 units) |
+
+Starting with the original 100 demos, replay the recorded actions, retarget missed placements on the same resets, and verify every saved trajectory. The new dataset selects its XML automatically; use new output directories.
+
+```bash
+python -m demos.retarget --source data/so101-dr-from-scratch/demos.npz --output data/sysid-40ms
+python train.py state --data-dir data/sysid-40ms --run-root runs/sysid-40ms
+```
+
+</details>

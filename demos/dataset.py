@@ -12,7 +12,15 @@ import numpy as np
 from numpy.lib.format import open_memmap
 from numpy.typing import NDArray
 
-from config import DEFAULT_SCENE, LEGACY_RENDER_CONFIG, SO101_GOAL_SPEC, ControlConfig, GoalSpec
+from config import (
+    DEFAULT_SCENE,
+    LEGACY_RENDER_CONFIG,
+    LEGACY_XML,
+    SO101_GOAL_SPEC,
+    SYSID_XML,
+    ControlConfig,
+    GoalSpec,
+)
 from rl.replay import GoalEpisode
 from task.dr import VISUAL_DR_RANGES
 from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
@@ -24,7 +32,7 @@ from task.observations import (
     PROPRIO_DIM,
     RGB_SHAPE,
 )
-from task.world import saved_camera_geometry
+from task.world import ASSETS, saved_camera_geometry
 
 DEMO_SCHEMA_VERSION = 2
 DATA_FILES = ("state.npz", "rgb.npy", "proprio.npy")
@@ -37,6 +45,10 @@ def checksum(path: Path) -> str:
 
 class DemoError(ValueError):
     """The source or cache does not match the training recipe."""
+
+
+class PlacementMiss(ValueError):
+    """The recorded actions ran out without placing; a mismatched reset is a separate error."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +109,17 @@ class DemoDataset:
             raise ValueError("demo dataset cannot be empty")
         for episode in self.episodes:
             episode.validate()
+
+    @property
+    def task_config(self):
+        models = {ep.metadata.get("robot_xml", LEGACY_XML) for ep in self.episodes}
+        if len(models) != 1 or not models <= {LEGACY_XML, SYSID_XML}:
+            raise DemoError("expected demonstrations from one known robot XML")
+        return replace(
+            SO101_TASK,
+            robot_xml=models.pop(),
+            initial_yaw_range_deg=self.episodes[0].metadata.get("initial_yaw_range_deg", 0.0),
+        )
 
     @property
     def control_config(self) -> ControlConfig:
@@ -202,6 +225,11 @@ class DemoSource:
         if control.fps != 25 or any(delay != 0.04 for delay in delays):
             raise DemoError("The final recipe needs 25 Hz demos with a 40 ms command delay.")
         dataset.check_frame(control, SO101_TASK.initial_yaw_range_deg)
+        robot = dataset.task_config.robot_xml
+        if robot != LEGACY_XML:
+            xml_hash = checksum(ASSETS / "robotstudio_so101" / robot)
+            if any(ep.metadata.get("robot_xml_sha256") != xml_hash for ep in dataset.episodes):
+                raise DemoError("demo robot XML checksum differs from the training model")
         return cls(path, dataset, sha256(raw).hexdigest())
 
     @property
@@ -232,10 +260,7 @@ def render_demos(source: DemoSource) -> dict:
         raise FileExistsError(output)
     dataset = source.dataset
     control = dataset.control_config
-    task = replace(
-        SO101_TASK,
-        initial_yaw_range_deg=dataset.episodes[0].metadata.get("initial_yaw_range_deg", 0.0),
-    )
+    task = dataset.task_config
     # Find the current terminal step before allocating RGB for each episode.
     with FrameEnv(control=control, task=task) as env:
         demos = [_replay_episode(env, demo) for demo in dataset.episodes]
@@ -272,6 +297,7 @@ def render_demos(source: DemoSource) -> dict:
             "schema_version": 2,
             "external_depth": DEPTH_CONFIG,
             "scene": DEFAULT_SCENE,
+            "robot_xml": task.robot_xml,
             "camera_geometry": env.camera_geometry,
             "initial_yaw_range_deg": task.initial_yaw_range_deg,
             "render_config": env.render_config,
@@ -321,8 +347,8 @@ def _replay_episode(env, demo, rgb=None, proprio=None, depth=None) -> DemoEpisod
             break
         observation, reward, terminated, truncated, info = env.step(demo.actions[step])
         rewards.append(reward)
-    if not (terminated and info["picked"]):
-        raise ValueError(f"demo {seed} did not finish with a successful frame placement")
+    if not (terminated and info["is_success"] and info["picked"]):
+        raise PlacementMiss(f"demo {seed} did not finish with a successful frame placement")
     if rgb is not None and step != len(demo.actions):
         raise ValueError(f"demo {seed} ended at a different step during RGB capture")
     terminal = np.zeros(step, dtype=np.float32)
@@ -364,6 +390,8 @@ def load_views(path: Path, env: VisualFrameEnv, report: dict) -> tuple[GoalEpiso
         )
     if report.get("initial_yaw_range_deg", 0.0) != env.task.initial_yaw_range_deg:
         raise ValueError("vision demo reset yaw must match the training environment")
+    if report.get("robot_xml", LEGACY_XML) != env.task.robot_xml:
+        raise ValueError("vision demo robot XML must match the training environment")
     expected_dr = env.randomization.ranges if env.randomization is not None else None
     if report.get("visual_dr") != expected_dr:
         raise ValueError("vision demo camera DR must match the training environment")

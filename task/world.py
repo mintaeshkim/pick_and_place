@@ -8,7 +8,7 @@ import mujoco
 import numpy as np
 from numpy.typing import NDArray
 
-from config import ControlConfig
+from config import LEGACY_XML, SYSID_XML, ControlConfig
 from robot.control import ALL_JOINTS, HOME_POSE, JointTarget
 
 ASSETS = Path(__file__).parent / "assets"
@@ -24,7 +24,9 @@ FRAME_HEIGHT_M = 0.019
 FRAME_MASS_KG = 0.055
 
 
-def build_model(assets_dir: Path = ASSETS) -> mujoco.MjModel:
+def build_model(assets_dir: Path = ASSETS, robot_xml: str = LEGACY_XML) -> mujoco.MjModel:
+    if robot_xml not in (LEGACY_XML, SYSID_XML):
+        raise ValueError(f"unknown SO-101 robot XML: {robot_xml}")
     scene = mujoco.MjSpec.from_file(str(assets_dir / "scene.xml"))
     add_cube_details(scene.body("cube"))
     scene.site("goal").rgba[3] = 0
@@ -53,7 +55,7 @@ def build_model(assets_dir: Path = ASSETS) -> mujoco.MjModel:
                 **appearance,
             )
     add_frame_details(frame, FRAME_OUTER_HALF_M, FRAME_HEIGHT_M)
-    arm = mujoco.MjSpec.from_file(str(assets_dir / "robotstudio_so101" / "so101.xml"))
+    arm = mujoco.MjSpec.from_file(str(assets_dir / "robotstudio_so101" / robot_xml))
     scene.attach(arm, site="so101_mount", prefix="")
     return scene.compile()
 
@@ -101,8 +103,9 @@ class World:
         width: int,
         render_enabled: bool = True,
         assets_dir: Path = ASSETS,
+        robot_xml: str = LEGACY_XML,
     ):
-        self.model = build_model(assets_dir)
+        self.model = build_model(assets_dir, robot_xml)
         self.substeps = max(1, round(1 / (control.fps * self.model.opt.timestep)))
         self.model.opt.timestep = 1 / (control.fps * self.substeps)
         self.data = mujoco.MjData(self.model)

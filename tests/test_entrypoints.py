@@ -207,7 +207,7 @@ def test_shared_demo_cache_is_never_overwritten(data, monkeypatch):
     train.main(["demos", "--data-dir", str(data)])
     validate.assert_called_once_with(
         data / "rgbd",
-        {"control": SO101_CONTROL, "visual_dr": True, "external_depth": True},
+        {"task": SO101_TASK, "control": SO101_CONTROL, "visual_dr": True, "external_depth": True},
         json.loads((data / "rgbd/validation.json").read_text()),
     )
     collect.assert_not_called()
