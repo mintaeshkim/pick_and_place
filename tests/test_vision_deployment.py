@@ -1,4 +1,5 @@
 import json
+import subprocess
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -334,11 +335,11 @@ def test_home_only_cli_needs_no_cameras_or_policy(tmp_path, monkeypatch, execute
 
 def test_lab_devices_follow_identity_not_enumeration_order(monkeypatch):
     wrist = camera_tools.WRIST_MODEL
-    for names, index in [([wrist, "RealSense"], 0), (["RealSense", wrist, "FaceTime"], 1)]:
-        monkeypatch.setattr(camera_tools, "mac_camera_names", Mock(return_value=names))
+    for names, index in [({0: wrist, 1: "RealSense"}, 0), ({1: "RealSense", 2: wrist}, 2)]:
+        monkeypatch.setattr(camera_tools, "mac_usb_cameras", Mock(return_value=names))
         assert camera_tools.wrist_source() == f"uvc:{index}"
-    for names in [["RealSense", "FaceTime"], [wrist, wrist]]:
-        monkeypatch.setattr(camera_tools, "mac_camera_names", Mock(return_value=names))
+    for names in [{0: "RealSense"}, {0: wrist, 2: wrist}]:
+        monkeypatch.setattr(camera_tools, "mac_usb_cameras", Mock(return_value=names))
         with pytest.raises(RuntimeError, match="Expected one"):
             camera_tools.wrist_source()
 
@@ -351,6 +352,53 @@ def test_lab_devices_follow_identity_not_enumeration_order(monkeypatch):
     for devices in [[other], [arm, usb("/dev/cu.usbmodemC", arm.serial_number)]]:
         with pytest.raises(RuntimeError, match="Expected one"):
             hardware.follower_port(devices)
+
+
+def test_mac_camera_list_hides_internal_without_renumbering_usb(monkeypatch, capsys):
+    monkeypatch.setattr(camera_tools.sys, "platform", "darwin")
+    usb = int.from_bytes(b"usb ", "big")
+    external = "AVCaptureDeviceTypeExternal"
+    devices = [
+        ["MacBook Camera", "AVCaptureDeviceTypeBuiltInWideAngleCamera", usb],
+        ["Intel RealSense 435i", external, usb],
+        ["FaceTime HD Camera", external, usb],
+        [camera_tools.WRIST_MODEL, external, usb],
+        ["Virtual Camera", external, 0],
+    ]
+    lookup = Mock(return_value=SimpleNamespace(stdout=json.dumps(devices)))
+    monkeypatch.setattr(camera_tools.subprocess, "run", lookup)
+    monkeypatch.setattr(camera_tools.cv2, "VideoCapture", lambda *a: pytest.fail("opened camera"))
+    assert camera_tools.mac_usb_cameras() == {1: devices[1][0], 3: camera_tools.WRIST_MODEL}
+    assert camera_tools.wrist_source() == "uvc:3"
+    deploy.main(["devices"])
+    output = capsys.readouterr().out
+    assert "uvc:1  Intel RealSense" in output and f"uvc:3  {camera_tools.WRIST_MODEL}" in output
+    assert "realsense:231522073036" in output
+    assert all(name not in output for name in ("MacBook", "FaceTime", "Virtual", "uvc:0", "uvc:2"))
+    assert lookup.call_args.args[0][0] == "/usr/bin/osascript"
+    for index in ("0", "2", "4", "99", "-1"):
+        with (
+            pytest.raises(ValueError, match="not an external USB camera"),
+            RGBCamera(f"uvc:{index}", (360, 640)),
+        ):
+            pytest.fail("opened non-USB camera")
+
+
+@pytest.mark.parametrize(
+    "cause,detail",
+    [
+        (subprocess.TimeoutExpired("osascript", 10), "timed out"),
+        (subprocess.CalledProcessError(1, "osascript", stderr="lookup denied"), "lookup denied"),
+    ],
+)
+def test_mac_camera_lookup_reports_cause_and_never_guesses(monkeypatch, cause, detail):
+    monkeypatch.setattr(camera_tools.sys, "platform", "darwin")
+    monkeypatch.setattr(camera_tools.subprocess, "run", Mock(side_effect=cause))
+    monkeypatch.setattr(camera_tools.cv2, "VideoCapture", lambda *a: pytest.fail("opened camera"))
+    with pytest.raises(RuntimeError, match=detail):
+        camera_tools.wrist_source()
+    with pytest.raises(RuntimeError, match=detail), RGBCamera("uvc:1", (360, 640)):
+        pytest.fail("opened camera")
 
 
 def test_sudo_uses_users_calibration_and_creates_only_fresh_log_dirs(tmp_path, monkeypatch):

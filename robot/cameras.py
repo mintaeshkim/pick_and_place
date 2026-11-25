@@ -1,5 +1,6 @@
 """Latest-frame capture from UVC or RealSense cameras; only the external view can add depth."""
 
+import json
 import subprocess
 import sys
 import threading
@@ -19,37 +20,56 @@ RGB_PROFILES = {
 WRIST_MODEL = "Innomaker-U20CAM-1080p-S1"
 
 
-def mac_camera_names() -> list[str]:
-    """Mirror the macOS OpenCV AVFoundation backend, which sorts video + muxed IDs."""
+def mac_usb_cameras() -> dict[int, str]:
+    """Read USB camera names at their real OpenCV indices, without opening a camera."""
     if sys.platform != "darwin":
         raise RuntimeError("Automatic wrist ID lookup is macOS-only; pass --wrist uvc:INDEX.")
-    source = """import AVFoundation
-let devices = AVCaptureDevice.devices(for: .video) + AVCaptureDevice.devices(for: .muxed)
-for device in devices.sorted(by: { $0.uniqueID.compare($1.uniqueID) == .orderedAscending }) {
-    print(device.localizedName)
-}"""
+    # Use the system Objective-C bridge, not a Swift compiler/module cache under sudo.
+    # Match OpenCV: sort *all* video + muxed devices by unique ID before filtering.
+    source = """
+ObjC.import("Foundation");
+$.NSBundle.bundleWithPath("/System/Library/Frameworks/AVFoundation.framework").load;
+const camera = $.NSClassFromString("AVCaptureDevice");
+const devices = camera.devicesWithMediaType("vide").arrayByAddingObjectsFromArray(
+    camera.devicesWithMediaType("muxx"));
+const sorted = Array.from({length: Number(devices.count)}, (_, i) => devices.objectAtIndex(i))
+    .sort((a, b) => Number(a.uniqueID.compare(b.uniqueID)));
+JSON.stringify(sorted.map(d => [ObjC.unwrap(d.localizedName), ObjC.unwrap(d.deviceType),
+                               Number(d.transportType)]));
+"""
     try:
         result = subprocess.run(
-            ["/usr/bin/swift", "-suppress-warnings", "-"],
-            input=source,
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", source],
             text=True,
             capture_output=True,
             check=True,
-            timeout=30,
+            timeout=10,
         )
-    except (OSError, subprocess.SubprocessError) as error:
-        raise RuntimeError(
-            "Cannot list macOS cameras. Install Xcode Command Line Tools or pass --wrist uvc:INDEX."
-        ) from error
-    return result.stdout.splitlines()
+        devices = json.loads(result.stdout)
+        if not isinstance(devices, list):
+            raise TypeError("expected a camera list")
+        return {
+            index: name
+            for index, (name, kind, transport) in enumerate(devices)
+            if kind in ("AVCaptureDeviceTypeExternal", "AVCaptureDeviceTypeExternalUnknown")
+            and transport == int.from_bytes(b"usb ", "big")
+            and isinstance(name, str)
+            and "facetime" not in name.casefold()
+        }
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("macOS USB camera discovery timed out after 10 s. Check USB.") from error
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "").strip() or f"exit {error.returncode}"
+        raise RuntimeError(f"macOS USB camera discovery failed: {detail}") from error
+    except (OSError, ValueError, TypeError) as error:
+        raise RuntimeError(f"Cannot read the macOS USB camera list: {error}") from error
 
 
 def wrist_source() -> str:
-    names = mac_camera_names()
-    matches = [i for i, name in enumerate(names) if name == WRIST_MODEL]
+    matches = [i for i, name in mac_usb_cameras().items() if name == WRIST_MODEL]
     if len(matches) != 1:
         raise RuntimeError(
-            f"Expected one {WRIST_MODEL}, found {len(matches)} in {names}. "
+            f"Expected one USB {WRIST_MODEL}, found {len(matches)}. "
             "Check USB or identify the wrist and pass --wrist uvc:INDEX."
         )
     return f"uvc:{matches[0]}"
@@ -242,6 +262,14 @@ class RGBCamera:
             else:
                 address = int(self.address) if self.address.isdecimal() else self.address
                 backend = cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY
+                if sys.platform == "darwin":
+                    name = mac_usb_cameras().get(address)
+                    if name is None:
+                        raise ValueError(
+                            f"Refusing uvc:{self.address}: not an external USB camera at this "
+                            "macOS index. No built-in camera is used. Run python deploy.py devices."
+                        )
+                    self.metadata["name"] = name
                 self.capture = cv2.VideoCapture(address, backend)
                 self.thread = None
                 self.resources.callback(self._stop_uvc)

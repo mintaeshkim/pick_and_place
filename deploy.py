@@ -16,7 +16,7 @@ import torch
 
 from config import COMMAND_HISTORY_STEPS, ControlConfig
 from rl.policy import VisionJointPolicy
-from robot.cameras import WRIST_MODEL, RGBCamera, mac_camera_names, wrist_source
+from robot.cameras import WRIST_MODEL, RGBCamera, mac_usb_cameras, wrist_source
 from robot.control import JointPolicyCodec, JointTargetController
 from robot.hardware import LeRobotSO101, follower_port, home_robot, sudo_user
 from task.observations import CAMERAS, resize_rgb
@@ -83,8 +83,14 @@ def main(argv=None):
     if args.stage and args.max_frame_age_ms > 100:
         parser.error("the maximum frame age for a deployment stage is 100 ms")
     if args.stage == "devices":
-        for index, name in enumerate(mac_camera_names()):
-            print(f"uvc:{index}  {name}{' (wrist)' if name == WRIST_MODEL else ''}")
+        cameras = mac_usb_cameras()
+        for index, name in cameras.items():
+            if name == WRIST_MODEL:
+                print(f"uvc:{index}  {name} (wrist)")
+            elif "realsense" in name.casefold():
+                print(f"uvc:{index}  {name} (RealSense USB entry)")
+        if WRIST_MODEL not in cameras.values():
+            print(f"Wrist: {WRIST_MODEL} not found on USB.")
         print(f"Configured external: {args.external or DEFAULT_EXTERNAL} (verified on capture)")
         return
     if args.output and args.output.exists():
