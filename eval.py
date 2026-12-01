@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import subprocess
 from dataclasses import asdict
@@ -12,12 +13,12 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from config import TaskConfig
+from config import CONTROLLED_PLACEMENT, SYSID_XML, TaskConfig
 from rl.loop import evaluate_goal_env
 from rl.policy import GoalNormalizer, VisionJointPolicy
 from task.env import VisualFrameEnv
 from task.observations import CAMERAS
-from task.world import saved_camera_geometry
+from task.world import ORIGINAL_APPEARANCE, saved_camera_geometry
 
 ROOT = Path(__file__).resolve().parent
 
@@ -48,7 +49,15 @@ def main(argv=None):
         metavar="SEED",
         help="save wrist and external videos for these evaluation seeds",
     )
+    parser.add_argument(
+        "--gripper-speed-ab",
+        type=Path,
+        metavar="CANDIDATE",
+        help="paired simulation A/B with a validated empty-gripper speed fit",
+    )
     args = parser.parse_args(argv)
+    if args.gripper_speed_ab and (not args.policy or not args.output or args.record_seeds):
+        parser.error("--gripper-speed-ab requires --policy and a new --output; no video recording")
     if args.compare:
         if args.record_seeds:
             parser.error("--record-seeds requires a policy or checkpoint")
@@ -77,7 +86,114 @@ def main(argv=None):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     load = VisionJointPolicy.load if args.policy else VisionJointPolicy.from_checkpoint
     policy = load(weights, device)
+    if args.gripper_speed_ab:
+        from robot.gripper_speed import load_candidate
+
+        profile = load_candidate(args.gripper_speed_ab)
+        print(f"Held-out speed fit: {profile['status']} (this is simulation only).", flush=True)
+        report = evaluate_speed_ab(policy, output, profile)
+        print(json.dumps(report["metrics"], indent=2))
+        print(f"Paired results: {output / 'comparison.json'}")
+        return
     print(json.dumps(evaluate_policy(policy, output, 100, 1_000_000, seeds), indent=2))
+
+
+def _reset_signature(env):
+    """Check the paired starts and sampled DR parameters, not GPU-rendered pixel bytes."""
+    w = env.world
+    m = w.model
+    signature = hashlib.sha256()
+    for value in (
+        w.data.qpos,
+        env.goal_xyz,
+        m.body_quat[w.frame_body],
+        m.body_mass,
+        m.body_inertia,
+        m.geom_friction,
+        m.actuator_gainprm,
+        m.actuator_biasprm,
+        m.cam_pos,
+        m.cam_quat,
+        m.cam_fovy,
+    ):
+        signature.update(np.asarray(value).tobytes())
+    if env.randomization:
+        for value in [
+            env.randomization.rgb_gain,
+            *(light for light, _ in env.randomization.lights),
+        ]:
+            signature.update(value.tobytes())
+    return signature.hexdigest()
+
+
+def evaluate_speed_ab(policy, output, profile, *, seeds=range(1_000_000, 1_000_100)):
+    delays = (*policy.control.joint_command_latency_s, policy.control.gripper_command_latency_s)
+    if (
+        policy.metadata["training_step"] != 650_000
+        or policy.metadata["task_config"]["robot_xml"] != SYSID_XML
+        or not np.allclose(delays, 0.04)
+        or policy.control.fps != 25
+    ):
+        raise ValueError("use the frozen 650k SysID policy with its original 40 ms delays")
+    output.mkdir(parents=True, exist_ok=False)
+    results, metrics = {}, {}
+    rates = (profile["opening_units_s"], profile["closing_units_s"])
+    with (output / "episodes.jsonl").open("x", buffering=1) as log:
+        for name in ("A_original", "B_speed_only"):
+            trials = {}
+            print(f"{name}: evaluating {len(seeds)} paired seeds", flush=True)
+            with make_eval_env(policy) as env:
+                if name == "B_speed_only":
+                    env.world.gripper_step_limits = env.world.gripper_increments(rates)
+                for seed in seeds:
+                    obs, _ = env.reset(seed=seed)
+                    start = _reset_signature(env)
+                    if results and start != results["A_original"][seed]["start"]:
+                        raise RuntimeError(
+                            f"unmatched reset or DR at seed {seed}; refusing comparison"
+                        )
+                    while True:
+                        action = policy.action_observation(obs["actor"])
+                        obs, _, done, timeout, info = env.step(action)
+                        if done or timeout:
+                            break
+                    trials[seed] = {
+                        "start": start,
+                        "lift": bool(info["picked"]),
+                        "placement": bool(info["is_success"]),
+                        "steps": env.steps,
+                    }
+                    log.write(json.dumps({"arm": name, "seed": seed, **trials[seed]}) + "\n")
+            results[name] = trials
+            metrics[name] = {
+                k: sum(t[k] for t in trials.values()) / len(trials) for k in ("lift", "placement")
+            }
+    metrics["delta_pp_B_minus_A"] = {
+        k: round(100 * (metrics["B_speed_only"][k] - metrics["A_original"][k]), 3)
+        for k in ("lift", "placement")
+    }
+    metrics["paired_counts"] = {}
+    for outcome in ("lift", "placement"):
+        a, b = ({seed for seed, row in arm.items() if row[outcome]} for arm in results.values())
+        metrics["paired_counts"][outcome] = {
+            "both": len(a & b),
+            "A_only": len(a - b),
+            "B_only": len(b - a),
+            "neither": len(seeds) - len(a | b),
+        }
+    report = {
+        "training_step": 650_000,
+        "source_sha256": policy.metadata["source_sha256"],
+        "control_hz": policy.control.fps,
+        "command_delay_ms": [round(delay * 1000) for delay in delays],
+        "domain_randomization": policy.metadata.get("domain_randomization", {}),
+        "render_config": policy.metadata.get("render_config"),
+        "seeds": list(seeds),
+        "candidate": profile,
+        "metrics": metrics,
+    }
+    (output / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
 
 
 def evaluate_policy(policy, output: Path, episodes=100, seed=1_000_000, record_seeds=()):
@@ -108,7 +224,7 @@ def evaluate_policy(policy, output: Path, episodes=100, seed=1_000_000, record_s
 
 def make_eval_env(policy):
     settings = dict(policy.metadata)
-    task = TaskConfig(**settings["task_config"])
+    task = TaskConfig.from_saved(settings["task_config"])
     settings["task_config"] = asdict(task)
     settings["camera_geometry"] = saved_camera_geometry(settings["camera_geometry"])
     dr = settings.get("domain_randomization", {})
@@ -117,10 +233,16 @@ def make_eval_env(policy):
     env = VisualFrameEnv(
         task=task,
         external_camera_height_m=settings["camera_geometry"]["external"]["height_m"],
+        appearance=settings["render_config"].get("appearance", ORIGINAL_APPEARANCE),
         control=policy.control,
         visual_dr=dr.get("visual_dr") or False,
         external_depth=policy.external_depth,
-        **{key: bool(dr.get(key)) for key in ("dynamics_dr", "actuator_dr")},
+        goal_mask=getattr(policy, "goal_mask", False),
+        dynamics_dr=bool(dr.get("dynamics_dr")),
+        actuator_dr=dr.get("actuator_dr") or False,
+        # Early controlled actors were exported before they carried the timeout setting.
+        timeout_terminal=task.placement_rule == CONTROLLED_PLACEMENT
+        and settings.get("placement_protocol", {}).get("timeout_terminal", True),
     )
     try:
         for key, actual in (
@@ -236,6 +358,8 @@ class _Recorder(gym.Wrapper):
         paired[64 : 64 + external.shape[0], : external.shape[1]] = external
         paired[64 : 64 + wrist.shape[0], external.shape[1] :] = wrist
         label = f"step {self.env.steps} | picked={info.get('picked', False)} | success={info['is_success']}"
+        if "task_phase" in info:
+            label += f" | {info['task_phase']}"
         cv2.putText(
             paired,
             "EXTERNAL                            WRIST",
@@ -269,6 +393,18 @@ class _Recorder(gym.Wrapper):
                 "cube": observation["achieved_goal"].tolist(),
                 "cube_speed": self.env.world.cube_speed,
                 **{
+                    key: info[key]
+                    for key in (
+                        "task_phase",
+                        "aligned_at",
+                        "grasped_at",
+                        "lifted_at",
+                        "carried_at",
+                        "last_retry",
+                    )
+                    if key in info
+                },
+                **{
                     key: bool(info.get(key, False))
                     for key in (
                         "picked",
@@ -294,34 +430,46 @@ class _Recorder(gym.Wrapper):
 
 
 def read_evaluations(run: Path) -> dict:
-    path = run / "evaluation_time.csv"
-    if not path.exists():
-        path = run / "evaluation.csv"
-    if not path.exists():
-        return {}
-    with path.open() as stream:
-        return {
-            int(row["step"]): {
-                "step": int(row["step"]),
-                "placement": float(row["success_rate"]),
-                "lift": float(row["lift_success_rate"]),
-                "elapsed_seconds": float(row["elapsed_seconds"])
-                if "elapsed_seconds" in row
-                else None,
-                "transitions_per_second": float(row["transitions_per_second"])
-                if "transitions_per_second" in row
-                else None,
-            }
-            for row in csv.DictReader(stream)
-            if row.get("lift_success_rate")
-        }
+    # Timing and ordered-stage metrics are recorded separately for the same rollouts.
+    rows = {}
+    metrics = {
+        "success_rate": "placement",
+        "lift_success_rate": "lift",
+        "alignment_rate": "alignment",
+        "grasp_rate": "grasp",
+        "carry_rate": "carry",
+        "elapsed_seconds": "elapsed_seconds",
+        "transitions_per_second": "transitions_per_second",
+    }
+    for filename in ("evaluation_time.csv", "evaluation.csv"):
+        path = run / filename
+        if not path.is_file():
+            continue
+        with path.open() as stream:
+            for row in csv.DictReader(stream):
+                if not row.get("lift_success_rate") or not row.get("success_rate"):
+                    continue
+                step = int(row["step"])
+                record = rows.setdefault(
+                    step, {"step": step, "elapsed_seconds": None, "transitions_per_second": None}
+                )
+                record.update({k: float(row[col]) for col, k in metrics.items() if row.get(col)})
+    return rows
 
 
 def summarize(rows: dict) -> dict:
     ordered = [rows[k] for k in sorted(rows)]
     return {
         "latest": ordered[-1] if ordered else None,
-        "best": max(ordered, key=lambda row: (row["placement"], row["lift"]), default=None),
+        "best": max(
+            ordered,
+            key=lambda r: (
+                r["placement"],
+                r["lift"],
+                r["step"] if r["placement"] == r["lift"] == 1 else 0,
+            ),
+            default=None,
+        ),
         "first_90": next((row for row in ordered if row["placement"] >= 0.90), None),
         "first_100": next((row for row in ordered if row["placement"] == 1.0), None),
     }
@@ -345,6 +493,22 @@ def compare(reference: Path, candidate: Path, *, full_curve=False) -> dict:
         if step is not None
         else None,
     }
+    best = report["reference"]["best"]
+    if best and current:
+
+        def delta(row):
+            return {
+                k: round(100 * (row[k] - best[k]), 6)
+                for k in ("alignment", "grasp", "lift", "carry", "placement")
+                if k in row and k in best
+            }
+
+        report["vs_reference_best"] = {
+            "reference_step": best["step"],
+            "candidate_at_reference_step": current.get(best["step"]),
+            "candidate_latest_delta_pp": delta(report["candidate"]["latest"]),
+            "candidate_best_delta_pp": delta(report["candidate"]["best"]),
+        }
     if full_curve:
         report["matched_curve"] = [
             {"step": s, "reference": previous[s], "candidate": current[s]} for s in common

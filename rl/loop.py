@@ -12,10 +12,18 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from config import GoalSpec, TrainingConfig
+from config import CONTROLLED_PLACEMENT, ORDERED_PLACEMENT, GoalSpec, TrainingConfig
 from rl.policy import GoalNormalizer
 from rl.replay import GoalEpisode, ReplayBuffer
 from rl.rlpd import RLPDAgent
+
+PLACEMENT_EVENTS = (
+    "placement_failure",
+    "release_tick",
+    "landing_tick",
+    "confirm_tick",
+    "physics_elapsed_s",
+)
 
 
 def _checkpoint_rank(evaluation):
@@ -54,6 +62,11 @@ def train_loop(
     )
     if teacher is not None and not actor_shapes:
         raise ValueError("the teacher is for visual actors only")
+    critic_contacts = getattr(agent, "critic_finger_contacts", False)
+    if critic_contacts != (
+        isinstance(space, gym.spaces.Dict) and "finger_contacts" in space.spaces
+    ):
+        raise ValueError("environment and critic finger-contact modes differ")
     if agent.state_dim != spec.state_dim or agent.action_dim != spec.action_dim:
         raise ValueError("agent dimensions do not match the goal environment")
 
@@ -71,6 +84,7 @@ def train_loop(
             seed,
             actor_shapes=actor_shapes,
             storage_device=storage_device,
+            critic_finger_contacts=critic_contacts,
         )
 
     replay = buffer(config.replay_capacity, config.seed)
@@ -93,7 +107,10 @@ def train_loop(
                 demonstration.desired_goal,
             )
 
-    progress, evaluations, timing, teacher_log = _open_logs(run_dir, teacher)
+    rule = getattr(getattr(evaluation_env, "task", None), "placement_rule", None)
+    progress, evaluations, timing, teacher_log = _open_logs(
+        run_dir, teacher, rule == ORDERED_PLACEMENT, rule == CONTROLLED_PLACEMENT
+    )
     next_checkpoint = (step // config.checkpoint_interval + 1) * config.checkpoint_interval
     next_evaluation = (step // config.evaluation_interval + 1) * config.evaluation_interval
     checkpoint = run_dir / "checkpoint.pt"
@@ -122,8 +139,14 @@ def train_loop(
         if teacher is not None:
             with torch.no_grad():
                 targets = teacher(batch["state"][: config.batch_size // 2])
+        if getattr(agent, "visual_td", False):
+            # Simulator state is retained for diagnostics/checkpoint compatibility, not learning.
+            batch.pop("state")
+            batch.pop("next_state")
+        else:
+            batch = normalizer.normalize_batch(batch)
         metrics = agent.update(
-            normalizer.normalize_batch(batch), teacher_actions=targets, teacher_weight=1.0
+            batch, teacher_actions=targets, teacher_weight=1.0 if targets is not None else 0.0
         )
         if teacher is not None:
             metrics["teacher_weight"] = 1.0
@@ -210,6 +233,8 @@ def train_loop(
             actions[lanes] = _act(agent, _observation_slice(observation, lanes), normalizer)
         observation, rewards, terminated, truncated, infos = env.step(actions)
         finished = terminated | truncated
+        # Reset either way, but only true terminals mask the critic. On truncation this
+        # observation is the last action's successor, captured before any hold/reset.
         for lane in range(batch_steps):
             rollouts[lane].append(
                 _observation_slice(observation, lane),
@@ -263,6 +288,17 @@ def train_loop(
                         ),
                         "lifted_with_contact": int(info.get("picked", False)),
                         "max_cube_height_m": info.get("max_cube_height_m", ""),
+                        **{key: info[key] for key in PLACEMENT_EVENTS if key in info},
+                        **{
+                            key: info.get(key, "")
+                            for key in (
+                                "task_phase",
+                                "aligned_at",
+                                "grasped_at",
+                                "lifted_at",
+                                "carried_at",
+                            )
+                        },
                     }
                 )
             logged_step, training_seconds, metrics = step, 0.0, []
@@ -283,7 +319,7 @@ class _CSVLogger:
             writer.writerow({field: row.get(field, "") for field in self.fields})
 
 
-def _open_logs(run_dir, teacher):
+def _open_logs(run_dir, teacher, ordered=False, controlled=False):
     progress = _CSVLogger(
         run_dir / "progress.csv",
         [
@@ -307,6 +343,12 @@ def _open_logs(run_dir, teacher):
             "actor_updates",
             "lifted_with_contact",
             "max_cube_height_m",
+            *(PLACEMENT_EVENTS if controlled else []),
+            *(
+                ["task_phase", "aligned_at", "grasped_at", "lifted_at", "carried_at"]
+                if ordered
+                else []
+            ),
         ],
     )
     evaluations = _CSVLogger(
@@ -319,6 +361,7 @@ def _open_logs(run_dir, teacher):
             "mean_final_distance_m",
             "mean_return",
             "mean_reward_offset_sum",
+            *(["alignment_rate", "grasp_rate", "carry_rate"] if ordered else []),
         ],
     )
     timing = _CSVLogger(
@@ -352,21 +395,25 @@ class _Rollout:
         self.index = index
         self.observations, self.achieved_goals = [], []
         self.actor_observations = {name: [] for name in observation.get("actor", {})}
+        self.finger_contacts = [] if "finger_contacts" in observation else None
         self.goal = observation["desired_goal"].copy()
         self._record_observation(observation)
-        self.actions, self.terminated, self.offsets = [], [], []
+        self.actions, self.terminated, self.offsets, self.rewards = [], [], [], []
         self.total_reward = 0.0
         self.info: dict[str, Any] = {}
 
     def _record_observation(self, observation) -> None:
         self.observations.append(observation["observation"].copy())
         self.achieved_goals.append(observation["achieved_goal"].copy())
+        if self.finger_contacts is not None:
+            self.finger_contacts.append(observation["finger_contacts"].copy())
         for name, values in self.actor_observations.items():
             values.append(observation["actor"][name].copy())
 
     def append(self, observation, action, reward, terminated, info) -> None:
         self._record_observation(observation)
         self.actions.append(action)
+        self.rewards.append(reward)
         self.terminated.append(terminated)
         self.offsets.append(info.get("reward_offset", 0.0))
         self.total_reward += float(reward)
@@ -381,6 +428,10 @@ class _Rollout:
             np.asarray(self.terminated, dtype=np.float32),
             np.asarray(self.offsets, dtype=np.float32),
             {name: np.stack(values) for name, values in self.actor_observations.items()} or None,
+            rewards=np.asarray(self.rewards, dtype=np.float32),
+            finger_contacts=np.stack(self.finger_contacts)
+            if self.finger_contacts is not None
+            else None,
         )
 
 
@@ -406,6 +457,7 @@ def evaluate_goal_env(
     seed: int,
 ) -> dict[str, float]:
     successes, distances, returns, lifts, reward_offsets = [], [], [], [], []
+    aligned, grasped, carried = [], [], []
     for episode in range(episodes):
         observation, _ = env.reset(seed=seed + episode)
         episode_return = 0.0
@@ -424,6 +476,10 @@ def evaluate_goal_env(
         reward_offsets.append(offset_sum)
         if "picked" in info:
             lifts.append(float(info["picked"]))
+        if "aligned_at" in info:
+            aligned.append(bool(info["aligned_at"]))
+            grasped.append(bool(info["grasped_at"]))
+            carried.append(bool(info["carried_at"]))
     result = {
         "episodes": float(episodes),
         "success_rate": float(np.mean(successes)),
@@ -433,6 +489,12 @@ def evaluate_goal_env(
     }
     if lifts:
         result["lift_success_rate"] = float(np.mean(lifts))
+    if aligned:
+        result.update(
+            alignment_rate=float(np.mean(aligned)),
+            grasp_rate=float(np.mean(grasped)),
+            carry_rate=float(np.mean(carried)),
+        )
     return result
 
 

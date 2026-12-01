@@ -1,20 +1,25 @@
-from dataclasses import asdict
+import json
+from dataclasses import asdict, replace
 
 import numpy as np
 import pytest
 import torch
 
-from config import SO101_GOAL_SPEC, RLPDConfig
-from rl.policy import GoalJointPolicy, GoalNormalizer
+from config import PHASE_GOAL_SPEC, SO101_GOAL_SPEC, STATE_PHASES, RLPDConfig
+from rl.policy import GoalJointPolicy, GoalNormalizer, export_teacher
 from rl.rlpd import RLPDAgent
 from task.env import SO101_CONTROL, SO101_TASK
 
 
-def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp_path):
-    spec = SO101_GOAL_SPEC
+@pytest.mark.parametrize(("phase", "linked"), [(False, False), (True, False), (False, True)])
+def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp_path, phase, linked):
+    spec = PHASE_GOAL_SPEC if phase else SO101_GOAL_SPEC
+    control = replace(SO101_CONTROL, link_wrist_to_pan=linked)
+    task = replace(SO101_TASK, home_wrist_roll_deg=-90 if linked else 0)
+    spec = replace(spec, action_dim=control.action_dim)
     observation_dim = spec.observation_dim
     config = RLPDConfig(hidden_dims=(16, 16), num_critics=2, utd_ratio=1)
-    learner = RLPDAgent(spec.state_dim, 6, config)
+    learner = RLPDAgent(spec.state_dim, spec.action_dim, config)
     normalizer = GoalNormalizer(spec)
     rng = np.random.default_rng(3)
     normalizer.update(
@@ -29,12 +34,40 @@ def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp
         "agent_config": asdict(config),
         "goal_spec": asdict(spec),
         "reward_config": {"command_change_weight": 0.05},
-        "control_config": asdict(SO101_CONTROL),
-        "task_config": asdict(SO101_TASK),
+        "control_config": asdict(control),
+        "task_config": asdict(task),
     }
+    if phase:
+        payload["state_phase_order"] = list(STATE_PHASES)
     path = tmp_path / "actor.pt"
-    torch.save(payload, path)
+    (tmp_path / "run_config.json").write_text(
+        json.dumps(
+            {
+                k: v
+                for k, v in {
+                    **payload,
+                    "actuator_parameters": {},
+                    "action_mode": control.joint_action_mode,
+                }.items()
+                if k not in ("actor", "normalizer")
+            }
+        )
+    )
+    ckpt = tmp_path / "best_checkpoint.pt"
+    torch.save(
+        {
+            "stage": "online",
+            "step": 100,
+            "agent_type": "RLPDAgent",
+            "agent": {"actor": payload["actor"]},
+            "agent_config": payload["agent_config"],
+            "normalizer": payload["normalizer"],
+        },
+        ckpt,
+    )
+    export_teacher(ckpt, path)
     policy = GoalJointPolicy.load(path)
+    assert policy.observe_phase == phase
     assert policy.command_change_weight == 0.05
     for _ in range(10):
         observation = {

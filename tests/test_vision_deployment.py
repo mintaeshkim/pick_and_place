@@ -1,20 +1,22 @@
 import json
 import subprocess
-from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from contextlib import contextmanager, nullcontext
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import cv2
 import numpy as np
 import pytest
 import torch
 
 import deploy
 import robot.cameras as camera_tools
-from config import SO101_GOAL_SPEC, RLPDConfig
+from config import CONTROLLED_PLACEMENT, SO101_GOAL_SPEC, RLPDConfig
 from deploy import _frames, run_episode
-from rl.policy import VisionActor, VisionJointPolicy
+from eval import make_eval_env
+from rl.policy import ExternalMaskActor, GoalMaskActor, VisionActor, VisionJointPolicy
 from robot import hardware
 from robot.cameras import RGBCamera, RGBFrame
 from robot.control import HOME_POSE, JointTarget
@@ -23,30 +25,44 @@ from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
 from task.observations import (
     CAMERAS,
     DEPTH_CONFIG,
+    MASK_CONFIG,
     PROPRIO_DIM,
     RGB_SHAPE,
     VisionObservation,
 )
 
 
-@pytest.mark.parametrize("external_depth", [False, True])
-def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
-    tmp_path, external_depth
-):
+@pytest.mark.parametrize(("version", "linked"), [(1, False), (2, False), (3, False), (4, False), (1, True)])
+def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(tmp_path, version, linked):
+    external_depth, goal_mask = version == 2, version in (3, 4)
     config = RLPDConfig(hidden_dims=(16, 16), num_critics=2)
-    actor = VisionActor(6, config, external_depth=external_depth).eval()
-    if external_depth:
-        with torch.no_grad():
-            actor.depth_kernel.fill_(0.125)
-    with VisualFrameEnv(external_depth=external_depth) as env:
-        observation, _ = env.reset(seed=42)
-        frames = env.world.render_views(env.render_sizes)
+    control = replace(SO101_CONTROL, link_wrist_to_pan=linked)
+    actor = (
+        (GoalMaskActor if version == 3 else ExternalMaskActor)(control.action_dim, config)
+        if goal_mask
+        else VisionActor(control.action_dim, config, external_depth=external_depth)
+    ).eval()
+    with torch.no_grad():
         if external_depth:
-            frames["external_depth"] = env.world.render(
-                "scene_camera", env.render_sizes["external"], depth=True
-            )
+            actor.depth_kernel.fill_(0.125)
+        if version == 4:
+            actor.mask_kernel.fill_(0.125)
+    task = replace(SO101_TASK, placement_rule=CONTROLLED_PLACEMENT) if goal_mask else SO101_TASK
+    if linked:
+        task = replace(task, home_wrist_roll_deg=-90, placement_rule=CONTROLLED_PLACEMENT)
+    with VisualFrameEnv(task=task, control=control, external_depth=external_depth, goal_mask=goal_mask) as env:
+        # Compare both actors on the very same captured frames, not a second MSAA render.
+        env.encode_actor = Mock(wraps=env.encode_actor)
+        observation, _ = env.reset(seed=42)
+        frames, _, _ = env.encode_actor.call_args.args
+        if goal_mask:
+            frames = {
+                **frames,
+                "goal_mask": env.world.external_goal_mask(env.render_sizes["external"]),
+            }
         metadata = {
-            "algorithm": "asymmetric visual GC-RLPD",
+            "algorithm": "direct visual GC-RLPD" if version == 3 else "asymmetric visual GC-RLPD",
+            "goal_mask": MASK_CONFIG if goal_mask else None,
             "scene": "vision",
             "agent_config": asdict(config),
             "goal_spec": asdict(env.goal_spec),
@@ -60,6 +76,8 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
             "proprio_dim": PROPRIO_DIM,
             "external_depth": DEPTH_CONFIG if external_depth else None,
         }
+        if goal_mask:
+            metadata["placement_protocol"] = {"timeout_terminal": False}
         (tmp_path / "run_config.json").write_text(json.dumps(metadata))
         checkpoint = tmp_path / "checkpoint.pt"
         torch.save(
@@ -77,10 +95,28 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
         output = tmp_path / "actor.pt"
         VisionJointPolicy.from_checkpoint(checkpoint).save(output)
         exported = torch.load(output, weights_only=False)
+        assert exported["schema_version"] == version
         assert not {"critic", "replay", "normalizer", "teacher"} & exported.keys()
         assert exported["training_step"] == 80000
         assert exported["render_config"] == env.render_config
         policy = VisionJointPolicy.load(output)
+        if goal_mask:
+            with pytest.raises(ValueError, match="goal mask"):
+                policy.action_observation(
+                    {k: v for k, v in observation["actor"].items() if k != "goal_mask"}
+                )
+            assert policy.metadata["placement_protocol"] == metadata["placement_protocol"]
+            with make_eval_env(policy) as evaluation:
+                assert not evaluation.timeout_terminal
+            # Historical exported actors lacked the timeout tag.
+            old = SimpleNamespace(
+                metadata={k: v for k, v in policy.metadata.items() if k != "placement_protocol"},
+                control=policy.control,
+                external_depth=False,
+                goal_mask=True,
+            )
+            with make_eval_env(old) as evaluation:
+                assert evaluation.timeout_terminal
         assert not policy.actor.training
         assert not any(value.requires_grad for value in policy.actor.parameters())
         inputs = observation["actor"]
@@ -88,7 +124,9 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
             expected = actor.deterministic(
                 torch.from_numpy(inputs["proprio"]).unsqueeze(0),
                 torch.from_numpy(inputs["rgb"]).unsqueeze(0),
-                torch.from_numpy(inputs["depth"]).unsqueeze(0) if external_depth else None,
+                torch.from_numpy(inputs["goal_mask" if goal_mask else "depth"]).unsqueeze(0)
+                if goal_mask or external_depth
+                else None,
             )[0].numpy()
         np.testing.assert_allclose(
             policy.action(frames, env.world.joint_state(), env.encoder.command_history),
@@ -462,6 +500,7 @@ def stage_rig(tmp_path, monkeypatch):
     policy.external_depth = False
     robot.metadata = dict
     rates, views, first_send = {}, [], []
+    rig = SimpleNamespace(pixels=lambda source, number, rgb: rgb)
 
     def send(target):
         if not first_send:
@@ -485,7 +524,9 @@ def stage_rig(tmp_path, monkeypatch):
 
         def latest(self):
             n = clock() * self.used_hz // 10**9
-            return RGBFrame(self.rgb, n * 10**9 // self.used_hz, n)
+            return RGBFrame(
+                rig.pixels(self.metadata["source"], n, self.rgb), n * 10**9 // self.used_hz, n
+            )
 
     monkeypatch.setattr(deploy, "ROOT", tmp_path)
     monkeypatch.setattr(deploy, "wrist_source", lambda: "uvc:1")
@@ -511,9 +552,9 @@ def stage_rig(tmp_path, monkeypatch):
         "run_episode",
         lambda *a, **kw: run_episode(*a, **kw, clock=clock, sleep=clock.sleep),
     )
-    return SimpleNamespace(
-        robot=robot, rates=rates, views=views, first_send=first_send, shipped_load=shipped_load
-    )
+    rig.robot, rig.rates, rig.views, rig.first_send = robot, rates, views, first_send
+    rig.shipped_load = shipped_load
+    return rig
 
 
 @pytest.mark.parametrize(
@@ -542,17 +583,21 @@ def test_automatic_stages(stage_rig, tmp_path, args, steps):
         assert tracking["arm_max_deg"] == tracking["gripper_mae_opening_units"] == 0
     else:
         assert not stage_rig.robot.sent and not (directory / "motion").exists()
+    assert not list(directory.rglob("diagnose.mp4")) and not list(directory.rglob("frames.npz"))
 
 
+@pytest.mark.parametrize("stage", ["run", "diagnose"])
 @pytest.mark.parametrize("rates", [(20, 20), (30, 15)])
-def test_unhealthy_stream_never_arms(stage_rig, tmp_path, rates):
+def test_unhealthy_stream_never_arms(stage_rig, tmp_path, rates, stage):
     stage_rig.rates["uvc:1"] = rates
     out = tmp_path / "bad-wrist"
     with pytest.raises(RuntimeError, match="Preflight failed: wrist"):
-        deploy.main(["run", "--execute", "--output", str(out)])
+        deploy.main([stage, "--execute", "--output", str(out)])
     result = json.loads((out / "result.json").read_text())
     assert result["status"] == "failed" and result["phase"] == "preflight"
     assert not stage_rig.robot.sent and not (out / "motion").exists()
+    if stage == "diagnose":
+        assert result["diagnostic_frames"] == 0
     with pytest.raises(SystemExit):
         deploy.main(["check", "--output", str(out)])
 
@@ -565,6 +610,126 @@ def test_shipped_870k_through_preflight_and_test_without_hardware(stage_rig, tmp
     assert motion["policy"]["training_step"] == 870_000
     assert motion["status"] == "completed" and motion["policy_commands_sent"] == 25
     assert len(stage_rig.robot.sent) == motion["commands_sent"]
+
+
+def test_diagnose_records_the_shipped_650k_actors_exact_ticks_after_disconnect(
+    stage_rig, tmp_path, monkeypatch
+):
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "data/deployment/visual_actor_650000_placement95pct.pt"
+    )
+    actor = stage_rig.shipped_load(path)
+    action, save = actor.action, deploy.save_diagnosis
+    seen, disconnected = [], []
+
+    def pixels(source, number, rgb):
+        # Encode identity and frame ID in each native image; external crop excludes its top band.
+        image = np.empty_like(rgb)
+        image[:] = (200, number % 64, 0) if source.startswith("uvc:") else (0, number % 64, 200)
+        if not source.startswith("uvc:"):
+            image[:60] = 255
+        return image
+
+    def observe(frames, measured, history):
+        seen.append([frames[view][120, 0].tolist() for view in CAMERAS])
+        return action(frames, measured, history)
+
+    @contextmanager
+    def follower(*args, **kwargs):
+        try:
+            yield stage_rig.robot
+        finally:
+            disconnected.append(True)
+
+    def export(output, samples):
+        assert disconnected and len(samples) == 50
+        save(output, samples)
+
+    stage_rig.pixels = pixels
+    stage_rig.rates["uvc:1"] = (30, 24)  # A few ticks reuse a still-fresh wrist frame.
+    monkeypatch.setattr(actor, "action", observe)
+    monkeypatch.setattr(deploy.VisionJointPolicy, "load", lambda *a: actor)
+    monkeypatch.setattr(deploy, "LeRobotSO101", follower)
+    monkeypatch.setattr(deploy, "save_diagnosis", export)
+    out = tmp_path / "grasp"
+    deploy.main(["diagnose", "--policy", str(path), "--execute", "--output", str(out)])
+    result = json.loads((out / "result.json").read_text())
+    motion = out / "motion"
+    session = json.loads((motion / "session.json").read_text())
+    rows = [json.loads(line) for line in (motion / "steps.jsonl").read_text().splitlines()]
+    assert result["status"] == session["status"] == "completed"
+    assert result["preflight"]["commands_sent"] == 0 and session["homing"]["status"] == "completed"
+    assert session["policy"]["training_step"] == 650_000 and session["send_hz"] == pytest.approx(25)
+    assert result["diagnostic_frames"] == session["policy_commands_sent"] == len(rows) == 50
+    assert len(seen) == 1 + 125 + 1 + 50  # Two warmups; no extra inference for the recording.
+    assert not (out / "check/frames.npz").exists()
+    assert len({r["frames"]["wrist"]["number"] for r in rows}) < len(rows)
+    with np.load(motion / "frames.npz") as frames:
+        np.testing.assert_array_equal(frames["step"], [r["diagnostic_frame"] for r in rows])
+        np.testing.assert_array_equal(frames["step"], np.arange(50))
+        native = {view: frames[view] for view in CAMERAS}
+        for index, view in enumerate(CAMERAS):
+            rgb = native[view]
+            assert rgb.shape == (50, 360 if view == "wrist" else 480, 640, 3)
+            np.testing.assert_array_equal(rgb[:, 120, 0], np.asarray(seen[-50:])[:, index])
+            assert list(rgb[:, 120, 0, 1]) == [r["frames"][view]["number"] % 64 for r in rows]
+        for i in (0, 24, 49):
+            row = rows[i]
+            replay = action(
+                {v: native[v][i] for v in CAMERAS}, row["measured"], row["command_history"]
+            )
+            np.testing.assert_allclose(replay, row["action"], atol=1e-7, rtol=0)
+    np.testing.assert_allclose([r["measured"] for r in rows[1:]], [r["sent"] for r in rows[:-1]])
+    video = cv2.VideoCapture(str(motion / "diagnose.mp4"))
+    try:
+        assert video.get(cv2.CAP_PROP_FPS) == pytest.approx(25)
+        for _ in rows:
+            ok, image = video.read()
+            assert ok and image.shape == (416, 960, 3)
+            assert image[40, 10, 2] > 170 and image[40, 490, 0] > 170  # wrist red; external blue
+            assert image[40, 490, 2] < 25  # White top band is outside the actor's external crop.
+        assert not video.read()[0]
+    finally:
+        video.release()
+
+
+@pytest.mark.parametrize("interrupt,codec_failure", [(True, False), (True, True), (False, True)])
+def test_diagnose_preserves_abort_and_native_frames_without_retry(
+    stage_rig, tmp_path, monkeypatch, interrupt, codec_failure
+):
+    send = stage_rig.robot.send
+    attempts = []
+
+    def stop_on_fourth(target):
+        if target[-1] > 60:  # Fake policy sends 65; homing only sends 30.
+            attempts.append(1)
+            if interrupt and len(attempts) == 4:
+                raise KeyboardInterrupt()
+        return send(target)
+
+    stage_rig.robot.send = stop_on_fourth
+    if codec_failure:
+        monkeypatch.setattr(cv2, "VideoWriter", lambda *a: Mock(isOpened=lambda: False))
+    out = tmp_path / "partial"
+    with pytest.raises(KeyboardInterrupt if interrupt else OSError):
+        deploy.main(["diagnose", "--execute", "--output", str(out)])
+    result = json.loads((out / "result.json").read_text())
+    motion = out / "motion"
+    rows = [json.loads(line) for line in (motion / "steps.jsonl").read_text().splitlines()]
+    expected = 4 if interrupt else 50
+    assert len(attempts) == len(rows) == result["diagnostic_frames"] == expected
+    with np.load(motion / "frames.npz") as archive:
+        np.testing.assert_array_equal(archive["step"], np.arange(expected))
+    assert (motion / "diagnose.mp4").exists() != codec_failure
+    assert ("diagnostic_error" in result) == codec_failure
+    if interrupt:
+        assert result["status"] == "interrupted" and result["phase"] == "episode"
+        assert "KeyboardInterrupt" in result["error"] and "sent" not in rows[-1]
+        assert sum("sent" in row for row in rows) == 3
+    else:
+        assert result["phase"] == "diagnostic export" and result["status"] == "failed"
+        assert result["episode"]["status"] == "completed"
 
 
 def test_hotplug_during_discovery_aborts_before_robot(stage_rig, tmp_path, monkeypatch):
@@ -580,10 +745,13 @@ def test_hotplug_during_discovery_aborts_before_robot(stage_rig, tmp_path, monke
     "flags",
     [
         ["test"],
+        ["diagnose"],
         ["run"],
         ["check", "--execute"],
         ["devices", "--execute"],
         ["run", "--execute", "--steps", "251"],
+        ["diagnose", "--execute", "--steps", "51"],
+        ["diagnose", "--execute", "--max-frame-age-ms", "101"],
         ["test", "--execute", "--max-frame-age-ms", "150"],
     ],
 )
