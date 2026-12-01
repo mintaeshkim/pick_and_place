@@ -17,6 +17,8 @@ class GoalEpisode:
     terminated: NDArray
     reward_offsets: NDArray | None = None
     actor_observations: dict[str, NDArray] | None = None
+    rewards: NDArray | None = None
+    finger_contacts: NDArray | None = None  # Critic only, T+1 observations, fixed then moving.
 
 
 class ReplayBuffer:
@@ -31,6 +33,7 @@ class ReplayBuffer:
         *,
         actor_shapes: dict[str, tuple[tuple[int, ...], np.dtype]] | None = None,
         storage_device: torch.device | str | None = None,
+        critic_finger_contacts: bool = False,
     ):
         if min(observation_dim, goal_dim, action_dim, horizon) < 1 or capacity < horizon:
             raise ValueError("replay dimensions and capacity must be positive")
@@ -44,6 +47,12 @@ class ReplayBuffer:
         self.actions = np.zeros((self.max_episodes, horizon, action_dim), dtype=np.float32)
         self.terminated = np.zeros((self.max_episodes, horizon, 1), dtype=np.float32)
         self.reward_offsets = np.zeros((self.max_episodes, horizon, 1), dtype=np.float32)
+        self.rewards = np.zeros_like(self.reward_offsets)
+        self.finger_contacts = (
+            np.zeros((self.max_episodes, horizon + 1, 2), np.uint8)
+            if critic_finger_contacts
+            else None
+        )
         self.actor_shapes = actor_shapes or {}
         self.actor_observations: list[dict[str, NDArray]] = []
         # Visual placement has a fixed physical goal. Store all learner inputs once,
@@ -59,6 +68,8 @@ class ReplayBuffer:
                 "reward": ((1,), np.float32),
                 "terminated": ((1,), np.float32),
             }
+            if critic_finger_contacts:
+                shapes["finger_contacts"] = ((2,), np.uint8)
             slots = self.max_episodes * (horizon + 1)
             self.device_columns = {
                 name: torch.empty(
@@ -96,8 +107,10 @@ class ReplayBuffer:
                 "state": np.concatenate((self.observations[index, : steps + 1], goal), axis=1),
                 "action": self.actions[index, :steps],
                 "terminated": terminated,
-                "reward": terminated - 1 + self.reward_offsets[index, :steps],
+                "reward": self.rewards[index, :steps],
             }
+            if self.finger_contacts is not None:
+                values["finger_contacts"] = self.finger_contacts[index, : steps + 1]
             start = index * (self.horizon + 1)
             for name, array in values.items():
                 # Demo images may be read-only memory maps.
@@ -127,26 +140,50 @@ class ReplayBuffer:
         if np.any(episode.terminated[:-1]) or episode.terminated[-1] not in (0, 1):
             raise ValueError("placement may only terminate at the last step")
         offsets = episode.reward_offsets
+        rewards = episode.rewards
+        if rewards is not None and (
+            np.asarray(rewards).shape != (steps,) or not np.isfinite(rewards).all()
+        ):
+            raise ValueError("rewards must contain one finite value per transition")
         if offsets is not None and (
             np.asarray(offsets).shape != (steps,) or not np.isfinite(offsets).all()
         ):
             raise ValueError("reward offsets must contain one finite value per transition")
         actor_observations = episode.actor_observations or {}
         self._check_actor_observations(actor_observations, steps)
+        bits = episode.finger_contacts
+        if (bits is None) != (self.finger_contacts is None) or (
+            bits is not None
+            and (bits.shape != (steps + 1, 2) or bits.dtype != np.uint8 or np.any(bits > 1))
+        ):
+            raise ValueError(
+                "critic finger contacts must match the replay: T+1 pairs of uint8 bits"
+            )
 
         index = self.position
         previous_steps = self.lengths[index]
+        if self.finger_contacts is not None:
+            self.finger_contacts[index, : steps + 1] = bits
+            self.finger_contacts[index, steps + 1 : previous_steps + 1] = 0
         self.observations[index, : steps + 1] = episode.observations
         self.achieved_goals[index, : steps + 1] = episode.achieved_goals
         self.desired_goals[index] = episode.desired_goal
         self.actions[index, :steps] = episode.actions
         self.terminated[index, :steps, 0] = episode.terminated
         self.reward_offsets[index, :steps, 0] = 0 if offsets is None else offsets
+        # Old episode archives use done=success. New episodes carry the actual
+        # environment reward: success, an invalid drop and timeout can ALL be terminal.
+        self.rewards[index, :steps, 0] = (
+            self.terminated[index, :steps, 0] - 1 + self.reward_offsets[index, :steps, 0]
+            if rewards is None
+            else rewards
+        )
         self.observations[index, steps + 1 : previous_steps + 1] = 0
         self.achieved_goals[index, steps + 1 : previous_steps + 1] = 0
         self.actions[index, steps:previous_steps] = 0
         self.terminated[index, steps:previous_steps] = 0
         self.reward_offsets[index, steps:previous_steps] = 0
+        self.rewards[index, steps:previous_steps] = 0
         if self.actor_shapes:
             self._store_frames(index, steps, actor_observations)
         self.lengths[index] = steps
@@ -181,17 +218,23 @@ class ReplayBuffer:
             }
             for key in ("state", *self.actor_shapes):
                 batch["next_" + key] = self.device_columns[key].index_select(0, following)
+            if self.finger_contacts is not None:
+                batch["next_finger_contacts"] = self.device_columns["finger_contacts"].index_select(
+                    0, following
+                )
             return {key: value.to(device) for key, value in batch.items()}
         goal = self.desired_goals[episode].copy()
         terminated = self.terminated[episode, timestep]
-        reward = terminated[:, 0] - 1.0 + self.reward_offsets[episode, timestep, 0]
         arrays = {
             "state": np.concatenate((self.observations[episode, timestep], goal), axis=1),
             "action": self.actions[episode, timestep],
-            "reward": reward[:, None].astype(np.float32),
+            "reward": self.rewards[episode, timestep],
             "next_state": np.concatenate((self.observations[episode, timestep + 1], goal), axis=1),
             "terminated": terminated,
         }
+        if self.finger_contacts is not None:
+            arrays["finger_contacts"] = self.finger_contacts[episode, timestep]
+            arrays["next_finger_contacts"] = self.finger_contacts[episode, timestep + 1]
         for name in self.actor_shapes:
             column = [observations[name] for observations in self.actor_observations]
             arrays[name] = np.stack([column[i][t] for i, t in zip(episode, timestep, strict=True)])
@@ -215,10 +258,13 @@ class ReplayBuffer:
             "actions": self.actions[:count].copy(),
             "terminated": self.terminated[:count].copy(),
             "reward_offsets": self.reward_offsets[:count].copy(),
+            "rewards": self.rewards[:count].copy(),
             "position": self.position,
             "episodes": count,
             "rng": self.rng.bit_generator.state,
         }
+        if self.finger_contacts is not None:
+            payload["finger_contacts"] = self.finger_contacts[:count].copy()
         if self.device_columns:
             # Save only valid frames on CPU in the original, portable checkpoint format.
             payload["actor_observations"] = [
@@ -248,6 +294,17 @@ class ReplayBuffer:
         count = int(payload["episodes"])
         if not 0 <= count <= self.max_episodes:
             raise ValueError("checkpoint replay is larger than the buffer")
+        if ("finger_contacts" in payload) != (self.finger_contacts is not None):
+            raise ValueError("checkpoint critic finger-contact mode differs")
+        if self.finger_contacts is not None:
+            bits = np.asarray(payload["finger_contacts"])
+            if (
+                bits.shape != self.finger_contacts[:count].shape
+                or bits.dtype != np.uint8
+                or np.any(bits > 1)
+            ):
+                raise ValueError("invalid checkpoint finger contacts")
+            self.finger_contacts[:count] = bits
         for name in (
             "observations",
             "achieved_goals",
@@ -264,6 +321,14 @@ class ReplayBuffer:
         if offsets.shape != self.reward_offsets[:count].shape or not np.isfinite(offsets).all():
             raise ValueError("invalid replay reward offsets")
         self.reward_offsets[:count] = offsets
+        rewards = (
+            np.asarray(payload["rewards"])
+            if "rewards" in payload
+            else self.terminated[:count] - 1 + offsets
+        )
+        if rewards.shape != self.rewards[:count].shape or not np.isfinite(rewards).all():
+            raise ValueError("invalid replay rewards")
+        self.rewards[:count] = rewards
         lengths = np.asarray(payload.get("lengths", np.full(count, self.horizon)))
         if lengths.shape != (count,) or np.any((lengths < 1) | (lengths > self.horizon)):
             raise ValueError("invalid replay episode lengths")

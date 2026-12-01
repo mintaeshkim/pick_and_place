@@ -13,9 +13,12 @@ from numpy.lib.format import open_memmap
 from numpy.typing import NDArray
 
 from config import (
+    CONTROLLED_PLACEMENT,
     DEFAULT_SCENE,
+    LEGACY_PLACEMENT,
     LEGACY_RENDER_CONFIG,
     LEGACY_XML,
+    ORDERED_PLACEMENT,
     SO101_GOAL_SPEC,
     SYSID_XML,
     ControlConfig,
@@ -29,6 +32,8 @@ from task.observations import (
     DEPTH_CONFIG,
     DEPTH_MAX_MM,
     DEPTH_SHAPE,
+    MASK_CONFIG,
+    MASK_SHAPE,
     PROPRIO_DIM,
     RGB_SHAPE,
 )
@@ -47,7 +52,7 @@ class DemoError(ValueError):
     """The source or cache does not match the training recipe."""
 
 
-class PlacementMiss(ValueError):
+class PlacementMiss(DemoError):
     """The recorded actions ran out without placing; a mismatched reset is a separate error."""
 
 
@@ -62,7 +67,9 @@ class DemoEpisode:
     metadata: dict[str, Any]
 
     def validate(self, spec: GoalSpec | None = None) -> None:
-        spec = spec or SO101_GOAL_SPEC
+        if spec is None:
+            control = ControlConfig(**self.metadata.get("control_config", {}))
+            spec = replace(SO101_GOAL_SPEC, action_dim=control.action_dim)
         steps = len(self.actions)
         if not 1 <= steps <= spec.horizon:
             raise ValueError("demo length must be between one step and the episode horizon")
@@ -89,6 +96,16 @@ class DemoEpisode:
 
     def for_replay(self, env: FrameEnv, actor_observations=None) -> GoalEpisode:
         """Use the same command-change cost for state, RGB and RGB-D replay."""
+        if self.actions.shape[1] != env.goal_spec.action_dim:
+            raise DemoError("demo action width differs from this controller")
+        if self.metadata.get("placement_rule", LEGACY_PLACEMENT) != env.task.placement_rule:
+            raise DemoError(
+                "demo placement rule differs; replay its actions before using its labels"
+            )
+        if self.observations.shape[1] != env.goal_spec.observation_dim:
+            raise DemoError(
+                "demo observation width differs; replay its actions in this environment"
+            )
         return GoalEpisode(
             np.asarray(self.observations, dtype=np.float32),
             np.asarray(self.achieved_goals, dtype=np.float32),
@@ -97,6 +114,7 @@ class DemoEpisode:
             np.asarray(self.terminated, dtype=np.float32),
             reward_offsets=-env.command_change_cost(self.observations[1:]),
             actor_observations=actor_observations,
+            rewards=self.rewards if env.task.placement_rule == CONTROLLED_PLACEMENT else None,
         )
 
 
@@ -115,9 +133,25 @@ class DemoDataset:
         models = {ep.metadata.get("robot_xml", LEGACY_XML) for ep in self.episodes}
         if len(models) != 1 or not models <= {LEGACY_XML, SYSID_XML}:
             raise DemoError("expected demonstrations from one known robot XML")
+        rules = {ep.metadata.get("placement_rule", LEGACY_PLACEMENT) for ep in self.episodes}
+        if len(rules) != 1 or not rules <= {
+            LEGACY_PLACEMENT,
+            ORDERED_PLACEMENT,
+            CONTROLLED_PLACEMENT,
+        }:
+            raise DemoError("expected demonstrations from one known placement rule")
+        layouts = {ep.metadata.get("exclude_far_starts", False) for ep in self.episodes}
+        if len(layouts) != 1:
+            raise DemoError("all demos must use the same reset workspace")
+        homes = {ep.metadata.get("home_wrist_roll_deg", 0.0) for ep in self.episodes}
+        if len(homes) != 1:
+            raise DemoError("all demos must use the same wrist home")
         return replace(
             SO101_TASK,
+            home_wrist_roll_deg=homes.pop(),
             robot_xml=models.pop(),
+            placement_rule=rules.pop(),
+            exclude_far_starts=layouts.pop(),
             initial_yaw_range_deg=self.episodes[0].metadata.get("initial_yaw_range_deg", 0.0),
         )
 
@@ -211,7 +245,7 @@ class DemoSource:
     sha256: str
 
     @classmethod
-    def load(cls, path: Path) -> "DemoSource":
+    def load(cls, path: Path, *, require_sysid: bool = False) -> "DemoSource":
         if not path.is_file():
             raise DemoError(f"Missing {path}. Run 'python train.py demos' first.")
         raw = path.read_bytes()
@@ -227,6 +261,8 @@ class DemoSource:
             raise DemoError("The final recipe needs 25 Hz demos with a 40 ms command delay.")
         dataset.check_frame(control, SO101_TASK.initial_yaw_range_deg)
         robot = dataset.task_config.robot_xml
+        if require_sysid and robot != SYSID_XML:
+            raise DemoError("New training requires SysID demos. Use data/ordered-demos/demos.npz.")
         if robot != LEGACY_XML:
             xml_hash = checksum(ASSETS / "robotstudio_so101" / robot)
             if any(ep.metadata.get("robot_xml_sha256") != xml_hash for ep in dataset.episodes):
@@ -237,34 +273,141 @@ class DemoSource:
     def views(self) -> Path:
         return self.path.parent / "rgbd"
 
-    def view_manifest(self) -> dict:
+    @property
+    def mask_views(self) -> Path:
+        return self.path.parent / "rgb-goalmask"
+
+    @property
+    def training_task(self):
+        return replace(self.dataset.task_config, placement_rule=ORDERED_PLACEMENT)
+
+    def view_manifest(self, rule=ORDERED_PLACEMENT, *, goal_mask=False) -> dict:
         """Check the cache belongs to this source before claiming a new training directory."""
-        manifest = self.views / "validation.json"
+        folder = self.mask_views if goal_mask else self.views
+        manifest = folder / "validation.json"
         if not manifest.is_file():
-            raise DemoError(f"Missing {manifest}. Prepare demos with 'python train.py demos'.")
+            command = "python train.py demos --direct" if goal_mask else "python train.py demos"
+            raise DemoError(
+                f"Missing {manifest}. Prepare demos with '{command} --data-dir {self.path.parent}'."
+            )
         report = json.loads(manifest.read_text())
         count = len(self.dataset.episodes)
         if (
             report.get("source_sha256") != self.sha256
             or report.get("episodes") != count
             or report.get("successful_placements") != count
-            or report.get("external_depth") != DEPTH_CONFIG
+            or report.get("external_depth") != (None if goal_mask else DEPTH_CONFIG)
+            or report.get("goal_mask") != (MASK_CONFIG if goal_mask else None)
         ):
-            raise DemoError(f"{self.views} does not match the RGB-D demos. Use a new --data-dir.")
+            kind = "masked RGB" if goal_mask else "RGB-D"
+            raise DemoError(f"{folder} does not match the {kind} demos for this source")
+        if report.get("placement_rule", LEGACY_PLACEMENT) != rule:
+            raise DemoError(
+                "Camera cache uses a different placement rule; render in a new --data-dir."
+            )
         return report
 
 
-def render_demos(source: DemoSource) -> dict:
+def audit_stages(
+    source: DemoSource, *, observe_phase: bool = False, placement_rule=ORDERED_PLACEMENT
+):
+    """Replay unmodified actions with nominal physics; never trust a previous terminal label."""
+    verified, rows = [], []
+    with FrameEnv(
+        task=replace(source.training_task, placement_rule=placement_rule),
+        control=source.dataset.control_config,
+        observe_phase=observe_phase,
+        demo_stages=placement_rule == CONTROLLED_PLACEMENT,
+    ) as env:
+        for demo in source.dataset.episodes:
+            try:
+                verified.append(_replay_episode(env, demo))
+                placed_at = env.steps
+            except PlacementMiss:
+                placed_at = 0
+            p = env.progress
+            rows.append(
+                {
+                    "seed": demo.metadata["seed"],
+                    "side": demo.metadata.get("collection_side"),
+                    "aligned_at": p.aligned_at,
+                    "grasped_at": p.grasped_at,
+                    "lifted_at": p.lifted_at,
+                    "carried_at": p.carried_at,
+                    "placed_at": placed_at,
+                    "final_phase": p.phase,
+                    "last_retry": p.last_retry,
+                }
+            )
+    counts = {
+        name: sum(bool(r[f"{name}_at"]) for r in rows)
+        for name in ("aligned", "grasped", "lifted", "carried", "placed")
+    }
+    return verified, {
+        "placement_rule": placement_rule,
+        "physics": "nominal",
+        "source_sha256": source.sha256,
+        "episodes": len(rows),
+        "counts": counts,
+        "trials": rows,
+    }
+
+
+def verified_stage_demos(source: DemoSource, *, observe_phase: bool = False):
+    episodes, report = audit_stages(source, observe_phase=observe_phase)
+    if len(episodes) != report["episodes"]:
+        raise DemoError(
+            f"Only {len(episodes)}/{report['episodes']} demos pass {ORDERED_PLACEMENT}. "
+            "No failed demo was admitted. Inspect them with 'python train.py check-demos'."
+        )
+    return episodes
+
+
+def physical_demos(source: DemoSource, rule=LEGACY_PLACEMENT):
+    """Replay the original commands, never a stored success flag or a synthetic hold action."""
+    task = replace(source.dataset.task_config, placement_rule=rule)
+    with FrameEnv(task=task, control=source.dataset.control_config) as env:
+        episodes = tuple(_replay_episode(env, ep) for ep in source.dataset.episodes)
+    if rule == CONTROLLED_PLACEMENT:
+        audit_path = source.path.with_name("placement-audit.json")
+        if not audit_path.is_file():
+            raise DemoError(f"Missing independent placement audit: {audit_path}")
+        audit = json.loads(audit_path.read_text())
+        if audit["dataset_sha256"] != source.sha256 or audit["new_passed"] != len(episodes):
+            raise DemoError("Audited placement dataset does not match the source")
+        for ep, row in zip(episodes, audit["episodes"], strict=True):
+            if not (
+                row["reason"] == "pass"
+                and ep.metadata["seed"] == row["seed"]
+                and len(ep.actions) == row["last_action_step"]
+                and all(
+                    ep.metadata[k] == row[k]
+                    for k in ("release_tick", "landing_tick", "confirm_tick")
+                )
+                and ep.metadata["lift_tick"] == row["lift_step"] * env.world.substeps
+                and abs(ep.metadata["release_height_m"] * 1000 - row["release_height_mm"]) < 1e-6
+                and abs(ep.metadata["landing_xy_distance_m"] * 1000 - row["xy_landing_mm"]) < 1e-6
+            ):
+                raise DemoError(
+                    f"Event timing, geometry or actions differ from audit for seed {row['seed']}"
+                )
+    return episodes
+
+
+def render_demos(source: DemoSource, *, goal_mask=False, direct_rule=LEGACY_PLACEMENT) -> dict:
     """Replay each demo once for its terminal step, then with cameras on to save its views."""
-    output = source.views
+    output = source.mask_views if goal_mask else source.views
     if output.exists():
         raise FileExistsError(output)
     dataset = source.dataset
     control = dataset.control_config
-    task = dataset.task_config
+    task = (
+        replace(source.training_task, placement_rule=direct_rule)
+        if goal_mask
+        else source.training_task
+    )
     # Find the current terminal step before allocating RGB for each episode.
-    with FrameEnv(control=control, task=task) as env:
-        demos = [_replay_episode(env, demo) for demo in dataset.episodes]
+    demos = physical_demos(source, direct_rule) if goal_mask else verified_stage_demos(source)
     transitions = sum(len(demo.actions) for demo in demos)
     count = transitions + len(demos)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -273,9 +416,24 @@ def render_demos(source: DemoSource) -> dict:
         stage.mkdir()
         rgb = open_memmap(stage / "rgb.npy", "w+", np.uint8, (count, *RGB_SHAPE))
         proprio = open_memmap(stage / "proprio.npy", "w+", np.float32, (count, PROPRIO_DIM))
-        depth = open_memmap(stage / "depth.npy", "w+", np.int16, (count, *DEPTH_SHAPE))
+        depth = (
+            None
+            if goal_mask
+            else open_memmap(stage / "depth.npy", "w+", np.int16, (count, *DEPTH_SHAPE))
+        )
+        masks = (
+            open_memmap(stage / "goal_mask.npy", "w+", np.uint8, (len(demos), *MASK_SHAPE))
+            if goal_mask
+            else None
+        )
         episodes, start = [], 0
-        with VisualFrameEnv(task=task, control=control, visual_dr=True, external_depth=True) as env:
+        with VisualFrameEnv(
+            task=task,
+            control=control,
+            visual_dr=True,
+            external_depth=not goal_mask,
+            goal_mask=goal_mask,
+        ) as env:
             for index, demo in enumerate(demos, 1):
                 stop = start + len(demo.actions) + 1
                 episodes.append(
@@ -284,21 +442,35 @@ def render_demos(source: DemoSource) -> dict:
                         demo,
                         rgb[start:stop],
                         proprio[start:stop],
-                        depth[start:stop],
+                        depth[start:stop] if depth is not None else None,
+                        mask=masks[index - 1] if masks is not None else None,
                     )
                 )
+                if direct_rule == CONTROLLED_PLACEMENT:
+                    measured = episodes[-1]
+                    for field in ("release_tick", "landing_tick", "confirm_tick"):
+                        if measured.metadata[field] != demo.metadata[field]:
+                            raise DemoError(
+                                f"Rendering changed {field} for seed {demo.metadata['seed']}"
+                            )
+                    if not np.array_equal(measured.rewards, demo.rewards):
+                        raise DemoError("RGB and state demo rewards differ")
                 start = stop
                 if index % 10 == 0:
                     print(f"Rendered and verified {index}/{len(demos)} demos", flush=True)
         rgb.flush()
         proprio.flush()
-        depth.flush()
+        if depth is not None:
+            depth.flush()
+        if masks is not None:
+            masks.flush()
         DemoDataset(tuple(episodes)).save(stage / "state.npz")
         report = {
-            "schema_version": 2,
-            "external_depth": DEPTH_CONFIG,
+            "schema_version": 3 if goal_mask else 2,
+            "external_depth": None if goal_mask else DEPTH_CONFIG,
             "scene": DEFAULT_SCENE,
             "robot_xml": task.robot_xml,
+            "placement_rule": task.placement_rule,
             "camera_geometry": env.camera_geometry,
             "initial_yaw_range_deg": task.initial_yaw_range_deg,
             "render_config": env.render_config,
@@ -311,16 +483,25 @@ def render_demos(source: DemoSource) -> dict:
             "camera_order": list(CAMERAS),
             "rgb_shape": list(RGB_SHAPE),
             "proprio_dim": PROPRIO_DIM,
-            "files": {name: checksum(stage / name) for name in (*DATA_FILES, "depth.npy")},
+            "files": {
+                name: checksum(stage / name)
+                for name in (*DATA_FILES, "goal_mask.npy" if goal_mask else "depth.npy")
+            },
             "episode_steps": [len(episode.actions) for episode in episodes],
         }
+        if goal_mask:
+            report["goal_mask"] = MASK_CONFIG
         (stage / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
         stage.rename(output)
     return report
 
 
-def _replay_episode(env, demo, rgb=None, proprio=None, depth=None) -> DemoEpisode:
+def _replay_episode(
+    env, demo, rgb=None, proprio=None, depth=None, *, mask=None, finger_contacts=None
+) -> DemoEpisode:
     seed = int(demo.metadata["seed"])
+    if env.task.home_wrist_roll_deg != demo.metadata.get("home_wrist_roll_deg", 0.0):
+        raise ValueError(f"demo {seed} wrist home does not match the replay environment")
     observation, info = env.reset(seed=seed)
     if not (
         np.array_equal(observation["desired_goal"], demo.desired_goal)
@@ -334,6 +515,8 @@ def _replay_episode(env, demo, rgb=None, proprio=None, depth=None) -> DemoEpisod
     states, achieved, rewards = [], [], []
     terminated = truncated = False
     for step in range(len(demo.actions) + 1):
+        if finger_contacts is not None:
+            finger_contacts[step] = observation["finger_contacts"]
         if rgb is not None:
             rgb[step] = observation["actor"]["rgb"]
             proprio[step] = observation["actor"]["proprio"]
@@ -342,14 +525,28 @@ def _replay_episode(env, demo, rgb=None, proprio=None, depth=None) -> DemoEpisod
             if not np.any((image > 0) & (image < DEPTH_MAX_MM)):
                 raise ValueError(f"demo {seed} step {step} has no usable external depth")
             depth[step] = image
+        if mask is not None:
+            current = observation["actor"]["goal_mask"]
+            if not step:
+                mask[:] = current
+            elif not np.array_equal(current, mask):
+                raise ValueError(f"goal changed during demo {seed}")
         states.append(observation["observation"])
         achieved.append(observation["achieved_goal"])
         if terminated or truncated or step == len(demo.actions):
             break
-        observation, reward, terminated, truncated, info = env.step(demo.actions[step])
+        last = step + 1 == len(demo.actions)
+        kwargs = (
+            {"end_of_actions": True}
+            if last and env.task.placement_rule == CONTROLLED_PLACEMENT
+            else {}
+        )
+        observation, reward, terminated, truncated, info = env.step(demo.actions[step], **kwargs)
         rewards.append(reward)
     if not (terminated and info["is_success"] and info["picked"]):
-        raise PlacementMiss(f"demo {seed} did not finish with a successful frame placement")
+        raise PlacementMiss(
+            f"demo {seed} did not finish with a successful frame placement: {info.get('placement_failure', '')}"
+        )
     if rgb is not None and step != len(demo.actions):
         raise ValueError(f"demo {seed} ended at a different step during RGB capture")
     terminal = np.zeros(step, dtype=np.float32)
@@ -364,16 +561,72 @@ def _replay_episode(env, demo, rgb=None, proprio=None, depth=None) -> DemoEpisod
         {
             **demo.metadata,
             "scene": DEFAULT_SCENE,
+            "placement_rule": env.task.placement_rule,
             "final_error_m": info["goal_distance_m"],
             "max_cube_height_m": info["max_cube_height_m"],
+            **{
+                k: info[k]
+                for k in (
+                    "lift_tick",
+                    "release_tick",
+                    "landing_tick",
+                    "confirm_tick",
+                    "release_height_m",
+                    "landing_xy_distance_m",
+                )
+                if k in info
+            },
         },
     )
+
+
+def replay_demo_contacts(dataset: DemoDataset, env: FrameEnv) -> list[NDArray]:
+    """Label the original RGB cache's exact T+1 physics states, with no new images or actions."""
+    contacts = []
+    # The cached demos were rendered with visual DR only; online physics DR is not their physics.
+    with FrameEnv(
+        task=env.task, control=env.control_config, critic_finger_contacts=True
+    ) as physics:
+        for ep in dataset.episodes:
+            bits = np.empty((len(ep.actions) + 1, 2), dtype=np.uint8)
+            replayed = _replay_episode(physics, ep, finger_contacts=bits)
+            if not (
+                np.array_equal(replayed.actions, ep.actions)
+                and np.array_equal(replayed.terminated, ep.terminated)
+                and np.array_equal(replayed.rewards, ep.rewards)
+                and np.allclose(replayed.observations, ep.observations, atol=1e-6, rtol=0)
+                and np.allclose(replayed.achieved_goals, ep.achieved_goals, atol=1e-6, rtol=0)
+                and all(
+                    replayed.metadata[k] == ep.metadata[k]
+                    for k in ("lift_tick", "release_tick", "landing_tick", "confirm_tick")
+                )
+            ):
+                raise DemoError(
+                    f"Finger-contact replay differs from cached demo {ep.metadata['seed']}"
+                )
+            contacts.append(bits)
+    return contacts
+
+
+def contact_audit(demos: tuple[GoalEpisode, ...]) -> dict:
+    labels = [episode.finger_contacts for episode in demos]
+    bits = np.concatenate(labels)
+    counts = np.bincount(bits[:, 0] + 2 * bits[:, 1], minlength=4)
+    return {
+        "order": ["fixed", "moving"],
+        "rows": len(bits),
+        "counts": dict(
+            zip(("neither", "fixed_only", "moving_only", "both"), counts.tolist(), strict=True)
+        ),
+        "episodes_with_both": sum(bool(ep.all(axis=1).any()) for ep in labels),
+        "sha256": sha256(bits.tobytes()).hexdigest(),
+    }
 
 
 def load_views(path: Path, env: VisualFrameEnv, report: dict) -> tuple[GoalEpisode, ...]:
     """Check the camera contract and file hashes, then slice the cache into replay episodes."""
     if (
-        report["schema_version"] not in (1, 2)
+        report["schema_version"] not in (1, 2, 3)
         or report.get("scene", DEFAULT_SCENE) != DEFAULT_SCENE
         or report["camera_order"] != list(CAMERAS)
         or report["rgb_shape"] != list(RGB_SHAPE)
@@ -393,15 +646,22 @@ def load_views(path: Path, env: VisualFrameEnv, report: dict) -> tuple[GoalEpiso
         raise ValueError("vision demo reset yaw must match the training environment")
     if report.get("robot_xml", LEGACY_XML) != env.task.robot_xml:
         raise ValueError("vision demo robot XML must match the training environment")
+    if report.get("placement_rule", LEGACY_PLACEMENT) != env.task.placement_rule:
+        raise DemoError("vision demo placement rule must match the training environment")
     expected_dr = env.randomization.ranges if env.randomization is not None else None
     if report.get("visual_dr") != expected_dr:
         raise ValueError("vision demo camera DR must match the training environment")
     has_depth = report["schema_version"] == 2
+    has_mask = report["schema_version"] == 3
+    if (env.goal_mask and not has_mask) or report.get("goal_mask") != (
+        MASK_CONFIG if has_mask else None
+    ):
+        raise ValueError("incompatible external goal mask contract")
     if report.get("external_depth") != (DEPTH_CONFIG if has_depth else None) or (
         env.external_depth and not has_depth
     ):
         raise ValueError("missing or incompatible external depth in vision demos")
-    files = DATA_FILES + (("depth.npy",) if has_depth else ())
+    files = DATA_FILES + (("depth.npy",) if has_depth else ("goal_mask.npy",) if has_mask else ())
     if report["files"] != {name: checksum(path / name) for name in files}:
         raise ValueError("vision demo files do not match their validation report")
     dataset = DemoDataset.load(path / "state.npz")
@@ -411,6 +671,14 @@ def load_views(path: Path, env: VisualFrameEnv, report: dict) -> tuple[GoalEpiso
     rgb = np.load(path / "rgb.npy", mmap_mode="r", allow_pickle=False)
     proprio = np.load(path / "proprio.npy", mmap_mode="r", allow_pickle=False)
     count = sum(len(episode.actions) + 1 for episode in dataset.episodes)
+    masks = np.load(path / "goal_mask.npy", mmap_mode="r", allow_pickle=False) if has_mask else None
+    if masks is not None and (
+        masks.shape != (len(dataset.episodes), *MASK_SHAPE)
+        or masks.dtype != np.uint8
+        or masks.max() != 1
+        or not masks.any(axis=(1, 2, 3)).all()
+    ):
+        raise ValueError("invalid binary goal masks")
     depth = (
         np.load(path / "depth.npy", mmap_mode="r", allow_pickle=False)
         if env.external_depth
@@ -427,11 +695,18 @@ def load_views(path: Path, env: VisualFrameEnv, report: dict) -> tuple[GoalEpiso
     ):
         raise ValueError("vision demo observations do not match the actor input")
     episodes, start = [], 0
-    for episode in dataset.episodes:
+    contacts = replay_demo_contacts(dataset, env) if env.critic_finger_contacts else None
+    for index, episode in enumerate(dataset.episodes):
         stop = start + len(episode.actions) + 1
         actor = {"rgb": rgb[start:stop], "proprio": proprio[start:stop]}
         if depth is not None:
             actor["depth"] = depth[start:stop]
-        episodes.append(episode.for_replay(env, actor))
+        # A cache may contain extra sensors. Only the online actor's inputs enter replay.
+        if env.goal_mask:
+            actor["goal_mask"] = np.broadcast_to(masks[index], (stop - start, *MASK_SHAPE))
+        replay = episode.for_replay(env, actor)
+        episodes.append(
+            replace(replay, finger_contacts=contacts[index]) if contacts is not None else replay
+        )
         start = stop
     return tuple(episodes)

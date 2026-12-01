@@ -1,12 +1,16 @@
 """Small, explicit configuration objects with deployment-safe defaults."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 COMMAND_HISTORY_STEPS = 2
 DEFAULT_NUM_ENVS = 8
 DEFAULT_SCENE = "vision"
 LEGACY_XML = "so101.xml"
 SYSID_XML = "so101_sysid_40ms.xml"
+LEGACY_PLACEMENT = "lift_place_v1"
+ORDERED_PLACEMENT = "align_pick_place_v1"
+CONTROLLED_PLACEMENT = "controlled_landing_v1"
+GOAL_DISCOUNT = 0.98
 HORIZONTAL_ROLL_OFFSET_DEG = -90.0
 # Render metadata fallback for older exported policies and demo caches.
 LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
@@ -29,6 +33,10 @@ class GoalSpec:
 
 
 SO101_GOAL_SPEC = GoalSpec()
+STATE_PHASES = ("align", "pick", "carry_place")  # one-hot order for the state-only ablation
+PHASE_GOAL_SPEC = replace(
+    SO101_GOAL_SPEC, observation_dim=SO101_GOAL_SPEC.observation_dim + len(STATE_PHASES)
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +55,15 @@ class TaskConfig:
     min_start_goal_distance_m: float = 0.05
     goal_type: str = "frame"
     initial_yaw_range_deg: float = 0.0  # Older checkpoints used aligned cube and frame resets.
-    robot_xml: str = LEGACY_XML  # Older policies and demos always use the original 250/5 robot.
+    robot_xml: str = SYSID_XML
+    placement_rule: str = ORDERED_PLACEMENT
+    exclude_far_starts: bool = False  # Historical datasets and policies use all four sides.
+    home_wrist_roll_deg: float = 0.0  # Simulation reset; old demos and policies start at zero.
+
+    @classmethod
+    def from_saved(cls, settings):
+        # Policies written before the SysID model existed had no XML field.
+        return cls(**{"robot_xml": LEGACY_XML, "placement_rule": LEGACY_PLACEMENT, **settings})
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +114,7 @@ class ControlConfig:
 @dataclass(frozen=True, slots=True)
 class RLPDConfig:
     hidden_dims: tuple[int, ...] = (256, 256)
-    gamma: float = 0.98
+    gamma: float = GOAL_DISCOUNT
     tau: float = 0.005
     actor_lr: float = 3e-4
     critic_lr: float = 3e-4
@@ -125,9 +141,11 @@ class TrainingConfig:
     seed: int = 0
 
     @classmethod
-    def for_stage(cls, stage: str):
+    def for_stage(cls, stage: str, *, linked_wrist=False):
         if stage == "state":
-            return cls(total_steps=500_000, replay_capacity=1_000_000, evaluation_interval=5_000)
-        if stage in ("rgb", "rgbd"):
+            return cls(total_steps=1_000_000, replay_capacity=1_000_000, evaluation_interval=5_000)
+        if stage == "rgb":
+            return cls(total_steps=3_000_000 if linked_wrist else 2_000_000)
+        if stage == "rgbd":
             return cls()
         raise ValueError(f"unknown training stage: {stage}")

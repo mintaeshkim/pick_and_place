@@ -8,10 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-from config import LEGACY_XML, SYSID_XML
+from config import LEGACY_XML, ORDERED_PLACEMENT, SYSID_XML
 from demos.dataset import DemoDataset, DemoSource, PlacementMiss, _replay_episode, checksum
 from task.env import FrameEnv
-from task.world import ASSETS
 
 
 def grasp_waypoints(demo):
@@ -93,19 +92,17 @@ def track(env, demo, pace=1.0, feedback=0.3, attempts=1, waypoints=False):
     return None
 
 
-def write_report(path, value):
-    path.write_text(json.dumps(value, indent=2) + "\n")
-
-
 def prepare(source_path, output):
     source = DemoSource.load(source_path)
     data = source.dataset
     seeds = [d.metadata["seed"] for d in data.episodes]
     if data.task_config.robot_xml != LEGACY_XML or len(set(seeds)) != 100:
         raise ValueError("expected 100 unique seeds recorded on the legacy robot")
-    output.mkdir(parents=True, exist_ok=False)
-    task = replace(data.task_config, robot_xml=SYSID_XML)
-    accepted, rows = {}, []
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise FileExistsError("retargeting requires a new or empty output directory")
+    task = replace(data.task_config, robot_xml=SYSID_XML, placement_rule=ORDERED_PLACEMENT)
+    accepted = {}
     with (
         FrameEnv(task=data.task_config, control=data.control_config) as old,
         FrameEnv(task=task, control=data.control_config) as env,
@@ -117,27 +114,7 @@ def prepare(source_path, output):
                 accepted[seed] = _replay_episode(env, demo)
             except PlacementMiss:
                 pass
-            rows.append(
-                {
-                    "seed": seed,
-                    "side": demo.metadata["collection_side"],
-                    "placed": seed in accepted,
-                    "lifted": bool(env.picked),
-                }
-            )
-        xml = ASSETS / "robotstudio_so101"
-        audit = {
-            "source_sha256": source.sha256,
-            "original_xml_sha256": checksum(xml / LEGACY_XML),
-            "robot_xml": SYSID_XML,
-            "robot_xml_sha256": checksum(xml / SYSID_XML),
-            "old_placed": 100,
-            "trials": 100,
-            "new_placed": len(accepted),
-            "episodes": rows,
-            "protocol": "same reset, recorded actions only, no appended holds; nominal physics",
-        }
-        write_report(output / "replay.json", audit)
+        xml_hash = checksum(env.world.robot_xml_path)
         print(f"Unchanged actions: 250/5 100/100; SysID {len(accepted)}/100", flush=True)
         methods = {}
         for index, demo in enumerate(data.episodes, 1):
@@ -175,7 +152,7 @@ def prepare(source_path, output):
                 actuator_kv=(-env.world.model.actuator_biasprm[:, 2]).tolist(),
                 collection_method=method,
                 source_demo_sha256=source.sha256,
-                robot_xml_sha256=audit["robot_xml_sha256"],
+                robot_xml_sha256=xml_hash,
             )
             methods[seed] = method
             if index % 10 == 0:
@@ -196,10 +173,11 @@ def prepare(source_path, output):
         if loaded.dataset.task_config != task:
             raise ValueError("published demos identify the wrong model")
         report = {
+            "placement_rule": task.placement_rule,
             "source_sha256": source.sha256,
             "demo_sha256": loaded.sha256,
             "robot_xml": SYSID_XML,
-            "robot_xml_sha256": audit["robot_xml_sha256"],
+            "robot_xml_sha256": xml_hash,
             "episodes": 100,
             "verified_placements": 100,
             "transitions": sum(len(d.actions) for d in result.episodes),
@@ -207,7 +185,7 @@ def prepare(source_path, output):
             "saved_by_method": dict(Counter(methods.values())),
             "episodes_by_seed": methods,
         }
-        write_report(output / "demos.collection.json", report)
+        (output / "demos.collection.json").write_text(json.dumps(report, indent=2) + "\n")
         print(
             f"Verified 100/100; {report['transitions']} transitions; SHA-256 {loaded.sha256}",
             flush=True,

@@ -1,0 +1,10 @@
+<mujoco model="so101_wrist_camera_profiles">
+  <worldbody>
+    <!-- Optical poses in camera_mount coordinates; build_model applies just one to wrist_cam. -->
+    <camera name="white-lego-v4" pos="-0.020569 0.059780 -0.059155"
+            quat="0.95734593 -0.25716545 -0.12647053 0.03687702" fovy="73.5"/>
+    <!-- v4 plus a local rotation fitted to the real pre-contact wrist images. -->
+    <camera name="white-lego-v5" pos="-0.020569 0.059780 -0.059155"
+            quat="0.9590878362 -0.2427083433 -0.1455498516 0.0076435106" fovy="73.5"/>
+  </worldbody>
+</mujoco>

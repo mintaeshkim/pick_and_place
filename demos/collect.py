@@ -3,35 +3,195 @@
 import json
 from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import asdict, replace
+from itertools import chain
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from config import DEFAULT_SCENE, ControlConfig
-from demos.dataset import DemoDataset, DemoEpisode
+from config import CONTROLLED_PLACEMENT, DEFAULT_SCENE, ControlConfig
+from demos.dataset import (
+    DemoDataset,
+    DemoEpisode,
+    DemoError,
+    DemoSource,
+    PlacementMiss,
+    _replay_episode,
+    audit_stages,
+    checksum,
+)
+from demos.grasp_quality import MAX_CLOSE_SLIDE_MM, measure_grasp, reject_grasp
 from demos.ik import MujocoIK
+from demos.ordered import RELEASE_RETREAT_M, OrderedPickPlace
 from robot.control import ActionBoundsError, JointAction
-from task.env import FrameEnv
+from task.env import SO101_TASK, FrameEnv, frame_side
 from task.world import FRAME_OUTER_HALF_M
 
 FRAME_SIDES = ("base", "far", "+y", "-y")
 
 
-def collect(output: Path) -> None:
-    report_path = output.with_suffix(".collection.json")
-    if output.exists() or report_path.exists():
-        raise FileExistsError("demo collection requires new output paths")
-    with FrameEnv() as env:
-        episodes, summary, report = collect_balanced(env, ScriptedDemonstrator(env))
-    DemoDataset(tuple(episodes)).save(output)
-    report_path.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(summary, indent=2))
+def retreat_rise_mm(episode: DemoEpisode) -> float:
+    """Measured TCP rise from the first retreat command to the last stored observation."""
+    phases = episode.metadata["phase_steps"]
+    if not phases.get("retreat"):
+        return 0.0
+    start = len(episode.actions) - phases["retreat"] - phases.get("hold", 0)
+    return 1000 * (float(episode.observations[-1, 2]) - float(episode.observations[start, 2]))
 
 
-def coverage_targets(episodes):
+def collect(output: Path, *, exclude_far=False, horizontal_grasp=False) -> None:
+    """Collect on the nominal SysID arm; publish only after an independent action replay."""
+    if output.name != "demos.npz" or (output.parent.exists() and any(output.parent.iterdir())):
+        raise DemoError(f"Will not overwrite {output.parent}. Use a new, empty --data-dir.")
+    data = Path(__file__).resolve().parents[1] / "data"
+    reference = data / "ordered-demos/demos.npz"
+    if not reference.exists():
+        reference = data / "sysid-40ms/demos.npz"
+    if horizontal_grasp:
+        if not exclude_far:
+            raise DemoError("Horizontal grasp collection uses the three-side workspace")
+        reference = data / "three-side-controlled-demos/demos.npz"
+    # Reuse only the reset seeds, never a recorded command, label or trajectory.
+    seeds = (
+        [ep.metadata["seed"] for ep in DemoDataset.load(reference).episodes]
+        if (horizontal_grasp or not exclude_far) and reference.exists()
+        else []
+    )
+    task = replace(
+        SO101_TASK,
+        exclude_far_starts=exclude_far,
+        home_wrist_roll_deg=-90 if horizontal_grasp else 0,
+        placement_rule=CONTROLLED_PLACEMENT if horizontal_grasp else SO101_TASK.placement_rule,
+    )
+    with (
+        FrameEnv(task=task, demo_stages=horizontal_grasp) as env,
+        FrameEnv(task=replace(task, placement_rule=CONTROLLED_PLACEMENT))
+        if exclude_far
+        else nullcontext() as grader,
+    ):
+        episodes, failed = collect_balanced(
+            env,
+            ScriptedDemonstrator(env),
+            preferred=seeds,
+            seed_start=60_000 if exclude_far else 50_000,
+            grader=grader,
+            horizontal_grasp=horizontal_grasp,
+        )
+
+    output.parent.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent.parent) as temp:
+        staged = Path(temp) / "verified"
+        path = staged / output.name
+        DemoDataset(tuple(episodes)).save(path)
+        source = DemoSource.load(path, require_sysid=True)
+        replayed, report = audit_stages(source, placement_rule=task.placement_rule)
+        if not all(n == 100 for n in report["counts"].values()):
+            raise ValueError(f"Independent replay failed: {report['counts']}")
+        selected = {ep.metadata["seed"] for ep in episodes}
+        bins = Counter(
+            (ep.metadata["collection_side"], ep.metadata["collection_bin"]) for ep in episodes
+        )
+        if len(selected) != 100 or bins != coverage_targets(100, exclude_far):
+            raise ValueError("Expected 100 different resets with the requested coverage")
+        for saved, replay, trial in zip(episodes, replayed, report["trials"], strict=True):
+            if not all(
+                np.array_equal(getattr(saved, k), getattr(replay, k))
+                for k in ("actions", "observations", "achieved_goals", "rewards", "terminated")
+            ):
+                raise ValueError(f"Replay differs from the recorded trajectory: {trial['seed']}")
+            start, end = saved.metadata["close_at"], saved.metadata["close_end"]
+            during_close = replay.observations[start - 1 : end + 1]
+            arm_commands = during_close[:, 25:30]
+            if not (
+                0
+                < trial["aligned_at"]
+                < start
+                <= trial["grasped_at"]
+                <= end
+                < trial["lifted_at"]
+                <= trial["carried_at"]
+                < trial["placed_at"]
+                and np.all(arm_commands == arm_commands[0])
+                and np.all(replay.actions[: start - 1, 5] > 0)
+                and np.all(replay.actions[start - 1 : end, 5] < 0)
+            ):
+                raise ValueError(f"Close did not hold the aligned arm pose: {trial['seed']}")
+            drift = 1000 * np.linalg.norm(during_close[:, :2] - during_close[0, :2], axis=1)
+            trial.update(close_at=start, close_end=end, max_close_tcp_xy_mm=float(drift.max()))
+            trial.update(saved.metadata["grasp_quality"])
+            if horizontal_grasp:
+                rise = retreat_rise_mm(replay)
+                if rise <= 0:
+                    raise ValueError(f"No measured upward retreat in replay: {trial['seed']}")
+                trial["retreat_rise_mm"] = rise
+        report.update(
+            robot_xml=source.dataset.task_config.robot_xml,
+            robot_xml_sha256=episodes[0].metadata["robot_xml_sha256"],
+            verified_placements=len(replayed),
+            quality_limit_close_peak_xy_mm=MAX_CLOSE_SLIDE_MM,
+            transitions=sum(len(ep.actions) for ep in episodes),
+            saved_by_side=dict(Counter(ep.metadata["collection_side"] for ep in episodes)),
+            attempted_rollouts=len(episodes) + sum(failed.values()),
+            failed_attempts=dict(failed),
+            reference_seed_overlap=len(set(seeds) & selected),
+            reference_sha256=checksum(reference) if seeds else None,
+        )
+        if exclude_far:
+            if horizontal_grasp:
+                if any(
+                    ep.metadata["demo_ik"]["roll_offset_deg"] != -90
+                    or ep.metadata["home_wrist_roll_deg"] != -90
+                    for ep in episodes
+                ):
+                    raise ValueError("Expected camera-up home and horizontal grasp in every demo")
+                report.update(
+                    home_wrist_roll_deg=-90,
+                    grasp_roll_minus_pan_deg=-90,
+                    release_retreat_m=RELEASE_RETREAT_M,
+                )
+            # Reload and replay the archived actions in a fresh instance of the actual RL goal.
+            with FrameEnv(task=replace(task, placement_rule=CONTROLLED_PLACEMENT)) as grader:
+                rows = []
+                for ep in source.dataset.episodes:
+                    verified = _replay_episode(grader, ep)
+                    m = verified.metadata
+                    rows.append(
+                        {
+                            "seed": m["seed"],
+                            "side": m["collection_side"],
+                            "reason": "pass",
+                            "last_action_step": len(verified.actions),
+                            "lift_step": m["lift_tick"] // grader.world.substeps,
+                            "release_tick": m["release_tick"],
+                            "landing_tick": m["landing_tick"],
+                            "confirm_tick": m["confirm_tick"],
+                            "release_height_mm": 1000 * m["release_height_m"],
+                            "xy_landing_mm": 1000 * m["landing_xy_distance_m"],
+                        }
+                    )
+            audit = {
+                "dataset_sha256": source.sha256,
+                "placement_rule": CONTROLLED_PLACEMENT,
+                "new_passed": len(rows),
+                "saved_by_side": report["saved_by_side"],
+                "episodes": rows,
+            }
+            (staged / "placement-audit.json").write_text(json.dumps(audit, indent=2) + "\n")
+        path.with_suffix(".collection.json").write_text(json.dumps(report, indent=2) + "\n")
+        staged.rename(output.parent)
+    print(f"Verified {len(episodes)}/100 ordered placements: {output}", flush=True)
+
+
+def coverage_targets(episodes, exclude_far=False):
+    if exclude_far:
+        # Ten equally weighted bins: two near the base, four on each lateral side.
+        bins = [(s, i) for s, n in (("base", 2), ("+y", 4), ("-y", 4)) for i in range(n)]
+        count, extra = divmod(episodes, len(bins))
+        return {key: count + (i < extra) for i, key in enumerate(bins)}
     per_side, remainder = divmod(episodes, len(FRAME_SIDES))
     targets = {}
     for i, side in enumerate(FRAME_SIDES):
@@ -43,86 +203,92 @@ def coverage_targets(episodes):
 
 
 def coverage_bin(task, cube_xy, frame_xy, clearance):
-    dx, dy = cube_xy - frame_xy
-    if abs(dy) <= FRAME_OUTER_HALF_M:
-        return ("base" if dx < 0 else "far"), int(dy >= 0)
+    side = frame_side(cube_xy, frame_xy)
+    dy = cube_xy[1] - frame_xy[1]
+    if side in ("base", "far"):
+        return side, int(dy >= 0)
     x_mid = (task.cube_xy_low_m[0] + task.cube_xy_high_m[0]) / 2
     half_y = task.cube_xy_high_m[1] if dy > 0 else -task.cube_xy_low_m[1]
     frame_y = task.goal_xyz_low_m[1] if dy > 0 else task.goal_xyz_high_m[1]
     # Split the lateral band between its exclusion boundary and furthest possible reset.
     outer = abs(dy) >= (clearance + half_y + abs(frame_y)) / 2
-    return ("+y" if dy > 0 else "-y"), 2 * int(cube_xy[0] >= x_mid) + int(outer)
+    return side, 2 * int(cube_xy[0] >= x_mid) + int(outer)
 
 
-def collect_balanced(env, demonstrator, count=100, seed_start=50_000, max_attempts=20_000):
-    targets = coverage_targets(count)
+def collect_balanced(
+    env, demonstrator, count=100, seed_start=50_000, max_attempts=20_000, preferred=(), grader=None,
+    *, horizontal_grasp=False,
+):
+    targets = coverage_targets(count, env.task.exclude_far_starts)
     clearance = FRAME_OUTER_HALF_M + env.world.model.geom_size[env.world.cube_geom, 1]
-    retries = {
-        "base": (
-            "base_pitch_80",
-            ScriptedDemonstrator(
-                env, ik_control=replace(env.control_config, preferred_gripper_pitch_deg=80.0)
-            ),
-        ),
-        "far": (
-            "far_reach",
-            # Reach over the far wall, then return to the nominal pitch for placement.
-            ScriptedDemonstrator(
-                env,
-                ik_control=replace(env.control_config, preferred_gripper_pitch_deg=100.0),
-                transport_control=env.control_config,
-                descend_tolerance_m=0.005,
-                transit_height_m=0.076,
-            ),
-        ),
-    }
-    episodes, rows = [], []
-    accepted = Counter()
-    seen = set()
-    for seed in range(seed_start, seed_start + max_attempts):
-        seen.add(seed)
+    episodes = []
+    accepted, failed = Counter(), Counter()
+    previous = set(preferred)
+    seeds = chain(
+        dict.fromkeys(preferred),
+        (s for s in range(seed_start, seed_start + max_attempts) if s not in previous),
+    )
+    for seed in seeds:
         _, info = env.reset(seed=seed)
         cube, frame = info["cube_position_true_m"], info["goal_xyz_m"]
         region = coverage_bin(env.task, cube[:2], frame[:2], clearance)
         if accepted[region] >= targets[region]:
             continue
         side, index = region
-        episode = demonstrator.collect(seed)
-        default_failure = demonstrator.failure_reason if episode is None else ""
-        method, retry_failure = "default", ""
-        if episode is None and side in retries:
-            method, retry = retries[side]
-            episode = retry.collect(seed)
-            retry_failure = retry.failure_reason if episode is None else ""
-        rows.append(
-            {
-                "seed": seed,
-                "cube_xyz_m": cube.tolist(),
-                "frame_xyz_m": frame.tolist(),
-                "cube_yaw_deg": info["cube_yaw_deg"],
-                "frame_yaw_deg": info["frame_yaw_deg"],
-                "side": side,
-                "bin": index,
-                "saved": episode is not None,
-                "method": method,
-                "default_failure": default_failure,
-                "retry_failure": retry_failure,
-            }
-        )
-        if episode is None:
+        # Close parallel to the nearest rim instead of swinging the moving jaw across it.
+        first = (83, 90) if side in ("base", "far") else (90, 0)
+        poses = [
+            first,
+            (90, 0),
+            (80, 0),
+            (90, 90),
+            (83, -90),
+            (90, -90),
+            (83, 90),
+            (85, 0),
+            (80, 90),
+            (80, -90),
+        ]
+        if horizontal_grasp:
+            # Change pitch if the grasp or the landing fails, never flip camera/jaw direction.
+            poses = [(p, -90) for p in (83, 90, 80, 85)]
+        for pitch, roll in dict.fromkeys(poses):
+            episode = demonstrator.collect(seed, pitch=pitch, roll=roll)
+            if episode is not None:
+                # Demo quality only: a late command can time out before the arm rises.
+                if horizontal_grasp and retreat_rise_mm(episode) <= 0:
+                    failed["no_measured_upward_retreat"] += 1
+                    continue
+                metrics = measure_grasp(env, episode)
+                reason = reject_grasp(metrics)
+                if reason:
+                    failed[reason] += 1
+                    continue
+                if grader is not None:
+                    try:
+                        _replay_episode(grader, episode)
+                    except PlacementMiss:
+                        failed["controlled_placement"] += 1
+                        continue
+                episode.metadata["grasp_quality"] = metrics
+                break
+            failed[demonstrator.failure_reason] += 1
+        else:
             continue
         episode.metadata.update(
             scene=DEFAULT_SCENE,
             collection_side=side,
             collection_bin=index,
-            collection_method=method,
+            collection_method=f"jaw_clearance_ik:pitch={pitch},roll={roll}",
         )
+        if env.task.exclude_far_starts:
+            episode.metadata["exclude_far_starts"] = True
         accepted[region] += 1
         episodes.append(episode)
         if len(episodes) % 10 == 0 or len(episodes) == count:
             print(
                 f"collected {len(episodes)}/{count} seed={seed} "
-                f"steps={len(episode.actions)} method={method}",
+                f"side={side} steps={len(episode.actions)}",
                 flush=True,
             )
         if len(episodes) == count:
@@ -132,38 +298,7 @@ def collect_balanced(env, demonstrator, count=100, seed_start=50_000, max_attemp
             key: target - accepted[key] for key, target in targets.items() if target > accepted[key]
         }
         raise RuntimeError(f"collected {len(episodes)}/{count}; remaining bins {missing}")
-    summary = {
-        "scene": DEFAULT_SCENE,
-        "episodes": len(episodes),
-        "table_goals": len(episodes),
-        "air_goals": 0,
-        "mean_episode_steps": sum(len(ep.actions) for ep in episodes) / len(episodes),
-        "mean_final_error_m": sum(ep.metadata["final_error_m"] for ep in episodes) / len(episodes),
-        "failed_attempts": dict(
-            Counter(
-                row["retry_failure"] or row["default_failure"] for row in rows if not row["saved"]
-            )
-        ),
-        "saved_by_side": {
-            side: sum(accepted[key] for key in targets if key[0] == side) for side in FRAME_SIDES
-        },
-        "saved_by_method": dict(Counter(row["method"] for row in rows if row["saved"])),
-    }
-    return (
-        episodes,
-        summary,
-        {
-            **summary,
-            "first_seed": seed_start,
-            "last_seed_seen": seed,
-            "candidates_seen": len(seen),
-            "attempts": rows,
-            "bins": [
-                {"side": side, "bin": index, "target": target, "saved": accepted[side, index]}
-                for (side, index), target in targets.items()
-            ],
-        },
-    )
+    return episodes, failed
 
 
 class ScriptedDemonstrator:
@@ -179,6 +314,7 @@ class ScriptedDemonstrator:
         transit_height_m: float | None = None,
     ):
         self.env = env
+        self.robot_xml_sha256 = checksum(env.world.robot_xml_path)
         self.grasp_ik = MujocoIK(env.world.model, ik_control or env.control_config)
         self.transport_ik = (
             MujocoIK(env.world.model, transport_control) if transport_control is not None else None
@@ -198,6 +334,7 @@ class ScriptedDemonstrator:
         self.failure_reason = ""
         self.last_observation: dict[str, NDArray] | None = None
         self.last_info: dict[str, Any] = {}
+        self.ordered = OrderedPickPlace(env, self._step)
 
     def _record_initial(self, observation: dict[str, NDArray]) -> None:
         self.observations = [observation["observation"].copy()]
@@ -229,7 +366,7 @@ class ScriptedDemonstrator:
         request = JointAction(target - self.env.joint_controller.target_deg, opening)
         return self.env.codec.encode_action(request)
 
-    def _step(self, action: NDArray, phase: str) -> None:
+    def _step(self, action: NDArray, phase: str) -> bool:
         observation, reward, terminated, truncated, info = self.env.step(action)
         self.ik.commit(info["joint_target_deg"])
         self.actions.append(action.copy())
@@ -240,6 +377,7 @@ class ScriptedDemonstrator:
         self.phase_steps[phase] = self.phase_steps.get(phase, 0) + 1
         self.last_observation, self.last_info = observation, info
         self.done = terminated or truncated
+        return self.done
 
     def _move(
         self,
@@ -278,16 +416,37 @@ class ScriptedDemonstrator:
     def _fail(self, reason: str) -> None:
         self.failure_reason = reason
 
-    def collect(self, seed: int) -> DemoEpisode | None:
+    def collect(self, seed: int, *, pitch: float = 90, roll: float = 0) -> DemoEpisode | None:
         try:
-            return self._collect(seed)
+            return self._collect(seed, pitch, roll)
         except ActionBoundsError:
             self._fail("action_bounds")
             return None
 
-    def _collect(self, seed: int) -> DemoEpisode | None:
+    def _collect(self, seed, pitch, roll) -> DemoEpisode | None:
         observation, reset_info = self.env.reset(seed=seed)
         self._record_initial(observation)
+        if self.env.progress is not None:
+            reason = self.ordered.run(pitch, roll)
+            if reason or not self.last_info["is_success"]:
+                self._fail(reason or self.last_info.get("placement_failure") or "placement_timeout")
+                return None
+            return self._episode(
+                seed,
+                reset_info,
+                {
+                    "demonstrator": "fixed_jaw_clearance_ik",
+                    "demo_ik": {"grasp_pitch_deg": pitch, "roll_offset_deg": roll},
+                    "close_at": self.ordered.close_at,
+                    "close_end": self.ordered.close_end,
+                    **(
+                        {"release_retreat_m": RELEASE_RETREAT_M}
+                        if self.env.controlled is not None
+                        else {}
+                    ),
+                },
+            )
+        # The original scripted path is kept for reproducing legacy lift-and-place experiments.
         cube_start = observation["achieved_goal"].astype(np.float64)
         goal = observation["desired_goal"].astype(np.float64)
 
@@ -371,11 +530,27 @@ class ScriptedDemonstrator:
             position = self.last_observation["observation"][:3]
             self._step(self._action(position, 1.0), "hold")
 
-        final_error = float(np.linalg.norm(self.last_observation["achieved_goal"] - goal))
         if not self.terminated[-1]:
             self._fail("final_validation")
             return None
 
+        return self._episode(
+            seed,
+            reset_info,
+            {
+                "demonstrator": "acceleration_continuous_ik",
+                "demo_ik": {
+                    "grasp_pitch_deg": self.grasp_ik.config.preferred_gripper_pitch_deg,
+                    "transport_pitch_deg": self.ik.config.preferred_gripper_pitch_deg,
+                    "descend_tolerance_m": self.descend_tolerance_m,
+                    "transit_height_m": self.transit_height_m,
+                },
+            },
+        )
+
+    def _episode(self, seed, reset_info, expert):
+        goal = self.last_observation["desired_goal"]
+        final_error = float(np.linalg.norm(self.last_observation["achieved_goal"] - goal))
         episode = DemoEpisode(
             np.asarray(self.observations, dtype=np.float32),
             np.asarray(self.achieved_goals, dtype=np.float32),
@@ -385,6 +560,9 @@ class ScriptedDemonstrator:
             np.asarray(self.terminated, dtype=np.float32),
             {
                 "source": "sim",
+                "robot_xml": self.env.task.robot_xml,
+                "placement_rule": self.env.task.placement_rule,
+                "robot_xml_sha256": self.robot_xml_sha256,
                 "goal_type": self.env.task.goal_type,
                 "action_mode": self.env.control_config.joint_action_mode,
                 "control_config": asdict(self.env.control_config),
@@ -395,13 +573,11 @@ class ScriptedDemonstrator:
                 "actuator_kv": (
                     -self.env.world.model.actuator_biasprm[self.env.world.actuators, 2]
                 ).tolist(),
-                "demonstrator": "acceleration_continuous_ik",
-                "demo_ik": {
-                    "grasp_pitch_deg": self.grasp_ik.config.preferred_gripper_pitch_deg,
-                    "transport_pitch_deg": self.ik.config.preferred_gripper_pitch_deg,
-                    "descend_tolerance_m": self.descend_tolerance_m,
-                    "transit_height_m": self.transit_height_m,
-                },
+                **expert,
+                **(
+                    {"home_wrist_roll_deg": self.env.task.home_wrist_roll_deg}
+                    if self.env.task.home_wrist_roll_deg else {}
+                ),
                 "control_fps": self.env.task.fps,
                 "command_history_steps": len(self.env.encoder.command_history),
                 "max_joint_delta_rad": list(self.env.control_config.max_joint_delta_rad),

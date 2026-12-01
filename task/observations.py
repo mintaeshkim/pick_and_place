@@ -12,6 +12,14 @@ CAMERAS = ("wrist", "external")
 HEIGHT, WIDTH = 90, 160
 RGB_SHAPE = (len(CAMERAS), 3, HEIGHT, WIDTH)
 DEPTH_SHAPE = (1, HEIGHT, WIDTH)
+MASK_SHAPE = (1, HEIGHT, WIDTH)
+MASK_CONFIG = {
+    "view": "external",
+    "region": "top_inner_opening",
+    "values": [0, 1],
+    "shape": list(MASK_SHAPE),
+    "fixed_at_reset": True,
+}
 DEPTH_MAX_MM = 2000
 DEPTH_CONFIG = {
     "camera": "external",
@@ -42,7 +50,13 @@ class GoalObservationEncoder:
         self.command_history[0] = command
 
     def encode(
-        self, cube: NDArray, gripper: NDArray, joints: NDArray, velocities: NDArray
+        self,
+        cube: NDArray,
+        gripper: NDArray,
+        joints: NDArray,
+        velocities: NDArray,
+        *,
+        remember=True,
     ) -> NDArray:
         relative = cube - gripper
         relative_velocity = (
@@ -50,7 +64,8 @@ class GoalObservationEncoder:
             if self.previous_relative_position is not None
             else np.zeros(3, dtype=np.float32)
         )
-        self.previous_relative_position = relative
+        if remember:
+            self.previous_relative_position = relative
         return np.concatenate(
             (
                 gripper,
@@ -80,6 +95,17 @@ def resize_rgb(frame: NDArray) -> NDArray:
         raise ValueError("camera frames must be HWC RGB uint8")
     crop = _center_crop(frame)
     return cv2.resize(crop, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA).transpose(2, 0, 1)
+
+
+def resize_goal_mask(native: NDArray) -> NDArray:
+    """Use the RGB center crop, but do not interpolate discrete region labels."""
+    if native.ndim != 2 or native.dtype != np.uint8:
+        raise ValueError("expected a native, single-channel uint8 external goal mask")
+    return cv2.resize(
+        _center_crop((native != 0).astype(np.uint8)),
+        (WIDTH, HEIGHT),
+        interpolation=cv2.INTER_NEAREST_EXACT,
+    )[None]
 
 
 def resize_depth(depth_m: NDArray) -> NDArray:
@@ -113,4 +139,8 @@ class VisionObservation:
             if frames["external_depth"].shape != frames["external"].shape[:2]:
                 raise ValueError("depth must be aligned to the native external RGB image")
             observation["depth"] = resize_depth(frames["external_depth"])
+        if "goal_mask" in frames:
+            if frames["goal_mask"].shape != frames["external"].shape[:2]:
+                raise ValueError("goal mask must match native external RGB")
+            observation["goal_mask"] = resize_goal_mask(frames["goal_mask"])
         return observation

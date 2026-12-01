@@ -1,13 +1,15 @@
+from pathlib import Path
+
 import mujoco
 import numpy as np
 import pytest
 import torch
 
-from config import RLPDConfig
+from config import LEGACY_XML, SYSID_XML, RLPDConfig
 from demos.dataset import load_views
 from eval import _Recorder, make_eval_env
 from rl.loop import sample_goal_batch
-from rl.policy import VisionActor
+from rl.policy import VisionActor, VisionJointPolicy
 from rl.replay import GoalEpisode, ReplayBuffer
 from rl.rlpd import RLPDAgent
 from task.dr import DYNAMICS_DR_RANGES
@@ -21,6 +23,54 @@ from task.observations import (
     resize_depth,
     resize_rgb,
 )
+from task.world import ORIGINAL_APPEARANCE, build_model
+
+
+def test_wrist_calibration_only_changes_wrist_pose_and_two_materials():
+    old, new = build_model(appearance=ORIGINAL_APPEARANCE), build_model()
+    expected = old.mat_rgba.copy()
+    for name in ("cube", "goal_frame"):
+        expected[old.mat(name).id, :3] *= 0.76
+    np.testing.assert_array_equal(new.mat_rgba, expected)
+    np.testing.assert_allclose(new.vis.headlight.ambient, [0.7] * 3)
+    for field in (
+        "cam_fovy",
+        "mat_specular",
+        "mat_shininess",
+        "geom_pos",
+        "body_mass",
+        "body_inertia",
+        "geom_friction",
+        "actuator_gainprm",
+        "actuator_biasprm",
+    ):
+        np.testing.assert_array_equal(getattr(new, field), getattr(old, field))
+    for field in ("pos", "quat"):
+        np.testing.assert_array_equal(
+            getattr(new.camera("scene_camera"), field), getattr(old.camera("scene_camera"), field)
+        )
+        assert not np.allclose(
+            getattr(new.camera("wrist_cam"), field), getattr(old.camera("wrist_cam"), field)
+        )
+
+
+@pytest.mark.parametrize("robot_xml", [LEGACY_XML, SYSID_XML])
+def test_v5_only_rotates_wrist_and_keeps_v4_reproducible(robot_xml):
+    before = build_model(robot_xml=robot_xml, appearance="white-lego-v4")
+    after = build_model(robot_xml=robot_xml)
+    old = before.camera("wrist_cam")
+    np.testing.assert_array_equal(old.pos, [-0.020569, 0.059780, -0.059155])
+    np.testing.assert_allclose(
+        old.quat, [0.95734593, -0.25716545, -0.12647053, 0.03687702], atol=1e-8
+    )
+    assert before.ncam == after.ncam
+    for field in ("cam_pos", "cam_fovy", "body_pos", "geom_pos", "geom_quat", "mat_rgba"):
+        np.testing.assert_array_equal(getattr(after, field), getattr(before, field))
+    np.testing.assert_array_equal(
+        after.camera("scene_camera").quat, before.camera("scene_camera").quat
+    )
+    angle = 2 * np.rad2deg(np.arccos(abs(old.quat @ after.camera("wrist_cam").quat)))
+    assert angle == pytest.approx(4.335, abs=0.01)
 
 
 def test_common_render_contract_is_msaa_four_with_shadows_and_lego_appearance():
@@ -29,7 +79,7 @@ def test_common_render_contract_is_msaa_four_with_shadows_and_lego_appearance():
         assert env.render_config == {
             "msaa_samples": 4,
             "shadows": True,
-            "appearance": "white-lego-v3",
+            "appearance": "white-lego-v5",
         }
         for renderer in env.world._renderers.values():
             assert renderer._mjr_context.offSamples == 4
@@ -39,7 +89,13 @@ def test_common_render_contract_is_msaa_four_with_shadows_and_lego_appearance():
 
 @pytest.mark.parametrize(
     "saved_render",
-    (None, {"msaa_samples": 0, "shadows": True}, {"msaa_samples": 4, "shadows": True}),
+    (
+        None,
+        {"msaa_samples": 0, "shadows": True},
+        {"msaa_samples": 4, "shadows": True},
+        {"msaa_samples": 4, "shadows": True, "appearance": "white-lego-v3"},
+        {"msaa_samples": 4, "shadows": True, "appearance": "white-lego-v4"},
+    ),
 )
 def test_vision_demo_loader_rejects_legacy_rendering(tmp_path, saved_render):
     with VisualFrameEnv() as env:
@@ -145,10 +201,6 @@ def test_rgb_and_rgbd_share_seeded_images_physics_and_camera_pose():
 
 
 def test_camera_height_dr_and_legacy_evaluation():
-    from pathlib import Path
-
-    from rl.policy import VisionJointPolicy
-
     with VisualFrameEnv(visual_dr=True) as env:
         assert env.camera_geometry["external"]["height_m"] == pytest.approx(0.42)
         rng = np.random.default_rng(14)
@@ -161,9 +213,31 @@ def test_camera_height_dr_and_legacy_evaluation():
         Path(__file__).resolve().parents[1] / "data/deployment/visual_actor_800000.pt"
     )
     with make_eval_env(policy) as env:
+        assert env.render_config["appearance"] == ORIGINAL_APPEARANCE
         assert env.camera_geometry["external"]["height_m"] == pytest.approx(0.405)
         _, info = env.reset(seed=42)
         assert info["cube_yaw_deg"] == info["frame_yaw_deg"] == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "robot"),
+    [("650000_placement95pct", SYSID_XML), ("870000_placement97pct", LEGACY_XML)],
+)
+def test_published_policies_keep_their_original_seeded_gains(name, robot):
+    folder = Path(__file__).resolve().parents[1] / "data/deployment"
+    policy = VisionJointPolicy.load(folder / f"visual_actor_{name}.pt")
+    saved = policy.metadata["domain_randomization"]["actuator_dr"]
+    with make_eval_env(policy) as env:
+        assert (
+            env.task.robot_xml == robot and env.render_config["appearance"] == ORIGINAL_APPEARANCE
+        )
+        env.reset(seed=1_000_000)
+        assert env.progress is None  # No ordered gates on the published 650k/870k scores.
+        rng = np.random.default_rng(np.random.SeedSequence(1_000_000).spawn(4)[2])
+        kp = saved["nominal_kp"] * rng.uniform(0.8, 1.2, size=6)
+        kd = saved["nominal_kd"] * rng.uniform(0.8, 1.2, size=6)
+        np.testing.assert_array_equal(env.world.model.actuator_gainprm[:, 0], kp)
+        np.testing.assert_array_equal(-env.world.model.actuator_biasprm[:, 2], kd)
 
 
 def test_state_and_visual_use_identical_seeded_physics_randomization():
@@ -271,7 +345,7 @@ def test_cube_dynamics_dr_keeps_seeded_appearance_and_changes_contact_friction()
         np.testing.assert_array_equal(model.geom_friction, first_friction)
 
 
-def test_actuator_dr_rescales_native_servo_gains_with_an_independent_seed():
+def test_actuator_dr_samples_absolute_servo_gains_with_an_independent_seed():
     options = {"visual_dr": True, "dynamics_dr": True}
     with VisualFrameEnv(**options) as env:
         previous, _ = env.reset(seed=42)
@@ -293,8 +367,9 @@ def test_actuator_dr_rescales_native_servo_gains_with_an_independent_seed():
 
         kp = model.actuator_gainprm[ids, 0].copy()
         kd = -model.actuator_biasprm[ids, 2].copy()
-        assert np.all((200 <= kp) & (kp <= 300)) and np.ptp(kp) > 0
-        assert np.all((4 <= kd) & (kd <= 6)) and np.ptp(kd) > 0
+        rng = np.random.default_rng(np.random.SeedSequence(42).spawn(4)[2])
+        np.testing.assert_array_equal(kp, rng.uniform([10] * 5 + [20], [25] * 5 + [50]))
+        np.testing.assert_array_equal(kd, rng.uniform([0.25] * 5 + [1.5], [2.5] * 5 + [3.5]))
         np.testing.assert_array_equal(model.actuator_biasprm[ids, 1], -kp)
         data.ctrl[ids] += 0.005
         data.qvel[world.dadr] = 0.05

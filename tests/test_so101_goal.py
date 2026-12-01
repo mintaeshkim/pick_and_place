@@ -5,13 +5,13 @@ import numpy as np
 import pytest
 
 import train
-from config import SO101_GOAL_SPEC, ControlConfig
-from demos.dataset import DemoDataset, DemoEpisode, DemoSource
+from config import ORDERED_PLACEMENT, SO101_GOAL_SPEC, SYSID_XML, ControlConfig
+from demos.dataset import DemoDataset, DemoEpisode, DemoSource, checksum
 from demos.ik import MujocoIK
 from robot.control import JointPolicyCodec
 from task.dr import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
 from task.env import SO101_CONTROL, FrameEnv
-from task.world import HOME, build_model
+from task.world import ASSETS, HOME, build_model
 
 
 def test_iterative_ik_tracks_xyz_and_preferred_posture() -> None:
@@ -109,9 +109,12 @@ def test_joint_targets_keep_position_bounds_and_use_native_position_actuators() 
     _, _, _, _, info = env.step(np.ones(6, np.float32))
 
     np.testing.assert_allclose(info["joint_target_deg"], SO101_CONTROL.joint_max_deg)
-    np.testing.assert_allclose(world.model.actuator_gainprm[world.actuators, 0], 250)
-    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 1], -250)
-    np.testing.assert_allclose(world.model.actuator_biasprm[world.actuators, 2], -5)
+    kp = world.model.actuator_gainprm[world.actuators, 0]
+    np.testing.assert_allclose(kp, [12.77, 16.68, 16.78, 13.04, 12.11, 37.84])
+    np.testing.assert_array_equal(world.model.actuator_biasprm[world.actuators, 1], -kp)
+    np.testing.assert_allclose(
+        -world.model.actuator_biasprm[world.actuators, 2], [0.42, 1.49, 4.73, 0.49, 0.25, 2.32]
+    )
     assert not hasattr(world, "servo")
     env.close()
 
@@ -141,6 +144,9 @@ def test_state_trainer_records_dr_ranges_without_overwriting_them_with_cli_flags
             "scene": "vision",
             "goal_type": "frame",
             "initial_yaw_range_deg": 5.0,
+            "robot_xml": SYSID_XML,
+            "placement_rule": ORDERED_PLACEMENT,
+            "robot_xml_sha256": checksum(ASSETS / "robotstudio_so101" / SYSID_XML),
             "action_mode": SO101_CONTROL.joint_action_mode,
             "control_config": json.loads(json.dumps(asdict(SO101_CONTROL))),
         },
@@ -153,12 +159,13 @@ def test_state_trainer_records_dr_ranges_without_overwriting_them_with_cli_flags
     monkeypatch.setattr(train.gym.vector, "AsyncVectorEnv", lambda *a, **kw: Mock())
     monkeypatch.setattr(train, "train_loop", lambda *a, **kw: None)
     with patch.object(DemoDataset, "load", wraps=DemoDataset.load) as read:
-        train.train_stage("state", DemoSource.load(demos), run)
+        train.train_stage("state", DemoSource.load(demos), run, state_demos=[episode] * 100)
     assert read.call_count == 1
     config = json.loads((run / "run_config.json").read_text())
+    assert config["task_config"]["placement_rule"] == ORDERED_PLACEMENT
     assert config["dynamics_dr"] == {**DYNAMICS_DR_RANGES, "nominal_cube_mass_kg": 0.014}
     assert config["actuator_dr"] == {
         **ACTUATOR_DR_RANGES,
-        "nominal_kp": [250.0] * 6,
-        "nominal_kd": [5.0] * 6,
+        "nominal_kp": [12.77, 16.68, 16.78, 13.04, 12.11, 37.84],
+        "nominal_kd": [0.42, 1.49, 4.73, 0.49, 0.25, 2.32],
     }
