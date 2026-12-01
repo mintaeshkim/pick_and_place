@@ -179,6 +179,8 @@ def train_stage(
             settings["task_config"].pop("robot_xml")  # Preserve the legacy resume manifest.
         else:
             settings["robot_xml_sha256"] = dataset.episodes[0].metadata["robot_xml_sha256"]
+        if not env.control_config.link_wrist_to_pan:
+            settings["control_config"].pop("link_wrist_to_pan")  # Legacy resume manifest.
         actor = teacher = None
         if visual:
             demos = load_views(source.views, env, view_report)

@@ -61,6 +61,23 @@ Use `--resume` to continue an interrupted stage, `--run-root` for a new experime
 
 ## Deploy on a real SO-101
 
+**Horizontal grasp (5 actions).** [2.05M state-only critic RGB actor](data/deployment/visual_actor_horizontal_critic_state_only_2050000_placement81pct.pt): 96/100 lifts, 81/100 controlled placements on the fixed simulation seeds 1,000,000–1,000,099 (not a hardware score). The trained actor alone runs on the Mac. Its wrist-roll target follows the bounded shoulder-pan target minus 90°; home is `[0, −43, 38, 55, −90]°`, gripper `30/100`. Other published actors retain their original home.
+
+For the calibrated lab arm, start with an empty gripper near this **horizontal** home, a clear path and the stop switch within reach. If moving from the old 0° wrist home, use supervised teleoperation to get close first; never force a powered joint or bypass the 45° homing guard. Connect both cameras and the follower, then run one command at a time:
+
+```bash
+conda activate so101
+so101_actor=data/deployment/visual_actor_horizontal_critic_state_only_2050000_placement81pct.pt
+python deploy.py devices
+sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor"           # preview only
+sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor" --execute  # after checking the preview
+sudo "$CONDA_PREFIX/bin/python" deploy.py check --policy "$so101_actor"                 # no policy motion
+sudo "$CONDA_PREFIX/bin/python" deploy.py test --policy "$so101_actor" --execute        # 1 second
+sudo "$CONDA_PREFIX/bin/python" deploy.py run --policy "$so101_actor" --execute         # 10 seconds
+```
+
+After homing, place the red cube beside the green frame and clear your hands. Only proceed after the check passes with the correct wrist/external views, then after the 1-second test moves freely. There is no collision checking.
+
 First use: **set up → calibrate → measure the servos → check the two views → 1-second test → 10-second trial**. If this same arm is already calibrated and its six servos have been measured, start at step 4. The examples explicitly select the **650k SysID RGB policy**; omitting `--policy` selects the original **870k** policy.
 
 **1. Set up the computer and follower (once).** From the repo root, run `conda env create -f environment.yml` only if the `so101` environment does not exist. Activate it in each new terminal. Install the hardware/SysID dependencies and the [RealSense Python binding](https://github.com/realsenseai/librealsense/tree/master/wrappers/python) in that same environment; skip installation if already working.
@@ -127,7 +144,7 @@ Every trial rechecks the cameras and follower and homes automatically. It runs f
 
 - `devices` shows only the wrist and RealSense, with their actual macOS indices (which can change). The built-in Mac camera is hidden and cannot be opened by this runner, even with a manual index. Device lookup uses built-in macOS tools: no Swift or Xcode setup. The wrist is selected by its exact USB name (`Innomaker-U20CAM-1080p-S1`), the external by RealSense **SDK serial** `231522073036` (not its UVC index), and the follower by USB serial `5B61032948`. An absent or ambiguous wrist stops deployment; no other camera is substituted.
 - A motion stage must first pass 125 read-only ticks at 24–26 Hz. **Each** camera must deliver at least 25 fresh frames/s, supply a new frame on at least 90% of ticks, and stay within the 100 ms host-arrival age limit. The check and motion within one command share the same open devices. A stale frame, robot read error or missed 40 ms deadline stops commands. There is no automatic motion retry.
-- Home is `[0, −43, 38, 55, 0]°`, gripper `30/100`. A joint more than 45° from home is refused; reposition roughly nearer in free space, never override the limit. The policy starts only after five readings within 3° per arm joint and 5 gripper units. For a home-only preview use `python deploy.py --home-only`; add `--execute` only on a clear path.
+- Home depends on the policy: wrist roll is −90° for horizontal grasp and 0° for the older independent-roll actors. A joint more than 45° from home is refused; reposition roughly nearer in free space, never override the limit. The policy starts only after five readings within 3° per arm joint and 5 gripper units. Always pass the same `--policy` to home-only and to motion.
 - Every stage that captures data gets a **new** `runs/hardware/<UTC timestamp>_<stage>/`. The path is printed at startup. See `result.json` for the outcome or failed phase, `check/` for previews and the dry log, and `motion/` for homing, targets and feedback. After motion, the terminal also reports each target's error at the **next** joint read (degrees; gripper in 0–100 units). This measures tracking, not grasp success. `--output` must be new; session directories belong to the invoking user even under sudo.
 - To switch policies, use the same trusted `--policy` path in `check`, `test` and `run`. A depth-enabled actor requests aligned depth **only** from the external RealSense. For a different rig use the appropriate `--port`, `--robot-id`, `--external realsense:SERIAL` and/or a **verified** `--wrist uvc:INDEX` (also for non-macOS wrists). Never substitute the FaceTime or external view for the wrist. If streaming or feedback fails, fix the connection and repeat `check` before motion.
 

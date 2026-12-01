@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
-from config import ControlConfig
+from config import HORIZONTAL_ROLL_OFFSET_DEG, ControlConfig
 
 ARM_JOINTS = (
     "shoulder_pan",
@@ -65,13 +65,16 @@ class JointPolicyCodec:
 
     def decode_action(self, action: NDArray) -> JointAction:
         action = np.asarray(action, dtype=np.float64)
-        if action.shape != (JointAction.SIZE,) or not np.all(np.isfinite(action)):
-            raise ValueError("normalized joint action must contain six finite values")
+        if action.shape != (self.control.action_dim,) or not np.all(np.isfinite(action)):
+            raise ValueError(f"expected {self.control.action_dim} finite normalized action values")
         action = np.clip(action, -1.0, 1.0)
-        gripper = self.control.gripper_min + 0.5 * (action[5] + 1.0) * (
+        gripper = self.control.gripper_min + 0.5 * (action[-1] + 1.0) * (
             self.control.gripper_max - self.control.gripper_min
         )
-        return JointAction(action[:5] * self.max_delta_deg, float(gripper))
+        arm = action[:-1] * self.max_delta_deg[: len(action) - 1]
+        if self.control.link_wrist_to_pan:
+            arm = np.append(arm, arm[0])
+        return JointAction(arm, float(gripper))
 
     def encode_action(self, action: JointAction) -> NDArray:
         gripper = (
@@ -81,6 +84,10 @@ class JointPolicyCodec:
             - 1.0
         )
         normalized = np.append(action.delta_q_deg / self.max_delta_deg, gripper)
+        if self.control.link_wrist_to_pan:
+            if not np.isclose(action.delta_q_deg[4], action.delta_q_deg[0], atol=1e-5):
+                raise ActionBoundsError("linked control has no independent wrist roll")
+            normalized = normalized[[0, 1, 2, 3, 5]]
         if not np.all(np.isfinite(normalized)) or np.max(np.abs(normalized)) > 1.0 + 1e-5:
             raise ActionBoundsError("joint demonstration exceeds the policy action bounds")
         return np.clip(normalized, -1.0, 1.0).astype(np.float32)
@@ -116,8 +123,14 @@ class JointTargetController:
             config.max_velocity_deg_s, np.rad2deg(config.max_joint_delta_rad) / self.dt
         )
         self.acceleration_step = np.asarray(config.max_acceleration_deg_s2) * self.dt
-        self.low = np.asarray(config.joint_min_deg)
-        self.high = np.asarray(config.joint_max_deg)
+        self.low = np.array(config.joint_min_deg, dtype=float)
+        self.high = np.array(config.joint_max_deg, dtype=float)
+        if config.link_wrist_to_pan:
+            # A pan step must be legal for both the pan motor and the following roll motor.
+            self.low[0] = max(self.low[0], self.low[4] - HORIZONTAL_ROLL_OFFSET_DEG)
+            self.high[0] = min(self.high[0], self.high[4] - HORIZONTAL_ROLL_OFFSET_DEG)
+            self.velocity_limit[0] = min(self.velocity_limit[[0, 4]])
+            self.acceleration_step[0] = min(self.acceleration_step[[0, 4]])
         limits = (self.velocity_limit, self.acceleration_step, self.low, self.high)
         if any(x.shape != (5,) or not np.isfinite(x).all() for x in limits) or (
             np.any(self.velocity_limit <= 0)
@@ -132,6 +145,11 @@ class JointTargetController:
         measured = np.asarray(measured_deg, dtype=np.float64)
         if measured.shape != (5,) or not np.isfinite(measured).all():
             raise ValueError("initial target must contain five finite joint angles")
+        if self.config.link_wrist_to_pan and (
+            not self.low[0] <= measured[0] <= self.high[0]
+            or abs(measured[4] - measured[0] - HORIZONTAL_ROLL_OFFSET_DEG) > 6
+        ):
+            raise ValueError("linked wrist control requires the horizontal home pose first")
         self.target_deg = np.clip(measured, self.low, self.high)
         self.velocity_deg_s.fill(0.0)
 
@@ -147,12 +165,17 @@ class JointTargetController:
         upper = braking_speed(
             self.high - self.target_deg, self.acceleration_step, self.dt, self.velocity_limit
         )
-        velocity = np.clip(
-            requested[:5] / self.dt,
-            np.maximum(lower, self.velocity_deg_s - self.acceleration_step),
-            np.minimum(upper, self.velocity_deg_s + self.acceleration_step),
-        )
+        lower = np.maximum(lower, self.velocity_deg_s - self.acceleration_step)
+        upper = np.minimum(upper, self.velocity_deg_s + self.acceleration_step)
+        velocity = np.clip(requested[:5] / self.dt, lower, upper)
         target = np.clip(self.target_deg + velocity * self.dt, self.low, self.high)
+        if self.config.link_wrist_to_pan:
+            # Normally exact. A small measured homing error must not cause a command jump.
+            target[4] = np.clip(
+                target[0] + HORIZONTAL_ROLL_OFFSET_DEG,
+                self.target_deg[4] + lower[4] * self.dt,
+                self.target_deg[4] + upper[4] * self.dt,
+            )
         opening = np.clip(requested[5], self.config.gripper_min, self.config.gripper_max)
         return JointTarget(target, float(opening))
 

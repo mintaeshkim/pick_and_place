@@ -7,6 +7,7 @@ DEFAULT_NUM_ENVS = 8
 DEFAULT_SCENE = "vision"
 LEGACY_XML = "so101.xml"
 SYSID_XML = "so101_sysid_40ms.xml"
+HORIZONTAL_ROLL_OFFSET_DEG = -90.0
 # Render metadata fallback for older exported policies and demo caches.
 LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
 
@@ -77,13 +78,20 @@ class ControlConfig:
     workspace_low_m: tuple[float, float, float] = (0.05, -0.28, 0.005)
     workspace_high_m: tuple[float, float, float] = (0.40, 0.28, 0.45)
     joint_delta_reference: str = "command"
+    link_wrist_to_pan: bool = False  # Older actors independently command all five arm joints.
 
     def __post_init__(self) -> None:
         if self.joint_delta_reference != "command":
             raise ValueError("SO-101 actions are relative to the previous command")
 
     @property
+    def action_dim(self) -> int:
+        return 5 if self.link_wrist_to_pan else 6
+
+    @property
     def joint_action_mode(self) -> str:
+        if self.link_wrist_to_pan:
+            return "joint_delta_command+pan_linked_roll_minus90+absolute_gripper"
         return f"joint_delta_{self.joint_delta_reference}+absolute_gripper"
 
 

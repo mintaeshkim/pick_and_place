@@ -193,7 +193,8 @@ class DemoDataset:
             if (
                 info.get("goal_type") != "frame"
                 or info.get("action_mode") != control.joint_action_mode
-                or info.get("control_config") != expected_control
+                or {"link_wrist_to_pan": False, **(info.get("control_config") or {})}
+                != expected_control
                 or not episode.terminated[-1]
             ):
                 raise DemoError(

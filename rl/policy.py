@@ -15,6 +15,7 @@ from torch.nn import functional as F
 
 from config import (
     DEFAULT_SCENE,
+    HORIZONTAL_ROLL_OFFSET_DEG,
     LEGACY_RENDER_CONFIG,
     SO101_GOAL_SPEC,
     ControlConfig,
@@ -320,8 +321,13 @@ class VisionJointPolicy:
         self.control = ControlConfig(**payload["control_config"])
         if self.control.fps != 25 or payload["action_mode"] != self.control.joint_action_mode:
             raise ValueError("deployment requires 25 Hz command-relative joint actions")
-        if payload["goal_spec"]["action_dim"] != 6:
-            raise ValueError("deployment requires five joint deltas and one gripper target")
+        action_dim = self.control.action_dim
+        if payload["goal_spec"]["action_dim"] != action_dim:
+            raise ValueError("policy action width does not match its control config")
+        if self.control.link_wrist_to_pan and (
+            payload["task_config"].get("home_wrist_roll_deg") != HORIZONTAL_ROLL_OFFSET_DEG
+        ):
+            raise ValueError("linked wrist control requires a horizontal home in the policy")
         self.metadata = {key: value for key, value in payload.items() if key != "actor"}
         self.metadata.setdefault("render_config", LEGACY_RENDER_CONFIG.copy())
         self.camera_sizes = {
@@ -332,7 +338,7 @@ class VisionJointPolicy:
         config = _saved_actor_config(payload)
         self.device = torch.device(device)
         self.actor = (
-            VisionActor(6, config, external_depth=self.external_depth)
+            VisionActor(action_dim, config, external_depth=self.external_depth)
             .to(self.device)
             .eval()
             .requires_grad_(False)

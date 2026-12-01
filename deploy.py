@@ -100,13 +100,17 @@ def main(argv=None):
     if args.home_only or args.home:
         print("Homing: use a stationary, empty gripper and a clear path; no collision checking.")
     if args.home_only:
+        control = (
+            VisionJointPolicy.load(args.policy, args.device).control
+            if args.policy else ControlConfig()
+        )
         args.port = args.port or follower_port()
         if args.output:
             _new_log_dir(args.output)
         report = {}
         with LeRobotSO101(args.port, args.robot_id, disable_torque_on_disconnect=False) as robot:
             try:
-                home_robot(robot, ControlConfig(), execute=args.execute, report=report)
+                home_robot(robot, control, execute=args.execute, report=report)
             finally:
                 result = json.dumps(report, indent=2)
                 print(result)

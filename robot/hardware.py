@@ -11,7 +11,7 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
-from config import ControlConfig
+from config import HORIZONTAL_ROLL_OFFSET_DEG, ControlConfig
 from robot.control import ALL_JOINTS, HOME_POSE, JointAction, JointTargetController
 
 
@@ -76,6 +76,8 @@ def home_robot(
 ):
     """Return an empty, stationary arm to the sim start pose along a user-cleared joint path."""
     goal = np.asarray(HOME_POSE)
+    if control.link_wrist_to_pan:
+        goal[4] = goal[0] + HORIZONTAL_ROLL_OFFSET_DEG
     report = {} if report is None else report  # Preserve partial progress on a fault.
     report.update(status="starting", target=goal.tolist(), commands_sent=0)
     started = clock()
