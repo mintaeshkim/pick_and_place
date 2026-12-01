@@ -5,11 +5,25 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 MUJOCO_LOG.TXT
+*.log
 *.egg-info/
 build/
 dist/
 runs/
-data/
+# Only simulation inputs and their provenance belong in Git, not recordings or render caches.
+/data/*
+!/data/sysid-40ms/
+!/data/ordered-demos/
+!/data/clearance-demos/
+!/data/controlled-placement-demos/
+!/data/three-side-controlled-demos/
+!/data/horizontal-retreat-three-side-demos/
+!/data/horizontal-linked-three-side-demos/
+/data/*/*
+!/data/*/demos.npz
+!/data/*/demos.collection.json
+!/data/*/placement-audit.json
+!/data/horizontal-retreat-three-side-demos/retreat-audit.json
 /reports/
 /media/
 /.github/*
