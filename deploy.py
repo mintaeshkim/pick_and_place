@@ -18,6 +18,7 @@ from config import COMMAND_HISTORY_STEPS, ControlConfig
 from rl.policy import VisionJointPolicy
 from robot.cameras import WRIST_MODEL, RGBCamera, mac_usb_cameras, wrist_source
 from robot.control import JointPolicyCodec, JointTargetController
+from robot.diagnosis import save_diagnosis
 from robot.hardware import LeRobotSO101, follower_port, home_robot, sudo_user
 from task.observations import CAMERAS, resize_rgb
 
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_POLICY = ROOT / "data/deployment/visual_actor_870000_placement97pct.pt"
 DEFAULT_EXTERNAL = "realsense:231522073036"
 CHECK_STEPS = 125
+SHORT_MOTION_STEPS = {"test": 25, "diagnose": 50}
 
 
 def _new_log_dir(path):
@@ -45,8 +47,8 @@ def main(argv=None):
     parser.add_argument(
         "stage",
         nargs="?",
-        choices=("devices", "check", "test", "run"),
-        help="list devices, check without motion (default), test for 1 s, or run an episode",
+        choices=("devices", "check", "test", "diagnose", "run"),
+        help="list devices, check without motion (default), test for 1 s, record a 2 s grasp, or run an episode",
     )
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--wrist", help="uvc:INDEX or realsense:SERIAL")
@@ -76,8 +78,10 @@ def main(argv=None):
     args = parser.parse_args((sys.argv[1:] if argv is None else argv) or ["check"])
     if args.stage and (args.steps is not None or args.home_only or args.home):
         parser.error("stages set their own steps and homing; omit --steps, --home-only and --home")
-    if args.stage and args.execute != (args.stage in ("test", "run")):
-        parser.error("test and run require --execute; devices and check never allow motion")
+    if args.stage and args.execute != (args.stage in (*SHORT_MOTION_STEPS, "run")):
+        parser.error(
+            "test, diagnose and run require --execute; devices and check never allow motion"
+        )
     if not 0 < args.max_frame_age_ms < float("inf"):
         parser.error("--max-frame-age-ms must be finite and positive")
     if args.stage and args.max_frame_age_ms > 100:
@@ -131,6 +135,7 @@ def main(argv=None):
             "policy": str(args.policy),
             "auto_wrist": args.wrist is None,
         }
+        recording = [] if args.stage == "diagnose" else None
         try:
             args.wrist = args.wrist or wrist_source()
             args.port = args.port or follower_port()
@@ -146,7 +151,7 @@ def main(argv=None):
                 "Support the arm during connection. Motion requires an empty gripper and a clear path; no collision checking.",
                 flush=True,
             )
-            _policy_session(args, result)
+            _policy_session(args, result, recording)
             result["status"] = "completed"
         except (Exception, KeyboardInterrupt) as error:
             result.update(
@@ -155,11 +160,27 @@ def main(argv=None):
             )
             raise
         finally:
-            (args.output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+            try:
+                if recording is not None:
+                    result["diagnostic_frames"] = len(recording)
+                if recording:  # The robot and camera contexts have already closed, even on abort.
+                    save_diagnosis(args.output / "motion", recording)
+            except (Exception, KeyboardInterrupt) as error:
+                result["diagnostic_error"] = f"{type(error).__name__}: {error}"
+                if result["status"] == "completed":
+                    result.update(
+                        phase="diagnostic export",
+                        status="interrupted" if isinstance(error, KeyboardInterrupt) else "failed",
+                        error=result["diagnostic_error"],
+                    )
+                    raise
+                print(f"Diagnostic export also failed: {error}", file=sys.stderr)
+            finally:
+                (args.output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         return
     if not (args.policy and args.wrist and args.external and args.port and args.output):
         parser.error(
-            "choose check/test/run, or specify --policy, --wrist, --external, --port and --output"
+            "choose check/test/diagnose/run, or specify --policy, --wrist, --external, --port and --output"
         )
     if args.wrist == args.external:
         parser.error("wrist and external must refer to distinct cameras")
@@ -168,10 +189,14 @@ def main(argv=None):
     _policy_session(args, {})
 
 
-def _policy_session(args, result):
+def _policy_session(args, result, recording=None):
     result["phase"] = "policy load"
     torch.set_num_threads(1)
     policy = VisionJointPolicy.load(args.policy, args.device)
+    if policy.metadata.get("goal_mask"):
+        raise ValueError(
+            "This policy needs a reset-time external goal mask; the live runner currently supplies camera images only. No robot was opened."
+        )
     print(
         f"Policy step {policy.metadata['training_step']:,}; 25 Hz; mode: {'execute' if args.execute else 'read only'}."
     )
@@ -232,9 +257,10 @@ def _policy_session(args, result):
                 output,
                 execute=args.execute,
                 home=bool(args.stage) or args.home,
-                steps=25 if args.stage == "test" else args.steps,
+                steps=SHORT_MOTION_STEPS.get(args.stage, args.steps),
                 max_frame_age_ms=args.max_frame_age_ms,
                 metadata=metadata,
+                recording=recording,
             )
         finally:
             print(STOP_MESSAGE)
@@ -318,6 +344,7 @@ def run_episode(
     steps=None,
     max_frame_age_ms=100.0,
     metadata=None,
+    recording=None,
     clock=time.perf_counter_ns,
     sleep=time.sleep,
 ):
@@ -329,6 +356,8 @@ def run_episode(
     steps = policy.metadata["goal_spec"]["horizon"] if steps is None else steps
     if not isinstance(steps, int) or steps < 1:
         raise ValueError("steps must be a positive integer")
+    if recording is not None and steps > SHORT_MOTION_STEPS["diagnose"]:
+        raise ValueError("a grasp recording is limited to 50 policy steps")
     if not np.isfinite(max_frame_age_ms) or max_frame_age_ms <= 0:
         raise ValueError("max frame age must be finite and positive")
     if policy.control.fps != 25:
@@ -425,6 +454,11 @@ def run_episode(
                             depth_timestamp_ms=depth.timestamp_ms,
                             depth_timestamp_domain=depth.timestamp_domain,
                         )
+                    if recording is not None:
+                        # Each published RGB array is owned by its frame. Keep the actor's pair;
+                        # no second poll, pixel copy, video encoding or media I/O in the loop.
+                        row["diagnostic_frame"] = len(recording)
+                        recording.append((row, frames["wrist"].rgb, frames["external"].rgb))
                     _check_ages(frames, now, max_age_ns)
                     if now >= scheduled + period_ns:
                         raise RuntimeError("25 Hz deadline missed before command emission")

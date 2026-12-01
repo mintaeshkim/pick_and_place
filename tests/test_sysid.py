@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import sysid
+from config import LEGACY_XML
 from robot import hardware
 from robot.sysid import (
     AXES,
@@ -20,6 +21,7 @@ from robot.sysid import (
     Trial,
     check_return,
     check_start,
+    gripper_sweeps,
     measure_trial,
     protocol,
 )
@@ -120,6 +122,76 @@ def test_acquisition_timing_limits_and_predeclared_split():
         fit = {t.delta for t in plan if t.axis == axis and t.split == "fit"}
         held = {t.delta for t in plan if t.axis == axis and t.split == "validation"}
         assert fit.isdisjoint(held) and len(held) == 2
+
+
+def test_wide_sweeps_are_preview_only_then_log_both_plateaus(tmp_path, monkeypatch, capsys):
+    from robot import sysid_fit as fit
+
+    folder = tmp_path / "capture"
+    monkeypatch.setattr(hardware, "follower_port", lambda: pytest.fail("unexpected USB lookup"))
+    sysid.main(["--gripper-speed", "--output", str(folder)])
+    assert "6 trials, ~25 s" in capsys.readouterr().out and not folder.exists()
+    for flags in (["--joints", "gripper"], ["--resume", "x"], ["--analyze", "x"]):
+        with pytest.raises(SystemExit):
+            sysid.main(["--gripper-speed", *flags])
+    clock, fit_counts = Clock(), []
+    arm = FakeArm(clock)
+    arm.metadata = dict
+    monkeypatch.setattr(hardware, "LeRobotSO101", lambda *a, **kw: nullcontext(arm))
+    monkeypatch.setattr(
+        hardware, "home_robot", lambda *a, report, **kw: report.update(status="completed")
+    )
+    monkeypatch.setattr(sysid, "sleep", clock.sleep)
+    monkeypatch.setattr(
+        sysid,
+        "measure_trial",
+        lambda *a, **kw: measure_trial(*a, clock=clock.now, sleep=clock.sleep, **kw),
+    )
+    plan = gripper_sweeps()
+    sysid.collect(folder, "fake", "fake", plan)
+    traces = fit.load_session(folder)
+    assert [tr.trial for tr in traces] == plan
+    for tr in traces:
+        assert tr.trial.high == (90 if tr.trial.split == "fit" else 80)
+        assert tr.trial.low == (10 if tr.trial.split == "fit" else 20)
+        assert np.all(tr.sent[:, :5] == HOME[:5])
+        assert set(tr.sent[:, -1]) == {30, tr.trial.high, tr.trial.low}
+        assert tr.sent[-1, -1] == tr.y[-1] == 30
+        assert len(tr.t) == 4 * len(tr.write_t) + 1
+    # Analysis cannot silently treat this as the original gain-fitting experiment.
+    monkeypatch.setattr(
+        "robot.gripper_speed.fit_speed", lambda *args: fit_counts.append(len(args[2]))
+    )
+    assert "gripper_speed" in fit.analyze(folder, folder / "fit") and fit_counts == [6]
+    # A truncated/mislabeled log does not get an automatic speed candidate.
+    raw = folder / "io.jsonl"
+    events = [json.loads(line) for line in raw.read_text().splitlines()]
+    for row in events:
+        if row["trial"] == 0 and row["phase"] == "closed" and row["kind"] == "read":
+            row["measured"][-1] = 78
+    raw.write_text("".join(json.dumps(r) + "\n" for r in events))
+    with pytest.raises(RuntimeError, match="did not settle"):
+        fit.load_session(folder)
+
+
+@pytest.mark.parametrize("jammed_leg", ["opening", "closing"])
+def test_wide_sweep_stops_before_reversing_a_jammed_gripper(jammed_leg):
+    clock, rows = Clock(), []
+    trial = gripper_sweeps()[0]
+
+    class Jammed(FakeArm):
+        def send(self, target):
+            self.jam = target[-1] == (trial.high if jammed_leg == "opening" else trial.low)
+            return super().send(target)
+
+    arm = Jammed(clock)
+    with pytest.raises(RuntimeError, match="stalled"):
+        measure_trial(arm, trial, 0, rows.append, clock=clock.now, sleep=clock.sleep)
+    assert not any(
+        row["kind"] == "write"
+        and row["phase"] == ("close" if jammed_leg == "opening" else "return")
+        for row in rows
+    )
 
 
 def test_jam_stops_before_any_recovery_command():
@@ -865,7 +937,7 @@ def test_fit_recovers_injected_servos_on_held_out_motion(tmp_path, monkeypatch, 
             "schema": schema,
             "capture_status": "completed",
             "trials": [asdict(t) for t in plan],
-            "xml_sha256": fit.xml_signature(),
+            "xml_sha256": fit.xml_signature(LEGACY_XML),
             **(
                 {
                     "joints": list(truth),
@@ -888,7 +960,7 @@ def test_fit_recovers_injected_servos_on_held_out_motion(tmp_path, monkeypatch, 
     traces = fit.load_session(tmp_path)
     xml = {f: f.read_bytes() for f in ASSETS.rglob("*.xml")}
     for axis, params in truth.items():
-        world = World(SO101_CONTROL, 1, 1, render_enabled=False)
+        world = World(SO101_CONTROL, 1, 1, render_enabled=False, robot_xml=LEGACY_XML)
         subset = [t for t in traces if t.trial.axis == axis]
         predicted = fit.Replay(world, subset).simulate(*params)
         world.close()

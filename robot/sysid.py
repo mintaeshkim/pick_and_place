@@ -1,4 +1,4 @@
-"""Small, unloaded, one-axis-at-a-time experiments in deployment coordinates."""
+"""Unloaded, one-axis-at-a-time experiments in deployment coordinates."""
 
 import time
 from dataclasses import dataclass
@@ -55,6 +55,50 @@ class Trial:
                 target = HOME.copy()
                 target[AXES[self.axis]] += self.delta * fraction
                 yield phase, target
+
+
+@dataclass(frozen=True)
+class GripperSweep(Trial):
+    """Three absolute steps on empty jaws; all five arm targets stay at home."""
+
+    low: float
+
+    @property
+    def high(self):
+        return HOME[-1] + self.delta
+
+    def trajectory(self):
+        for phase, opening, ticks in (
+            ("baseline", HOME[-1], 12),
+            ("move", self.high, 1),
+            ("hold", self.high, 32),
+            ("close", self.low, 1),
+            ("closed", self.low, 32),
+            ("return", HOME[-1], 1),
+            ("rest", HOME[-1], 25),
+        ):
+            for _ in range(ticks):
+                target = HOME.copy()
+                target[-1] = opening
+                yield phase, target
+
+
+def gripper_sweeps():
+    return [
+        GripperSweep("gripper", high - HOME[-1], split, repeat, low)
+        for repeat in (1, 2, 3)
+        for high, low, split in ((80, 20, "validation"), (90, 10, "fit"))
+    ]
+
+
+def settled_opening(samples, goal):
+    q = np.asarray(samples, dtype=float)[-5:]
+    if q.shape != (5, len(HOME)) or not np.isfinite(q).all():
+        raise ValueError("missing gripper plateau feedback")
+    tail = q[:, -1]
+    if np.any(abs(tail - goal) > HOME_TOL[-1]) or np.ptp(tail) > STILL_TOL[-1]:
+        raise RuntimeError(f"gripper did not settle at {goal:g}; refusing the next stroke")
+    return float(np.median(tail))
 
 
 def amplitudes(axis):
@@ -167,11 +211,14 @@ def measure_trial(
     initial = held = None
     report = {} if return_report is None else return_report
     report["aux_reads_skipped"] = 0
-    baseline, hold, rest = [], [], []
+    baseline, hold, closed, rest = [], [], [], []
     limits = ControlConfig()
     low = np.r_[limits.joint_min_deg, limits.gripper_min]
     high = np.r_[limits.joint_max_deg, limits.gripper_max]
     lo, hi = sorted((HOME[axis], HOME[axis] + trial.delta))
+    wide = isinstance(trial, GripperSweep)
+    if wide:
+        lo, hi = trial.low, trial.high
 
     def wait_until(ns):
         remaining = ns - clock()
@@ -214,7 +261,7 @@ def measure_trial(
                 raise RuntimeError("measured axis outside the trial's travel envelope; stopping")
             # Inactive axes stay near home; allow the active servo time to follow the ramp.
             tol = HOME_TOL.copy()
-            tol[axis] = amplitudes(trial.axis)[0] + HOME_TOL[axis]
+            tol[axis] = (hi - lo if wide else amplitudes(trial.axis)[0]) + HOME_TOL[axis]
             if np.any(np.abs(value - last_target) > tol):
                 raise RuntimeError("tracking error or inactive-axis drift; stopping")
         return value, t0
@@ -227,6 +274,8 @@ def measure_trial(
             baseline.append(pose)
         elif phase == "hold":
             hold.append(pose)
+        elif phase == "closed":
+            closed.append(pose)
         elif phase == "rest":
             rest.append(pose)
         elif phase == "move" and initial is None:
@@ -239,6 +288,26 @@ def measure_trial(
                 report.update(status=EXCLUDED_NEAR, reason="settled start already near target")
                 wait_until(last_send + period)
                 return
+        if wide:
+            # A large step can have a large instantaneous target error. Require directed
+            # movement within 0.4 s and a settled endpoint before reversing direction.
+            origin = None
+            if phase == "hold" and len(hold) == 10:
+                origin = initial
+            elif phase == "closed" and len(closed) == 10:
+                origin = report["measured_high"]
+            elif phase == "rest" and len(rest) == 10:
+                origin = held
+            if origin is not None:
+                gap = target[-1] - origin
+                if (pose[-1] - origin) * np.sign(gap) <= SIGNAL_FRACTION * abs(gap):
+                    raise RuntimeError(
+                        f"gripper stalled or moved the wrong way in {phase}; stopping"
+                    )
+            if phase == "close":
+                report["measured_high"] = settled_opening([*hold, pose], hi)
+            if phase == "return":
+                held = report["measured_low"] = settled_opening([*closed, pose], lo)
         if phase == "return" and held is None:
             held = float(np.median(hold[-5:], axis=0)[axis])
             goal = report["commanded_target"]
@@ -274,7 +343,8 @@ def measure_trial(
     wait_until(final_due)  # No inter-trial burst; always capture feedback after the last command.
     final, _ = io("read", final_due)
     tail = np.asarray([*rest[-4:], final])
-    result = check_return(trial, initial, held, tail, noise=report["baseline_span"])
+    return_leg = Trial("gripper", lo - HOME[-1], trial.split, trial.repeat) if wide else trial
+    result = check_return(return_leg, initial, held, tail, noise=report["baseline_span"])
     report.update(result)
     if result["status"] == "failed":
         raise RuntimeError(
@@ -282,7 +352,7 @@ def measure_trial(
             f"end {result['measured_end']:.2f}, commanded home {result['commanded_home']:g}; "
             f"signed return {result['return_travel']:.2f} {result['unit']}"
         )
-    if report["outbound_travel"] < report["outbound_quality_reference"]:
+    if not wide and report["outbound_travel"] < report["outbound_quality_reference"]:
         report.update(
             status=WEAK_RESPONSE,
             reason="; ".join(filter(None, ("weak outbound", result["reason"]))),

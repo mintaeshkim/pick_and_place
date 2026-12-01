@@ -1,6 +1,5 @@
 """Fit a local effective position servo to timestamped, unloaded hardware responses."""
 
-import hashlib
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -12,6 +11,7 @@ from matplotlib.figure import Figure
 from mujoco import rollout
 from scipy.optimize import least_squares
 
+from config import LEGACY_XML, SYSID_XML
 from robot.sysid import (
     AXES,
     CAPTURE_SCHEMA,
@@ -23,26 +23,22 @@ from robot.sysid import (
     HOME,
     PERIOD_NS,
     WEAK_RESPONSE,
+    GripperSweep,
     Trial,
     check_start,
+    gripper_sweeps,
     leg_progress,
     protocol,
+    settled_opening,
     units,
 )
 from task.env import SO101_CONTROL
-from task.world import ASSETS, World
+from task.world import World, advance_gripper, xml_signature
 
 DELAY_GRID_MS = tuple(range(0, 121, 10))
 CONTROL_DELAYS_MS = tuple(range(0, 121, 1000 // COMMAND_HZ))
 # Scale the original XML gains. Both ranges must cover the measured low-gain wrist servos.
 GAIN_SCALES = ((1 / 32, 1 / 32), (4.0, 4.0))
-
-
-def xml_signature():
-    return {
-        p: hashlib.sha256((ASSETS / p).read_bytes()).hexdigest()
-        for p in ("scene.xml", "robotstudio_so101/so101.xml")
-    }
 
 
 def save_json(path, value):
@@ -83,10 +79,18 @@ def _session_plan(meta):
         joints = meta["joints"]
     # Only old file formats need a special order: v3 changed shoulder_lift first.
     small_first = [j for j in joints if schema <= 2 or (schema == 3 and j != "shoulder_lift")]
-    plan = protocol(joints, small_first=small_first)
+    mode = meta.get("protocol", "small_steps")
+    if mode == "gripper_speed_v1" and schema == CAPTURE_SCHEMA and joints == ["gripper"]:
+        plan = gripper_sweeps()
+        robot_xml = SYSID_XML
+    elif mode == "small_steps":
+        plan = protocol(joints, small_first=small_first)
+        robot_xml = LEGACY_XML
+    else:
+        raise ValueError("unknown unloaded SysID protocol")
     if meta.get("trials") != [asdict(s) for s in plan]:
         raise ValueError("capture differs from its declared fit/validation split")
-    if meta.get("xml_sha256") != xml_signature():
+    if meta.get("xml_sha256") != xml_signature(robot_xml):
         raise ValueError(
             "scene/robot XML differs from the capture; use the original scene to refit"
         )
@@ -204,6 +208,20 @@ def _validated_traces(schema, plan, checks, events, excluded=None):
             if excluded is not None:
                 excluded.append({"trial": index, **asdict(spec), "status": EXCLUDED_NEAR, **start})
             continue
+        if isinstance(spec, GripperSweep):
+            primary = {r["due_ns"]: r["measured"] for r in reads}
+            for phase, next_phase, goal in (
+                ("baseline", "move", HOME[-1]),
+                ("hold", "close", spec.high),
+                ("closed", "return", spec.low),
+                ("rest", None, HOME[-1]),
+            ):
+                samples = [primary[w["due_ns"]] for w in writes if w["phase"] == phase]
+                after = next(
+                    (primary[w["due_ns"]] for w in writes if w["phase"] == next_phase),
+                    reads[-1]["measured"],
+                )
+                settled_opening([*samples, after], goal)
         result.append(
             Trace(spec, (r - r[0]) / 1e9, q, (w - r[0]) / 1e9, sent, read_ms, write_ms, note)
         )
@@ -308,7 +326,7 @@ class Replay:
             self.targets.append(np.stack([world.to_mujoco(q) for q in [HOME, *tr.sent]]))
         self.controls = {}
 
-    def simulate(self, kp, kd, delay_ms):
+    def simulate(self, kp, kd, delay_ms, *, gripper_rates=None):
         w, m = self.world, self.world.model
         m.actuator_gainprm[self.aid, 0] = kp
         m.actuator_biasprm[self.aid, 1:3] = -kp, -kd
@@ -324,7 +342,17 @@ class Replay:
                 index = np.searchsorted(tr.write_t, at + 1e-12, side="right")
                 ctrl[i][:, w.actuators] = targets[index, np.arange(6)]
             self.controls[delay_ms] = ctrl
-        states, _ = rollout.rollout(m, w.data, self.initial, control=self.controls[delay_ms])
+        ctrl = self.controls[delay_ms]
+        if gripper_rates is not None:
+            if self.axis != AXES["gripper"]:
+                raise ValueError("the speed fit only applies to the gripper")
+            ctrl = ctrl.copy()  # Never change the cached, delayed A controls.
+            increments = w.gripper_increments(gripper_rates)
+            prev = self.initial[:, 1 + w.qadr[5]]
+            for i in range(ctrl.shape[1]):
+                prev = advance_gripper(prev, ctrl[:, i, self.aid], increments)
+                ctrl[:, i, self.aid] = prev
+        states, _ = rollout.rollout(m, w.data, self.initial, control=ctrl)
         if not np.isfinite(states).all() or np.any(np.diff(states[:, :, 0], axis=1) <= 0):
             raise ValueError("MuJoCo replay diverged")
         # FULLPHYSICS starts with time, then qpos. Rollout outputs are AFTER each 5 ms step.
@@ -579,9 +607,17 @@ def plot_axis(path, traces, basic, curves):
 def analyze(session: Path, output: Path):
     excluded = []
     traces = load_session(session, excluded=excluded)
-    axes = json.loads((session / "session.json").read_text()).get("joints", DEFAULT_JOINTS)
+    meta = json.loads((session / "session.json").read_text())
+    if meta.get("protocol") == "gripper_speed_v1":
+        from robot.gripper_speed import fit_speed
+
+        if excluded or meta.get("homing", {}).get("status") != "completed":
+            raise ValueError("speed fitting requires confirmed homing and all six complete sweeps")
+        return {"gripper_speed": fit_speed(session, output, traces)}
+    axes = meta.get("joints", DEFAULT_JOINTS)
     output.mkdir(parents=True, exist_ok=False)
-    world = World(SO101_CONTROL, 1, 1, render_enabled=False)
+    # The unloaded protocol compares against the original 250/5 actuators.
+    world = World(SO101_CONTROL, 1, 1, render_enabled=False, robot_xml=LEGACY_XML)
     settings, report = {}, {}
     try:
         for axis in axes:

@@ -20,7 +20,9 @@ from robot.sysid import (
     FINISHED_TRIAL,
     HOME,
     WEAK_RESPONSE,
+    GripperSweep,
     amplitudes,
+    gripper_sweeps,
     measure_trial,
     protocol,
     units,
@@ -32,6 +34,7 @@ def timestamp():
 
 
 def collect(folder, port, robot_id, plan, *, resume=None):
+    from config import LEGACY_XML, SYSID_XML
     from robot.control import ALL_JOINTS, HOME_POSE
     from robot.hardware import LeRobotSO101, follower_port, home_robot
     from robot.sysid_fit import rig_identity, save_json, xml_signature
@@ -39,7 +42,11 @@ def collect(folder, port, robot_id, plan, *, resume=None):
     from task.world import World
 
     # Check analysis dependencies and the actual scene *before* connecting/enabling torque.
-    World(SO101_CONTROL, 1, 1, render_enabled=False).close()
+    wide = isinstance(plan[0], GripperSweep)
+    if wide and plan != gripper_sweeps():
+        raise ValueError("refusing an unrecognized gripper-speed trajectory")
+    robot_xml = SYSID_XML if wide else LEGACY_XML
+    World(SO101_CONTROL, 1, 1, render_enabled=False, robot_xml=robot_xml).close()
     joints = list(dict.fromkeys(t.axis for t in plan))
     if resume and (
         folder.resolve().is_relative_to(resume.source)
@@ -60,10 +67,12 @@ def collect(folder, port, robot_id, plan, *, resume=None):
         "command_hz": COMMAND_HZ,
         "feedback_target_hz": FEEDBACK_HZ,
         "trials": [asdict(t) for t in plan],
-        "xml_sha256": xml_signature(),
+        "xml_sha256": xml_signature(robot_xml),
         "homing": {},
         "return_checks": list(resume.checks) if resume else [],
     }
+    if wide:
+        meta["protocol"] = "gripper_speed_v1"
     first = len(meta["return_checks"])
     if resume:
         meta["resume"] = {
@@ -114,7 +123,7 @@ def collect(folder, port, robot_id, plan, *, resume=None):
             )
             sleep(3)
             home_robot(robot, SO101_CONTROL, execute=True, report=meta["homing"])
-            if resume and meta["homing"].get("status") != "completed":
+            if (resume or wide) and meta["homing"].get("status") != "completed":
                 raise RuntimeError("fresh homing did not confirm the measured home pose; stopping")
             meta["stage"] = "measurement"
             checkpoint()
@@ -124,8 +133,13 @@ def collect(folder, port, robot_id, plan, *, resume=None):
 
             for index in range(first, len(plan)):
                 trial = plan[index]
+                description = (
+                    f"gripper 30 -> {trial.high:g} -> {trial.low:g} -> 30"
+                    if wide
+                    else f"{trial.axis} {trial.delta:+g}"
+                )
                 print(
-                    f"[{index + 1}/{len(plan)}] {trial.axis} {trial.delta:+g} ({trial.split})",
+                    f"[{index + 1}/{len(plan)}] {description} ({trial.split})",
                     flush=True,
                 )
                 meta["active_trial"] = index
@@ -181,6 +195,11 @@ def main(argv=None):
         help="reuse verified trials from a stopped session; preview unless --execute",
     )
     source.add_argument(
+        "--gripper-speed",
+        action="store_true",
+        help="measure wide, unloaded opening/closing strokes; fit speeds only at fixed 40 ms",
+    )
+    source.add_argument(
         "--joints",
         nargs="+",
         choices=(*AXES, "all"),
@@ -192,8 +211,8 @@ def main(argv=None):
         "--output", type=Path, help="new directory; existing results are never replaced"
     )
     args = parser.parse_args(argv)
-    if args.analyze is not None and (args.joints is not None or args.resume is not None):
-        parser.error("--analyze takes an existing completed session; omit --joints and --resume")
+    if args.analyze is not None and (args.joints or args.resume or args.gripper_speed):
+        parser.error("--analyze reads the protocol from a completed session; omit capture options")
     resume = None
     if args.resume is not None:
         from robot.sysid_fit import load_resume
@@ -219,7 +238,7 @@ def main(argv=None):
         port, robot_id = args.port, args.robot_id or "my_follower"
         joints = tuple(AXES) if args.joints == ["all"] else (args.joints or DEFAULT_JOINTS)
         try:
-            plan = protocol(joints)
+            plan = gripper_sweeps() if args.gripper_speed else protocol(joints)
         except ValueError as exc:
             parser.error(str(exc))
         if not args.execute:
@@ -228,15 +247,22 @@ def main(argv=None):
                 f"Preview only: no devices opened and no files written. {len(plan)} trials, "
                 f"~{seconds:.0f} s excluding homing/fitting; 25 Hz commands, up to 100 Hz feedback."
             )
-            for joint in joints:
-                first, second, unseen = amplitudes(joint)
+            if args.gripper_speed:
                 print(
-                    f"  {joint}: home {HOME[AXES[joint]]:g}, fit +{first}, -{first}, +{second}, -{second}; "
-                    f"validate ±{unseen} ({units(joint)})"
+                    "  Empty gripper (0=closed, 100=open), arm held at home. Three repeats each:"
+                    "\n  fit 30 -> 90 -> 10 -> 30; validate 30 -> 80 -> 20 -> 30."
+                    "\n  Only opening/closing speed is fitted; all gains and the 40 ms queue stay fixed."
                 )
+            else:
+                for joint in joints:
+                    first, second, unseen = amplitudes(joint)
+                    print(
+                        f"  {joint}: home {HOME[AXES[joint]]:g}, fit +{first}, -{first}, +{second}, -{second}; "
+                        f"validate ±{unseen} ({units(joint)})"
+                    )
             print(
-                "Weak but safe responses are kept. A distant stall or an unsafe return stops the session.\n"
-                "Empty jaws, clear the entire path, keep the power switch accessible, then use --execute."
+                "A distant stall or unsafe return stops the session. Remove objects, keep hands clear "
+                "and the power switch accessible, then use --execute."
             )
             return
     from robot.sysid_fit import analyze
@@ -245,7 +271,8 @@ def main(argv=None):
         session = args.output or (
             resume.source.parent / f"{timestamp()}_resume"
             if resume
-            else Path("runs/sysid") / timestamp()
+            else Path("runs/sysid")
+            / (timestamp() + ("_gripper_speed" if args.gripper_speed else ""))
         )
         collect(session, port, robot_id, plan, resume=resume)
         output = session / "fit"
@@ -254,6 +281,20 @@ def main(argv=None):
         output = args.output or session / f"refit_{timestamp()}"
     print(f"Offline analysis: {output.resolve()}", flush=True)
     result = analyze(session, output)
+    if "gripper_speed" in result:
+        speed = result["gripper_speed"]
+        print(
+            f"Speed-only fit: {speed['status']}; opening {speed['opening_units_s']:.1f}, "
+            f"closing {speed['closing_units_s']:.1f} opening units/s; delay fixed at 40 ms."
+        )
+        for leg, error in speed["validation_rmse"].items():
+            print(
+                f"Held-out {leg} RMSE: {error['original']:.2f} -> {error['speed_limited']:.2f} opening units."
+            )
+        print(
+            "Saved candidate.json, report.json and gripper_speed.png. No model or firmware changed."
+        )
+        return
     for axis, setting in result.items():
         if "at_nominal_delay" not in setting:
             print(f"{axis}: {setting['status']} — {setting['reason']}; no gains fitted.")
