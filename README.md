@@ -141,13 +141,13 @@ Use `--resume` to continue an interrupted stage, `--run-root` for a new experime
 
 ## Deploy on a real SO-101
 
-**Horizontal grasp (5 actions).** [2.05M state-only critic RGB actor](data/deployment/visual_actor_horizontal_critic_state_only_2050000_placement81pct.pt): 96/100 lifts, 81/100 controlled placements on the fixed simulation seeds 1,000,000–1,000,099 (not a hardware score). The trained actor alone runs on the Mac. Its wrist-roll target follows the bounded shoulder-pan target minus 90°; home is `[0, −43, 38, 55, −90]°`, gripper `30/100`. Other published actors retain their original home.
+**Horizontal grasp (5 actions).** [2.91M state-only critic RGB actor](data/deployment/visual_actor_horizontal_critic_state_only_2910000_placement85pct.pt) — best of the 3M run: 98/100 lifts and 85/100 controlled placements on the fixed simulation seeds 1,000,000–1,000,099 (not a hardware score). The trained actor alone runs on the Mac. Its wrist-roll target follows the bounded shoulder-pan target minus 90°; home is `[0, −43, 38, 55, −90]°`, gripper `30/100`. Other published actors retain their original home.
 
 For the calibrated lab arm, start with an empty gripper near this **horizontal** home, a clear path and the stop switch within reach. If moving from the old 0° wrist home, use supervised teleoperation to get close first; never force a powered joint or bypass the 45° homing guard. Connect both cameras and the follower, then run one command at a time:
 
 ```bash
 conda activate so101
-so101_actor=data/deployment/visual_actor_horizontal_critic_state_only_2050000_placement81pct.pt
+so101_actor=data/deployment/visual_actor_horizontal_critic_state_only_2910000_placement85pct.pt
 python deploy.py devices
 sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor"           # preview only
 sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor" --execute  # after checking the preview

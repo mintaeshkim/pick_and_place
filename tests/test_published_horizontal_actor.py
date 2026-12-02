@@ -12,14 +12,14 @@ from robot.control import JointPolicyCodec, JointTargetController
 from task.observations import CAMERAS
 
 
-POLICY = Path(__file__).resolve().parents[1] / "data/deployment/visual_actor_horizontal_critic_state_only_2050000_placement81pct.pt"
+POLICY = Path(__file__).resolve().parents[1] / "data/deployment/visual_actor_horizontal_critic_state_only_2910000_placement85pct.pt"
 HOME = np.array([0, -43, 38, 55, -90, 30], dtype=np.float32)
 
 
 def test_published_action_matches_training_export_and_drives_six_motors():
     actor = deploy.VisionJointPolicy.load(POLICY)
-    assert actor.metadata["training_step"] == 2050000
-    assert actor.metadata["source_sha256"] == "c07084f201cf0a1062b8492c94f9342c0695f6ae22f3d5df3e5201ed9fd8895e"
+    assert actor.metadata["training_step"] == 2910000
+    assert actor.metadata["source_sha256"] == "e907eba42787dbbe3fd542f3c26114cc8181a530384366da231c9feb5657aeda"
     rng = np.random.default_rng(101)
     frames = {
         v: rng.integers(0, 256, (*actor.camera_sizes[v], 3), dtype=np.uint8) for v in CAMERAS
@@ -28,7 +28,7 @@ def test_published_action_matches_training_export_and_drives_six_motors():
     action = actor.action(frames, HOME, history)
     # Reference from the server's original best-checkpoint actor, using the same inputs.
     np.testing.assert_allclose(
-        action, [0.95045424, -0.63576853, 0.64789182, 0.82746357, 0.39870903],
+        action, [-0.92088169, -0.16192612, -0.14351597, 0.63271016, 0.82879549],
         atol=2e-5, rtol=0,
     )
     controller = JointTargetController(actor.control)
@@ -36,7 +36,7 @@ def test_published_action_matches_training_export_and_drives_six_motors():
     target = controller.propose(JointPolicyCodec(actor.control).decode_action(action))
     np.testing.assert_allclose(
         np.r_[target.joint_target_deg, target.gripper_target],
-        [0.288, -43.288, 38.288, 55.288, -89.712, 69.93545], atol=8e-4, rtol=0,
+        [-0.288, -43.288, 37.712, 55.288, -90.288, 91.43977], atol=8e-4, rtol=0,
     )
     with pytest.raises(ValueError, match="home"):
         controller.reset([0, -43, 38, 55, 0])
