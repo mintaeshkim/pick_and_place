@@ -3,5 +3,7 @@
 !/datasets/so101_eight_final_01/**
 !/datasets/so101_rgbd_eight_01/
 !/datasets/so101_rgbd_eight_01/**
+!/datasets/so101_rgb20_20261202_165608_233/
+!/datasets/so101_rgb20_20261202_165608_233/**
 __pycache__/
 annotation_backups/

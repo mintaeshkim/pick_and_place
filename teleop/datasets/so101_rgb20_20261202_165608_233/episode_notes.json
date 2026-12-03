@@ -1,0 +1,362 @@
+[
+  {
+    "episode_index": 0,
+    "direction": "left",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -4.923076923076923,
+      -22.197802197802197,
+      36.747252747252745,
+      38.1978021978022,
+      -100.0,
+      1.2219959266802443
+    ],
+    "settled_mark_ns": 480848106292000,
+    "frames": 380,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 1,
+    "direction": "left",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -1.4945054945054945,
+      -29.934065934065934,
+      48.26373626373626,
+      30.63736263736264,
+      -97.89010989010988,
+      1.6293279022403258
+    ],
+    "settled_mark_ns": 480883941091900,
+    "frames": 422,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 2,
+    "direction": "left",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -2.6373626373626373,
+      -33.362637362637365,
+      56.43956043956044,
+      30.54945054945055,
+      -95.51648351648352,
+      1.7651052274270198
+    ],
+    "settled_mark_ns": 480946713899100,
+    "frames": 392,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 3,
+    "direction": "left",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -0.7032967032967034,
+      -57.010989010989015,
+      70.94505494505495,
+      24.483516483516482,
+      -95.51648351648352,
+      1.3577732518669383
+    ],
+    "settled_mark_ns": 481011924208600,
+    "frames": 383,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 4,
+    "direction": "left",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      -2.10989010989011,
+      -33.362637362637365,
+      50.81318681318681,
+      38.1978021978022,
+      -95.6923076923077,
+      1.1541072640868975
+    ],
+    "settled_mark_ns": 481069015477600,
+    "frames": 429,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 5,
+    "direction": "left",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      4.571428571428571,
+      -37.23076923076923,
+      49.31868131868132,
+      43.20879120879121,
+      -96.3076923076923,
+      1.2219959266802443
+    ],
+    "settled_mark_ns": 481112284314200,
+    "frames": 505,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 6,
+    "direction": "left",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      0.0,
+      -46.37362637362637,
+      63.38461538461539,
+      23.428571428571427,
+      -91.20879120879121,
+      1.561439239646979
+    ],
+    "settled_mark_ns": 481425142017200,
+    "frames": 410,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 7,
+    "direction": "left",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      2.7252747252747254,
+      -55.86813186813187,
+      69.89010989010988,
+      38.10989010989011,
+      -91.03296703296704,
+      1.4935505770536321
+    ],
+    "settled_mark_ns": 481463064530200,
+    "frames": 362,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 8,
+    "direction": "right",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      1.4945054945054945,
+      -30.285714285714285,
+      57.84615384615385,
+      18.945054945054945,
+      -90.94505494505495,
+      2.9871011541072643
+    ],
+    "settled_mark_ns": 481525226613800,
+    "frames": 381,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 9,
+    "direction": "right",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      2.10989010989011,
+      -45.494505494505496,
+      64.08791208791209,
+      38.72527472527472,
+      -91.03296703296704,
+      1.4256619144602851
+    ],
+    "settled_mark_ns": 481561495242500,
+    "frames": 387,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 10,
+    "direction": "right",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      5.450549450549451,
+      -41.89010989010989,
+      67.42857142857143,
+      25.36263736263736,
+      -90.94505494505495,
+      1.3577732518669383
+    ],
+    "settled_mark_ns": 481613877073500,
+    "frames": 404,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 11,
+    "direction": "right",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -0.6153846153846154,
+      -48.92307692307692,
+      49.84615384615385,
+      52.43956043956044,
+      -90.94505494505495,
+      1.6972165648336728
+    ],
+    "settled_mark_ns": 481653276895900,
+    "frames": 344,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 12,
+    "direction": "right",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      0.7032967032967034,
+      -24.923076923076923,
+      46.59340659340659,
+      29.494505494505493,
+      -90.94505494505495,
+      1.2219959266802443
+    ],
+    "settled_mark_ns": 481690726623700,
+    "frames": 361,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 13,
+    "direction": "right",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      0.43956043956043955,
+      -33.62637362637363,
+      54.68131868131868,
+      30.725274725274726,
+      -90.85714285714286,
+      1.4935505770536321
+    ],
+    "settled_mark_ns": 481753808126400,
+    "frames": 355,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 14,
+    "direction": "right",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      1.3186813186813187,
+      -40.57142857142857,
+      64.96703296703296,
+      19.47252747252747,
+      -90.68131868131869,
+      1.3577732518669383
+    ],
+    "settled_mark_ns": 481887305621500,
+    "frames": 347,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 15,
+    "direction": "right",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      3.340659340659341,
+      -33.45054945054945,
+      50.285714285714285,
+      30.98901098901099,
+      -90.5934065934066,
+      1.6972165648336728
+    ],
+    "settled_mark_ns": 481942847125900,
+    "frames": 371,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 16,
+    "direction": "between_arm_and_frame",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -0.6153846153846154,
+      -37.494505494505496,
+      47.20879120879121,
+      37.142857142857146,
+      -88.13186813186813,
+      1.3577732518669383
+    ],
+    "settled_mark_ns": 481987878192700,
+    "frames": 379,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 17,
+    "direction": "between_arm_and_frame",
+    "frame_layout": "A",
+    "success": true,
+    "start_pose": [
+      -2.5494505494505493,
+      -26.945054945054945,
+      42.1978021978022,
+      32.48351648351648,
+      -87.34065934065934,
+      1.6293279022403258
+    ],
+    "settled_mark_ns": 482024504212700,
+    "frames": 405,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 18,
+    "direction": "between_arm_and_frame",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      3.5164835164835164,
+      -30.813186813186814,
+      49.84615384615385,
+      34.15384615384615,
+      -86.72527472527473,
+      1.6972165648336728
+    ],
+    "settled_mark_ns": 482064052536200,
+    "frames": 383,
+    "success_source": "operator",
+    "tail_confirmed": true
+  },
+  {
+    "episode_index": 19,
+    "direction": "between_arm_and_frame",
+    "frame_layout": "B",
+    "success": true,
+    "start_pose": [
+      4.747252747252747,
+      -45.494505494505496,
+      62.59340659340659,
+      36.527472527472526,
+      -86.72527472527473,
+      1.2219959266802443
+    ],
+    "settled_mark_ns": 482116644485400,
+    "frames": 354,
+    "success_source": "operator",
+    "tail_confirmed": true
+  }
+]

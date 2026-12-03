@@ -1,0 +1,136 @@
+{
+  "follower_port": "COM10",
+  "leader_port": "COM7",
+  "follower_id": "lab_follower_20261116",
+  "leader_id": "lab_leader_20261116",
+  "wrist_index": 1,
+  "external_serial": "231522073036",
+  "width": 640,
+  "height": 360,
+  "fps": 30,
+  "camera_sizes": {
+    "wrist": [
+      640,
+      360
+    ],
+    "external": [
+      640,
+      480
+    ]
+  },
+  "wrist_backend": 700,
+  "max_relative_target": null,
+  "follower_wrist_offset_deg": 0.0,
+  "teleop_fps": 60,
+  "start_joint_tolerance_deg": 3.0,
+  "start_gripper_tolerance": 5.0,
+  "start_pose": null,
+  "auto_home_on_start": false,
+  "home_pose_verified": false,
+  "home_speed_deg_s": 10.0,
+  "home_gripper_speed_per_s": 20.0,
+  "home_tracking_error_deg": 8.0,
+  "home_pause_error_deg": 4.0,
+  "home_resume_error_deg": 3.0,
+  "home_catchup_timeout_s": 30.0,
+  "settle_tail_s": 1.0,
+  "max_episode_s": 60.0,
+  "dataset_repo_id": "local/so101_rgb_twenty",
+  "dataset_root": "datasets\\so101_rgb20_20261202_165608_233",
+  "episodes": [
+    {
+      "direction": "left",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "left",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "right",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "between_arm_and_frame",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "between_arm_and_frame",
+      "frame_layout": "A"
+    },
+    {
+      "direction": "between_arm_and_frame",
+      "frame_layout": "B"
+    },
+    {
+      "direction": "between_arm_and_frame",
+      "frame_layout": "B"
+    }
+  ],
+  "direction_reference": {
+    "left_right": "external_camera_image",
+    "between_arm_and_frame": "robot_side_of_frame",
+    "beyond_frame": "opposite_side_from_robot"
+  },
+  "episode_counts": {
+    "left": 8,
+    "right": 8,
+    "between_arm_and_frame": 4
+  },
+  "home_both_on_start": false,
+  "scene_ready_gate": true,
+  "start_pose_policy": "manual",
+  "resume": false
+}
