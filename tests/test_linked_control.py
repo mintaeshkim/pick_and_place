@@ -45,7 +45,7 @@ def test_linked_action_contract_and_limits():
 def test_linked_recipe():
     control = replace(SO101_CONTROL, link_wrist_to_pan=True)
     with pytest.raises(ValueError, match="home"):
-        FrameEnv(task=SO101_TASK, control=control)
+        FrameEnv(task=replace(SO101_TASK, home_wrist_roll_deg=0), control=control)
     with FrameEnv(task=replace(SO101_TASK, home_wrist_roll_deg=-90), control=control) as env:
         env.reset(seed=10)
         assert env.goal_spec.action_dim == env.action_space.shape[0] == 5

@@ -13,7 +13,7 @@ from rl.policy import VisionActor, VisionJointPolicy
 from rl.replay import GoalEpisode, ReplayBuffer
 from rl.rlpd import RLPDAgent
 from task.dr import DYNAMICS_DR_RANGES
-from task.env import FrameEnv, VisualFrameEnv
+from task.env import ARCHIVED_TASK, FrameEnv, VisualFrameEnv
 from task.observations import (
     CAMERAS,
     DEPTH_MAX_MM,
@@ -346,7 +346,7 @@ def test_cube_dynamics_dr_keeps_seeded_appearance_and_changes_contact_friction()
 
 
 def test_actuator_dr_samples_absolute_servo_gains_with_an_independent_seed():
-    options = {"visual_dr": True, "dynamics_dr": True}
+    options = {"task": ARCHIVED_TASK, "visual_dr": True, "dynamics_dr": True}
     with VisualFrameEnv(**options) as env:
         previous, _ = env.reset(seed=42)
         model = env.world.model

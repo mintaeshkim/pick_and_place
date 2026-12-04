@@ -11,18 +11,23 @@ from numpy.typing import NDArray
 
 from config import (
     CONTROLLED_PLACEMENT,
+    FIXED_FRAME_GOAL_M,
     HORIZONTAL_ROLL_OFFSET_DEG,
     LEGACY_PLACEMENT,
+    LEGACY_XML,
     ORDERED_PLACEMENT,
     PHASE_GOAL_SPEC,
     SO101_GOAL_SPEC,
     STATE_PHASES,
+    SYSID_XML,
+    TABLE_HEIGHTS_MM,
     ControlConfig,
     TaskConfig,
 )
 from robot.control import JointPolicyCodec, JointTargetController
 from task.dr import (
     ACTUATOR_DR_RANGES,
+    BASELINE_GAIN_DR,
     VISUAL_DR_RANGES,
     ActuatorRandomization,
     CubeDynamicsRandomization,
@@ -51,7 +56,15 @@ from task.world import (
     World,
 )
 
-SO101_TASK = TaskConfig(initial_yaw_range_deg=5.0)
+SO101_TASK = TaskConfig()
+ARCHIVED_TASK = TaskConfig.from_saved(
+    {
+        "initial_yaw_range_deg": 5.0,
+        "robot_xml": SYSID_XML,
+        "placement_rule": ORDERED_PLACEMENT,
+    }
+)
+START_SIDES = ("far", "+y", "-y")
 SO101_CONTROL = ControlConfig(
     fps=SO101_TASK.fps,
     max_cartesian_velocity_m_s=(0.10, 0.10, 0.10),
@@ -106,6 +119,8 @@ class FrameEnv(gym.Env):
             raise ValueError(f"unknown frame placement rule: {task.placement_rule}")
         if not 0 <= task.initial_yaw_range_deg <= 180:
             raise ValueError("initial yaw range must be between 0 and 180 degrees")
+        if tuple(task.table_heights_mm) not in ((0,), TABLE_HEIGHTS_MM):
+            raise ValueError("expected a nominal table or 0/5/10 mm table-height DR")
         if observe_phase and task.placement_rule != ORDERED_PLACEMENT:
             raise ValueError("a phase observation requires ordered placement")
         if demo_stages and task.placement_rule != CONTROLLED_PLACEMENT:
@@ -115,8 +130,17 @@ class FrameEnv(gym.Env):
         self.demo_stages = demo_stages
         self.critic_finger_contacts = critic_finger_contacts
         self.timeout_terminal = timeout_terminal  # True only for the previous finite-horizon run.
+        if task.fixed_frame and (
+            task.exclude_far_starts
+            or tuple(task.table_heights_mm) != (0,)
+            or tuple(task.goal_xyz_low_m) != FIXED_FRAME_GOAL_M
+            or tuple(task.goal_xyz_high_m) != FIXED_FRAME_GOAL_M
+        ):
+            raise ValueError(
+                "fixed frame requires a flat table, the edge-20cm goal, and far starts"
+            )
         if control.link_wrist_to_pan and task.home_wrist_roll_deg != HORIZONTAL_ROLL_OFFSET_DEG:
-            raise ValueError("linked wrist requires the horizontal wrist home")
+            raise ValueError("this wrist controller requires the horizontal wrist home")
         self.goal_spec = replace(
             PHASE_GOAL_SPEC if observe_phase else SO101_GOAL_SPEC, action_dim=control.action_dim
         )
@@ -132,10 +156,16 @@ class FrameEnv(gym.Env):
         )
         self.dynamics = CubeDynamicsRandomization(self.world) if dynamics_dr else None
         self.dynamics_rng = np.random.default_rng()
-        gain_ranges = actuator_dr if isinstance(actuator_dr, dict) else ACTUATOR_DR_RANGES
+        default_gains = (
+            BASELINE_GAIN_DR
+            if task.fixed_frame and task.robot_xml == LEGACY_XML
+            else ACTUATOR_DR_RANGES
+        )
+        gain_ranges = actuator_dr if isinstance(actuator_dr, dict) else default_gains
         self.actuation = ActuatorRandomization(self.world, gain_ranges) if actuator_dr else None
         self.actuator_rng = np.random.default_rng()
         self.pose_rng = np.random.default_rng()
+        self.table_rng = np.random.default_rng()
         self.joint_controller = JointTargetController(control)
         self.codec = JointPolicyCodec(control)
         self.encoder = GoalObservationEncoder(task.fps)
@@ -159,8 +189,8 @@ class FrameEnv(gym.Env):
             self.observation_space["finger_contacts"] = spaces.Box(0, 1, (2,), np.uint8)
 
     def _separated(self, cube: NDArray, goal: NDArray) -> bool:
-        # Two oriented rectangles are disjoint on at least one of their four edge normals.
         cube_yaw, frame_yaw = np.deg2rad(self.initial_yaws_deg)
+        # Two oriented rectangles are disjoint on at least one of their four edge normals.
         angles = np.array([cube_yaw, cube_yaw + np.pi / 2, frame_yaw, frame_yaw + np.pi / 2])
         axes = np.column_stack((np.cos(angles), np.sin(angles)))
         cube_half = self.world.model.geom_size[self.world.cube_geom, :2]
@@ -169,11 +199,18 @@ class FrameEnv(gym.Env):
         return bool(np.any(np.abs(axes @ (cube[:2] - goal[:2])) > clearance))
 
     def _sample_task(self) -> tuple[NDArray, NDArray]:
-        goal = self.np_random.uniform(self.task.goal_xyz_low_m, self.task.goal_xyz_high_m)
-        goal[2] = self.task.table_goal_height_m
-        for _ in range(100):
+        goal = (
+            np.array(FIXED_FRAME_GOAL_M)
+            if self.task.fixed_frame
+            else self.np_random.uniform(self.task.goal_xyz_low_m, self.task.goal_xyz_high_m)
+        )
+        goal[2] = self.goal_z
+        side = self.np_random.choice(START_SIDES) if self.task.fixed_frame else None
+        for _ in range(1000):
             xy = self.np_random.uniform(self.task.cube_xy_low_m, self.task.cube_xy_high_m)
-            cube = np.append(xy, self.task.table_goal_height_m)
+            cube = np.append(xy, self.goal_z)
+            if side is not None and frame_side(cube, goal) != side:
+                continue
             if (
                 not self.task.exclude_far_starts or frame_side(cube, goal) != "far"
             ) and self._separated(cube, goal):
@@ -187,17 +224,24 @@ class FrameEnv(gym.Env):
         goal = np.asarray(options["goal_xyz_m"], dtype=np.float64)
         if cube_xy.shape != (2,) or goal.shape != (3,):
             raise ValueError("cube_xy_m and goal_xyz_m must have shapes (2,) and (3,)")
-        if not np.isclose(goal[2], self.task.table_goal_height_m):
+        nominal_z = self.task.table_goal_height_m + self.table_height_mm / 1000
+        if not (np.isclose(goal[2], self.goal_z) or np.isclose(goal[2], nominal_z)):
             raise ValueError("frame goals must be on the table")
-        goal = np.r_[goal[:2], self.task.table_goal_height_m]
+        if self.task.fixed_frame:
+            if not np.allclose(goal[:2], FIXED_FRAME_GOAL_M[:2], atol=1e-7, rtol=0):
+                raise ValueError("goal outside the fixed frame centre")
+            goal = np.array(FIXED_FRAME_GOAL_M)
+        goal = np.r_[goal[:2], self.goal_z]
         if not (
             np.all(cube_xy >= self.task.cube_xy_low_m)
             and np.all(cube_xy <= self.task.cube_xy_high_m)
-            and np.all(goal >= self.task.goal_xyz_low_m)
-            and np.all(goal <= self.task.goal_xyz_high_m)
+            and np.all(goal[:2] >= self.task.goal_xyz_low_m[:2])
+            and np.all(goal[:2] <= self.task.goal_xyz_high_m[:2])
         ):
             raise ValueError("fixed cube or goal is outside the task workspace")
-        cube = np.append(cube_xy, self.task.table_goal_height_m)
+        cube = np.append(cube_xy, self.goal_z)
+        if self.task.fixed_frame and frame_side(cube, goal) not in START_SIDES:
+            raise ValueError("cube cannot start between the base and the fixed frame")
         if self.task.exclude_far_starts and frame_side(cube, goal) == "far":
             raise ValueError("cube cannot start beyond the frame in the three-side workspace")
         if not self._separated(cube, goal):
@@ -231,6 +275,7 @@ class FrameEnv(gym.Env):
             "goal_distance_m": error,
             "cube_position_true_m": cube,
             "goal_xyz_m": self.goal_xyz.copy(),
+            "table_height_mm": self.table_height_mm,
             "max_cube_height_m": self.max_cube_height_m,
             "cube_gripper_contact": gripper_contact,
             "elapsed_s": self.steps / self.task.fps,
@@ -238,7 +283,7 @@ class FrameEnv(gym.Env):
         half_extents = self.world.cube_half_extents
         inside, over_frame = self.world.frame_footprint
         on_table = self.world.table_geom in contacts
-        bottom = cube[2] - half_extents[2]
+        bottom = cube[2] - half_extents[2] - self.world.table_z
         if self.controlled is not None and self.progress is None:
             self.picked = bool(self.controlled.lift_tick)
             can_place = False  # The tick-level judge supplies the actual verdict below.
@@ -340,23 +385,54 @@ class FrameEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             # Use the same independent physics streams as the visual environment.
-            _, dynamics_seed, actuator_seed, pose_seed = np.random.SeedSequence(seed).spawn(4)
+            _, dynamics_seed, actuator_seed, pose_seed, table_seed = np.random.SeedSequence(
+                seed
+            ).spawn(5)
             self.dynamics_rng = np.random.default_rng(dynamics_seed)
             self.actuator_rng = np.random.default_rng(actuator_seed)
             self.pose_rng = np.random.default_rng(pose_seed)
+            self.table_rng = np.random.default_rng(table_seed)
         if self.dynamics is not None:
             self.dynamics.reset(self.dynamics_rng)
         if self.actuation is not None:
             self.actuation.reset(self.actuator_rng)
         limit = self.task.initial_yaw_range_deg
         self.initial_yaws_deg = self.pose_rng.uniform(-limit, limit, size=2)
+        if self.task.fixed_frame:
+            self.initial_yaws_deg[1] = 0.0
+        options = dict(options or {})
+        heights = self.task.table_heights_mm
+        height = (
+            options.pop("table_height_mm")
+            if "table_height_mm" in options
+            else self.table_rng.choice(heights)
+            if len(heights) > 1
+            else heights[0]
+        )
+        if height not in heights:
+            raise ValueError("table height outside configured reset levels")
+        self.table_height_mm = int(height)
+        offset = self.table_height_mm / 1000
+        size = self.world.model.geom_size[self.world.cube_geom]
+        self.goal_z = float(size[2]) + offset
         cube, self.goal_xyz = self._fixed_task(options) if options else self._sample_task()
         cube_yaw, frame_yaw = self.initial_yaws_deg
         home = HOME.copy()
         home[4] = self.task.home_wrist_roll_deg
-        if not self.control_config.joint_min_deg[4] <= home[4] <= self.control_config.joint_max_deg[4]:
+        if (
+            not self.control_config.joint_min_deg[4]
+            <= home[4]
+            <= self.control_config.joint_max_deg[4]
+        ):
             raise ValueError("home wrist roll is outside the joint limits")
-        self.world.reset(cube, self.goal_xyz, home, cube_yaw_deg=cube_yaw, frame_yaw_deg=frame_yaw)
+        self.world.reset(
+            cube,
+            self.goal_xyz,
+            home,
+            cube_yaw_deg=cube_yaw,
+            frame_yaw_deg=frame_yaw,
+            table_offset_m=offset,
+        )
         joints = self.world.joint_state()
         self.joint_controller.reset(joints[:5])
         self.encoder.reset(joints)
@@ -370,7 +446,7 @@ class FrameEnv(gym.Env):
         track_stages = self.demo_stages or self.task.placement_rule == ORDERED_PLACEMENT
         self.progress = PlacementProgress() if track_stages else None
         self.last_tcp_xy = self.world.gripper_position[:2]
-        self.max_cube_height_m = float(self.world.cube_position[2])
+        self.max_cube_height_m = float(self.world.cube_position[2] - self.world.table_z)
         observation, info = self._observation()
         info.update(cube_yaw_deg=float(cube_yaw), frame_yaw_deg=float(frame_yaw))
         return observation, info
@@ -404,7 +480,9 @@ class FrameEnv(gym.Env):
                 cutoff_obs, _ = self._observation(remember=False)
             while not judge.done:
                 judge.advance(self.world, command, passive=True)
-        self.max_cube_height_m = max(self.max_cube_height_m, float(self.world.cube_position[2]))
+        self.max_cube_height_m = max(
+            self.max_cube_height_m, float(self.world.cube_position[2] - self.world.table_z)
+        )
         observation, info = self._observation(advance=True)
         if judge is not None and judge.timeout and cutoff_obs is not None:
             observation = cutoff_obs

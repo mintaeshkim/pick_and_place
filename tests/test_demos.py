@@ -20,7 +20,7 @@ from demos.dataset import (
 )
 from demos.grasp_quality import measure_grasp, reject_grasp
 from demos.ordered import OPEN, RELEASE_RETREAT_M
-from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
+from task.env import ARCHIVED_TASK, SO101_CONTROL, FrameEnv, VisualFrameEnv
 
 
 def test_three_side_demo_quotas_are_exact():
@@ -33,7 +33,7 @@ def test_three_side_demo_quotas_are_exact():
 
 
 def test_horizontal_demo_carries_its_home_through_save_and_replay(tmp_path):
-    task = replace(SO101_TASK, exclude_far_starts=True, home_wrist_roll_deg=-90)
+    task = replace(ARCHIVED_TASK, exclude_far_starts=True, home_wrist_roll_deg=-90)
     with FrameEnv(task=task) as env:
         demo = ScriptedDemonstrator(env).collect(60000, pitch=83, roll=-90)
     assert demo is not None
@@ -45,12 +45,12 @@ def test_horizontal_demo_carries_its_home_through_save_and_replay(tmp_path):
     with FrameEnv(task=dataset.task_config) as env:
         replay = _replay_episode(env, dataset.episodes[0])
         np.testing.assert_array_equal(replay.observations, demo.observations)
-    with FrameEnv() as wrong, pytest.raises(ValueError, match="wrist home"):
+    with FrameEnv(task=ARCHIVED_TASK) as wrong, pytest.raises(ValueError, match="wrist home"):
         _replay_episode(wrong, demo)
 
 
 def test_horizontal_retreat_starts_after_landing_and_survives_plain_replay(tmp_path):
-    task = replace(SO101_TASK, exclude_far_starts=True, home_wrist_roll_deg=-90)
+    task = replace(ARCHIVED_TASK, exclude_far_starts=True, home_wrist_roll_deg=-90)
     physical = replace(task, placement_rule=CONTROLLED_PLACEMENT)
     with FrameEnv(task=task) as legacy, FrameEnv(task=physical, demo_stages=True) as scripted:
         old = ScriptedDemonstrator(legacy).collect(60003, pitch=90, roll=-90)
@@ -88,7 +88,7 @@ def test_horizontal_retreat_starts_after_landing_and_survives_plain_replay(tmp_p
 
 def test_horizontal_expert_does_not_retract_without_landing():
     task = replace(
-        SO101_TASK,
+        ARCHIVED_TASK,
         exclude_far_starts=True,
         home_wrist_roll_deg=-90,
         placement_rule=CONTROLLED_PLACEMENT,
@@ -101,7 +101,7 @@ def test_horizontal_expert_does_not_retract_without_landing():
 
 def test_late_retreat_can_pass_placement_without_showing_upward_motion():
     task = replace(
-        SO101_TASK,
+        ARCHIVED_TASK,
         exclude_far_starts=True,
         home_wrist_roll_deg=-90,
         placement_rule=CONTROLLED_PLACEMENT,
@@ -114,7 +114,7 @@ def test_late_retreat_can_pass_placement_without_showing_upward_motion():
 
 def test_reference_sysid_demos_match_the_collection_record():
     folder = Path(__file__).resolve().parents[1] / "data/sysid-40ms"
-    source = DemoSource.load(folder / "demos.npz", require_sysid=True)
+    source = DemoSource.load(folder / "demos.npz", for_training=True)
     report = json.loads((folder / "demos.collection.json").read_text())
     episodes = source.dataset.episodes
     assert source.sha256 == report["demo_sha256"]
@@ -128,7 +128,7 @@ def test_reference_sysid_demos_match_the_collection_record():
 
 def test_ordered_set_covers_the_same_resets_without_reusing_old_labels():
     folder = Path(__file__).resolve().parents[1] / "data"
-    source = DemoSource.load(folder / "ordered-demos/demos.npz", require_sysid=True)
+    source = DemoSource.load(folder / "ordered-demos/demos.npz", for_training=True)
     report = json.loads(source.path.with_suffix(".collection.json").read_text())
     original = DemoSource.load(folder / "sysid-40ms/demos.npz")
     previous = {d.metadata["seed"]: d for d in original.dataset.episodes}
@@ -162,7 +162,7 @@ def test_ordered_set_covers_the_same_resets_without_reusing_old_labels():
 
 def test_ordered_expert_does_not_close_if_the_jaws_never_align(monkeypatch):
     monkeypatch.setattr("task.env.grasp_windows", lambda *args: (False, False))
-    with FrameEnv() as env:
+    with FrameEnv(task=ARCHIVED_TASK) as env:
         expert = ScriptedDemonstrator(env)
         assert expert.collect(50_001) is None
         assert expert.failure_reason == "alignment"
@@ -197,7 +197,7 @@ def test_clearance_demos_match_all_resets_and_pass_close_quality():
     assert not by_seed
 
     # Seed 50001 used to hit the cube while open. Check live physics, not just saved flags.
-    with FrameEnv() as env:
+    with FrameEnv(task=new.dataset.task_config) as env:
         a, b = (
             next(ep for ep in src.dataset.episodes if ep.metadata["seed"] == 50001)
             for src in (old, new)
@@ -230,7 +230,7 @@ def test_existing_frame_demos_still_replay():
 def test_one_shared_cache_for_rgb_and_rgbd(tmp_path):
     # One reference SysID placement exercises both camera caches and terminal timing.
     path = Path(__file__).resolve().parents[1] / "data/sysid-40ms/demos.npz"
-    source_episodes = DemoSource.load(path, require_sysid=True).dataset.episodes
+    source_episodes = DemoSource.load(path, for_training=True).dataset.episodes
     demo = next(ep for ep in source_episodes if ep.metadata["seed"] == 50_022)
     path = tmp_path / "demos.npz"
     data = DemoDataset((demo,))
@@ -241,7 +241,7 @@ def test_one_shared_cache_for_rgb_and_rgbd(tmp_path):
     assert report["successful_placements"] == 1
     inputs = []
     for depth in (False, True):
-        with VisualFrameEnv(visual_dr=True, external_depth=depth) as env:
+        with VisualFrameEnv(task=source.training_task, visual_dr=True, external_depth=depth) as env:
             (replay,) = load_views(source.views, env, report)
         np.testing.assert_array_equal(replay.actions, demo.actions)
         np.testing.assert_array_equal(replay.terminated, demo.terminated)
@@ -254,7 +254,7 @@ def test_one_shared_cache_for_rgb_and_rgbd(tmp_path):
     with (source.views / "depth.npy").open("ab") as stream:
         stream.write(b"corrupt")
     with (
-        VisualFrameEnv(visual_dr=True) as env,
+        VisualFrameEnv(task=source.training_task, visual_dr=True) as env,
         pytest.raises(ValueError, match="validation report"),
     ):
         load_views(source.views, env, report)
@@ -291,7 +291,7 @@ def test_scripted_demo_round_trips_through_shared_schema(
     tmp_path: Path, gripper_delay_s: float
 ) -> None:
     control = replace(SO101_CONTROL, gripper_command_latency_s=gripper_delay_s)
-    env = FrameEnv(task=replace(SO101_TASK, robot_xml=LEGACY_XML), control=control)
+    env = FrameEnv(task=replace(ARCHIVED_TASK, robot_xml=LEGACY_XML), control=control)
     demonstrator = ScriptedDemonstrator(env)
     episode = None
     for seed in range(10):

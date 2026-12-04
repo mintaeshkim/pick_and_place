@@ -10,7 +10,7 @@ from demos.dataset import DemoDataset, DemoEpisode, DemoSource, checksum
 from demos.ik import MujocoIK
 from robot.control import JointPolicyCodec
 from task.dr import ACTUATOR_DR_RANGES, DYNAMICS_DR_RANGES
-from task.env import SO101_CONTROL, FrameEnv
+from task.env import ARCHIVED_TASK, SO101_CONTROL, FrameEnv
 from task.world import ASSETS, HOME, build_model
 
 
@@ -58,7 +58,7 @@ def test_goal_environment_uses_deployable_contract() -> None:
     np.testing.assert_allclose(state[3:6], observation["achieved_goal"])
     np.testing.assert_allclose(state[6:9], state[3:6] - state[:3])
     np.testing.assert_allclose(state[20:23], 0)
-    np.testing.assert_allclose(state[25:].reshape(2, 6), np.tile(HOME, (2, 1)))
+    np.testing.assert_allclose(state[25:].reshape(2, 6), np.tile([0, -43, 38, 55, -90, 30], (2, 1)))
     assert SO101_CONTROL.joint_command_latency_s == (0.04,) * 5
     assert SO101_CONTROL.gripper_command_latency_s == 0.04
     env.close()
@@ -97,12 +97,14 @@ def test_joint_action_bypasses_ik_and_fk_and_keeps_latency() -> None:
         _, _, _, truncated, _ = env.step(np.zeros(6, np.float32))
     assert truncated
     observation, _ = env.reset(seed=2)
-    np.testing.assert_allclose(observation["observation"][25:].reshape(2, 6), np.tile(HOME, (2, 1)))
+    np.testing.assert_allclose(
+        observation["observation"][25:].reshape(2, 6), np.tile([0, -43, 38, 55, -90, 30], (2, 1))
+    )
     env.close()
 
 
 def test_joint_targets_keep_position_bounds_and_use_native_position_actuators() -> None:
-    env = FrameEnv()
+    env = FrameEnv(task=ARCHIVED_TASK)
     env.reset(seed=0)
     world = env.world
     env.joint_controller.reset(np.asarray(SO101_CONTROL.joint_max_deg))

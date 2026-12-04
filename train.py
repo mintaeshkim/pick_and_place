@@ -52,10 +52,8 @@ from task.observations import DEPTH_CONFIG, MASK_CONFIG
 from task.world import ORIGINAL_APPEARANCE
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_DATA = ROOT / "data/ordered-demos"
+DEFAULT_DATA = ROOT / "data/fixed-frame-cube-demos"
 DEFAULT_RUN = ROOT / "runs/final"
-DIRECT_DATA = ROOT / "data/clearance-demos"
-CONTROLLED_DATA = ROOT / "data/controlled-placement-demos"
 THREE_SIDE_DATA = ROOT / "data/three-side-controlled-demos"
 
 
@@ -67,7 +65,8 @@ def main(argv=None):
     )
     parser.add_argument("--report", type=Path, help="check-demos: write a new per-seed JSON report")
     parser.add_argument(
-        "--horizontal-grasp", action="store_true",
+        "--horizontal-grasp",
+        action="store_true",
         help="collect-demos: camera-up home, horizontal grasp, upward retreat after landing",
     )
     parser.add_argument(
@@ -122,8 +121,8 @@ def main(argv=None):
         "--teacher", type=Path, help="visual training: state teacher.pt or best_checkpoint.pt"
     )
     args = parser.parse_args(argv)
-    if args.horizontal_grasp and (args.stage != "collect-demos" or not args.exclude_far):
-        parser.error("--horizontal-grasp requires collect-demos --exclude-far")
+    if args.horizontal_grasp and args.stage != "collect-demos":
+        parser.error("--horizontal-grasp is only for collect-demos")
     if args.critic_finger_contacts and not args.critic_rgb_features:
         parser.error("--critic-finger-contacts requires --critic-rgb-features")
     if args.critic_rgb_features and (
@@ -167,16 +166,8 @@ def main(argv=None):
         parser.error("--report is only for check-demos")
     if args.stage == "pipeline" and args.resume:
         parser.error("pipeline starts a fresh run; resume a stopped stage individually")
-    default_data = (
-        THREE_SIDE_DATA
-        if args.exclude_far
-        else CONTROLLED_DATA
-        if args.controlled_placement
-        else DIRECT_DATA
-        if args.direct
-        else DEFAULT_DATA
-    )
-    if args.horizontal_grasp:
+    default_data = THREE_SIDE_DATA if args.exclude_far else DEFAULT_DATA
+    if args.horizontal_grasp and args.exclude_far:
         default_data = ROOT / "data/horizontal-retreat-three-side-demos"
     data = (args.data_dir or default_data).resolve()
     if args.resume and args.data_dir is None:
@@ -191,20 +182,22 @@ def main(argv=None):
             if args.resume or args.run_root.resolve() != DEFAULT_RUN:
                 parser.error("demos uses --data-dir, not --resume or --run-root")
             if args.stage == "collect-demos":
-                if args.horizontal_grasp:
+                if args.horizontal_grasp and args.exclude_far:
                     collect(data / "demos.npz", exclude_far=True, horizontal_grasp=True)
                 elif args.exclude_far:
                     collect(data / "demos.npz", exclude_far=True)
                 else:
                     collect(data / "demos.npz")
             elif args.stage == "check-demos":
-                source = DemoSource.load(data / "demos.npz", require_sysid=True)
+                source = DemoSource.load(data / "demos.npz", for_training=True)
                 rule = source.dataset.task_config.placement_rule
                 if rule != CONTROLLED_PLACEMENT:
-                    rule = ORDERED_PLACEMENT  # Historical demos are also audited for ordered stages.
+                    rule = (
+                        ORDERED_PLACEMENT  # Historical demos are also audited for ordered stages.
+                    )
                 _, report = audit_stages(source, placement_rule=rule)
                 print(
-                    f"Nominal staged replay ({report['episodes']} demos): {report['counts']}",
+                    f"Staged replay ({report.get('physics', 'nominal')}, {report['episodes']} demos): {report['counts']}",
                     flush=True,
                 )
                 if args.report:
@@ -241,7 +234,7 @@ def main(argv=None):
 def prepare_demos(folder, *, direct=False, direct_rule=LEGACY_PLACEMENT):
     path = folder / "demos.npz"
     if direct:
-        source = DemoSource.load(path, require_sysid=True)
+        source = DemoSource.load(path, for_training=True)
         if not source.mask_views.exists():
             render_demos(source, goal_mask=True, direct_rule=direct_rule)
         report = source.view_manifest(direct_rule, goal_mask=True)
@@ -258,7 +251,7 @@ def prepare_demos(folder, *, direct=False, direct_rule=LEGACY_PLACEMENT):
         return
     if not path.exists() and not (folder / "rgbd").exists():
         collect(path)
-    source = DemoSource.load(path, require_sysid=True)
+    source = DemoSource.load(path, for_training=True)
     if source.views.exists():
         report = source.view_manifest()
         with VisualFrameEnv(
@@ -286,9 +279,7 @@ def run_pipeline(
         if not demo_path.exists():
             print("Collecting 100 ordered demos: +y 40, -y 40, base 20, far 0.", flush=True)
             collect(demo_path, exclude_far=True)
-        if not DemoSource.load(
-            demo_path, require_sysid=True
-        ).dataset.task_config.exclude_far_starts:
+        if not DemoSource.load(demo_path, for_training=True).dataset.task_config.exclude_far_starts:
             raise DemoError("--exclude-far cannot use a four-side demo set")
     elif not demo_path.is_file():
         raise DemoError(f"Missing demos in {data}; prepare them before training.")
@@ -363,9 +354,15 @@ def train(args, folder):
     teacher = args.teacher
     if not args.resume and run.exists():
         raise SystemExit(f"{run} already exists. Use a new --run-root, or --resume a stopped run.")
-    source = DemoSource.load(folder / "demos.npz", require_sysid=not args.resume)
+    source = DemoSource.load(folder / "demos.npz", for_training=not args.resume)
     controlled = getattr(args, "controlled_placement", False)
-    rule = CONTROLLED_PLACEMENT if controlled else LEGACY_PLACEMENT if direct else ORDERED_PLACEMENT
+    rule = (
+        CONTROLLED_PLACEMENT
+        if controlled
+        else LEGACY_PLACEMENT
+        if direct
+        else source.training_task.placement_rule
+    )
     observe_phase = args.observe_phase
     if args.resume:
         if not checkpoint.is_file() or not (run / "run_config.json").is_file() or export.exists():
@@ -402,7 +399,7 @@ def train(args, folder):
     if not state:
         # The audited controlled cache contains RGB, proprio and an optional mask.
         view_report = source.view_manifest(rule, goal_mask=direct or rule == CONTROLLED_PLACEMENT)
-    elif direct or rule == CONTROLLED_PLACEMENT:
+    elif rule != ORDERED_PLACEMENT:
         state_demos = physical_demos(source, rule)
     elif rule == ORDERED_PLACEMENT:
         state_demos = verified_stage_demos(source, observe_phase=observe_phase)
@@ -482,7 +479,7 @@ def train_stage(
         if resume
         else direct_rule
         if direct or direct_rule == CONTROLLED_PLACEMENT
-        else ORDERED_PLACEMENT
+        else source.training_task.placement_rule
     )
     options = {
         "task": replace(dataset.task_config, placement_rule=rule),
@@ -576,7 +573,7 @@ def train_stage(
                 "timeout_terminal": env.timeout_terminal,
                 "audited_demo_sha256": source.sha256,
             }
-        if env.task.robot_xml == LEGACY_XML:
+        if env.task.robot_xml == LEGACY_XML and not env.task.fixed_frame:
             settings["task_config"].pop("robot_xml")  # Preserve the legacy resume manifest.
         else:
             settings["robot_xml_sha256"] = dataset.episodes[0].metadata["robot_xml_sha256"]
@@ -584,6 +581,10 @@ def train_stage(
             not resume or "link_wrist_to_pan" not in previous["control_config"]
         ):
             settings["control_config"].pop("link_wrist_to_pan")
+        if resume:
+            for key in ("fixed_frame", "table_heights_mm"):
+                if key not in previous["task_config"]:
+                    settings["task_config"].pop(key)
         if resume and "placement_rule" not in previous["task_config"]:
             settings["task_config"].pop("placement_rule")
         if not env.task.home_wrist_roll_deg and (

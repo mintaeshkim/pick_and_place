@@ -11,10 +11,7 @@ class ControlledPlacement:
         dt = world.model.opt.timestep
         self.deadline = horizon * world.substeps
         self.dwell_ticks = round(0.5 / dt)
-        table = world.table_geom
-        self.table_z = world.data.geom_xpos[table, 2] + (
-            abs(world.data.geom_xmat[table].reshape(3, 3)[2]) @ world.model.geom_size[table]
-        )
+        self.table_z = world.table_z
         self.tick = self.lift_tick = self.release_tick = self.landing_tick = self.confirm_tick = 0
         self.stable_since = 0
         self.failure = ""

@@ -18,13 +18,14 @@ import train
 from config import (
     DEFAULT_NUM_ENVS,
     LEGACY_PLACEMENT,
+    LEGACY_XML,
     ORDERED_PLACEMENT,
     SYSID_XML,
     RLPDConfig,
     TrainingConfig,
 )
 from demos.dataset import DemoDataset, DemoEpisode, DemoError, checksum
-from task.env import SO101_CONTROL, SO101_TASK
+from task.env import ARCHIVED_TASK, SO101_CONTROL, SO101_TASK
 from task.observations import DEPTH_CONFIG, MASK_CONFIG
 from task.world import ASSETS
 
@@ -48,7 +49,7 @@ def test_three_side_pipeline_rejects_four_side_source_before_start(data, tmp_pat
 
 def test_final_recipe():
     assert DEFAULT_NUM_ENVS == 8 and RLPDConfig().utd_ratio == 1
-    assert SO101_TASK.robot_xml == SYSID_XML
+    assert SO101_TASK.robot_xml == LEGACY_XML and ARCHIVED_TASK.robot_xml == SYSID_XML
     for stage in ("state", "rgb", "rgbd"):
         settings = TrainingConfig.for_stage(stage)
         assert settings.total_steps == (2_000_000 if stage == "rgb" else 1_000_000)
@@ -432,7 +433,12 @@ def test_shared_demo_cache_is_never_overwritten(data, monkeypatch):
     train.main(["demos", "--data-dir", str(data)])
     validate.assert_called_once_with(
         data / "rgbd",
-        {"task": SO101_TASK, "control": SO101_CONTROL, "visual_dr": True, "external_depth": True},
+        {
+            "task": ARCHIVED_TASK,
+            "control": SO101_CONTROL,
+            "visual_dr": True,
+            "external_depth": True,
+        },
         json.loads((data / "rgbd/validation.json").read_text()),
     )
     collect.assert_not_called()

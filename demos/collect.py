@@ -3,7 +3,6 @@
 import json
 from collections import Counter
 from collections.abc import Callable
-from contextlib import nullcontext
 from dataclasses import asdict, replace
 from itertools import chain
 from pathlib import Path
@@ -28,7 +27,7 @@ from demos.grasp_quality import MAX_CLOSE_SLIDE_MM, measure_grasp, reject_grasp
 from demos.ik import MujocoIK
 from demos.ordered import RELEASE_RETREAT_M, OrderedPickPlace
 from robot.control import ActionBoundsError, JointAction
-from task.env import SO101_TASK, FrameEnv, frame_side
+from task.env import ARCHIVED_TASK, SO101_TASK, START_SIDES, FrameEnv, frame_side
 from task.world import FRAME_OUTER_HALF_M
 
 FRAME_SIDES = ("base", "far", "+y", "-y")
@@ -51,27 +50,26 @@ def collect(output: Path, *, exclude_far=False, horizontal_grasp=False) -> None:
     reference = data / "ordered-demos/demos.npz"
     if not reference.exists():
         reference = data / "sysid-40ms/demos.npz"
+    fixed = not exclude_far
+    horizontal_grasp = horizontal_grasp or fixed
     if horizontal_grasp:
-        if not exclude_far:
-            raise DemoError("Horizontal grasp collection uses the three-side workspace")
         reference = data / "three-side-controlled-demos/demos.npz"
     # Reuse only the reset seeds, never a recorded command, label or trajectory.
     seeds = (
         [ep.metadata["seed"] for ep in DemoDataset.load(reference).episodes]
-        if (horizontal_grasp or not exclude_far) and reference.exists()
+        if not fixed and horizontal_grasp and reference.exists()
         else []
     )
     task = replace(
-        SO101_TASK,
+        SO101_TASK if fixed else ARCHIVED_TASK,
         exclude_far_starts=exclude_far,
         home_wrist_roll_deg=-90 if horizontal_grasp else 0,
-        placement_rule=CONTROLLED_PLACEMENT if horizontal_grasp else SO101_TASK.placement_rule,
+        placement_rule=CONTROLLED_PLACEMENT if horizontal_grasp else ARCHIVED_TASK.placement_rule,
     )
+    physics = {"dynamics_dr": fixed, "actuator_dr": fixed}
     with (
-        FrameEnv(task=task, demo_stages=horizontal_grasp) as env,
-        FrameEnv(task=replace(task, placement_rule=CONTROLLED_PLACEMENT))
-        if exclude_far
-        else nullcontext() as grader,
+        FrameEnv(task=task, demo_stages=horizontal_grasp, **physics) as env,
+        FrameEnv(task=replace(task, placement_rule=CONTROLLED_PLACEMENT), **physics) as grader,
     ):
         episodes, failed = collect_balanced(
             env,
@@ -87,7 +85,7 @@ def collect(output: Path, *, exclude_far=False, horizontal_grasp=False) -> None:
         staged = Path(temp) / "verified"
         path = staged / output.name
         DemoDataset(tuple(episodes)).save(path)
-        source = DemoSource.load(path, require_sysid=True)
+        source = DemoSource.load(path, for_training=True)
         replayed, report = audit_stages(source, placement_rule=task.placement_rule)
         if not all(n == 100 for n in report["counts"].values()):
             raise ValueError(f"Independent replay failed: {report['counts']}")
@@ -95,7 +93,7 @@ def collect(output: Path, *, exclude_far=False, horizontal_grasp=False) -> None:
         bins = Counter(
             (ep.metadata["collection_side"], ep.metadata["collection_bin"]) for ep in episodes
         )
-        if len(selected) != 100 or bins != coverage_targets(100, exclude_far):
+        if len(selected) != 100 or bins != coverage_targets(100, exclude_far, fixed_frame=fixed):
             raise ValueError("Expected 100 different resets with the requested coverage")
         for saved, replay, trial in zip(episodes, replayed, report["trials"], strict=True):
             if not all(
@@ -140,53 +138,55 @@ def collect(output: Path, *, exclude_far=False, horizontal_grasp=False) -> None:
             reference_seed_overlap=len(set(seeds) & selected),
             reference_sha256=checksum(reference) if seeds else None,
         )
-        if exclude_far:
-            if horizontal_grasp:
-                if any(
-                    ep.metadata["demo_ik"]["roll_offset_deg"] != -90
-                    or ep.metadata["home_wrist_roll_deg"] != -90
-                    for ep in episodes
-                ):
-                    raise ValueError("Expected camera-up home and horizontal grasp in every demo")
-                report.update(
-                    home_wrist_roll_deg=-90,
-                    grasp_roll_minus_pan_deg=-90,
-                    release_retreat_m=RELEASE_RETREAT_M,
+        if horizontal_grasp:
+            if any(
+                ep.metadata["demo_ik"]["roll_offset_deg"] != -90
+                or ep.metadata["home_wrist_roll_deg"] != -90
+                for ep in episodes
+            ):
+                raise ValueError("Expected camera-up home and horizontal grasp in every demo")
+            report.update(
+                home_wrist_roll_deg=-90,
+                grasp_roll_minus_pan_deg=-90,
+                release_retreat_m=RELEASE_RETREAT_M,
+            )
+        # Reload and replay the archived actions in a fresh instance of the actual RL goal.
+        with FrameEnv(task=replace(task, placement_rule=CONTROLLED_PLACEMENT), **physics) as grader:
+            rows = []
+            for ep in source.dataset.episodes:
+                verified = _replay_episode(grader, ep)
+                m = verified.metadata
+                rows.append(
+                    {
+                        "seed": m["seed"],
+                        "side": m["collection_side"],
+                        "reason": "pass",
+                        "last_action_step": len(verified.actions),
+                        "lift_step": m["lift_tick"] // grader.world.substeps,
+                        "release_tick": m["release_tick"],
+                        "landing_tick": m["landing_tick"],
+                        "confirm_tick": m["confirm_tick"],
+                        "release_height_mm": 1000 * m["release_height_m"],
+                        "xy_landing_mm": 1000 * m["landing_xy_distance_m"],
+                    }
                 )
-            # Reload and replay the archived actions in a fresh instance of the actual RL goal.
-            with FrameEnv(task=replace(task, placement_rule=CONTROLLED_PLACEMENT)) as grader:
-                rows = []
-                for ep in source.dataset.episodes:
-                    verified = _replay_episode(grader, ep)
-                    m = verified.metadata
-                    rows.append(
-                        {
-                            "seed": m["seed"],
-                            "side": m["collection_side"],
-                            "reason": "pass",
-                            "last_action_step": len(verified.actions),
-                            "lift_step": m["lift_tick"] // grader.world.substeps,
-                            "release_tick": m["release_tick"],
-                            "landing_tick": m["landing_tick"],
-                            "confirm_tick": m["confirm_tick"],
-                            "release_height_mm": 1000 * m["release_height_m"],
-                            "xy_landing_mm": 1000 * m["landing_xy_distance_m"],
-                        }
-                    )
-            audit = {
-                "dataset_sha256": source.sha256,
-                "placement_rule": CONTROLLED_PLACEMENT,
-                "new_passed": len(rows),
-                "saved_by_side": report["saved_by_side"],
-                "episodes": rows,
-            }
-            (staged / "placement-audit.json").write_text(json.dumps(audit, indent=2) + "\n")
+        audit = {
+            "dataset_sha256": source.sha256,
+            "placement_rule": CONTROLLED_PLACEMENT,
+            "new_passed": len(rows),
+            "saved_by_side": report["saved_by_side"],
+            "episodes": rows,
+        }
+        (staged / "placement-audit.json").write_text(json.dumps(audit, indent=2) + "\n")
         path.with_suffix(".collection.json").write_text(json.dumps(report, indent=2) + "\n")
         staged.rename(output.parent)
     print(f"Verified {len(episodes)}/100 ordered placements: {output}", flush=True)
 
 
-def coverage_targets(episodes, exclude_far=False):
+def coverage_targets(episodes, exclude_far=False, *, fixed_frame=False):
+    if fixed_frame:
+        n, extra = divmod(episodes, len(START_SIDES))
+        return {(side, 0): n + (i < extra) for i, side in enumerate(START_SIDES)}
     if exclude_far:
         # Ten equally weighted bins: two near the base, four on each lateral side.
         bins = [(s, i) for s, n in (("base", 2), ("+y", 4), ("-y", 4)) for i in range(n)]
@@ -204,6 +204,8 @@ def coverage_targets(episodes, exclude_far=False):
 
 def coverage_bin(task, cube_xy, frame_xy, clearance):
     side = frame_side(cube_xy, frame_xy)
+    if task.fixed_frame:
+        return side, 0
     dy = cube_xy[1] - frame_xy[1]
     if side in ("base", "far"):
         return side, int(dy >= 0)
@@ -216,11 +218,26 @@ def coverage_bin(task, cube_xy, frame_xy, clearance):
 
 
 def collect_balanced(
-    env, demonstrator, count=100, seed_start=50_000, max_attempts=20_000, preferred=(), grader=None,
-    *, horizontal_grasp=False,
+    env,
+    demonstrator,
+    count=100,
+    seed_start=50_000,
+    max_attempts=20_000,
+    preferred=(),
+    grader=None,
+    *,
+    horizontal_grasp=False,
+    targets=None,
+    table_height_mm=None,
 ):
-    targets = coverage_targets(count, env.task.exclude_far_starts)
-    clearance = FRAME_OUTER_HALF_M + env.world.model.geom_size[env.world.cube_geom, 1]
+    targets = (
+        coverage_targets(count, env.task.exclude_far_starts, fixed_frame=env.task.fixed_frame)
+        if targets is None
+        else targets
+    )
+    if sum(targets.values()) != count:
+        raise ValueError("coverage quotas must sum to the requested count")
+    height = {} if table_height_mm is None else {"table_height_mm": table_height_mm}
     episodes = []
     accepted, failed = Counter(), Counter()
     previous = set(preferred)
@@ -229,7 +246,8 @@ def collect_balanced(
         (s for s in range(seed_start, seed_start + max_attempts) if s not in previous),
     )
     for seed in seeds:
-        _, info = env.reset(seed=seed)
+        _, info = env.reset(seed=seed, options=height or None)
+        clearance = FRAME_OUTER_HALF_M + env.world.model.geom_size[env.world.cube_geom, 0]
         cube, frame = info["cube_position_true_m"], info["goal_xyz_m"]
         region = coverage_bin(env.task, cube[:2], frame[:2], clearance)
         if accepted[region] >= targets[region]:
@@ -253,7 +271,7 @@ def collect_balanced(
             # Change pitch if the grasp or the landing fails, never flip camera/jaw direction.
             poses = [(p, -90) for p in (83, 90, 80, 85)]
         for pitch, roll in dict.fromkeys(poses):
-            episode = demonstrator.collect(seed, pitch=pitch, roll=roll)
+            episode = demonstrator.collect(seed, pitch=pitch, roll=roll, **height)
             if episode is not None:
                 # Demo quality only: a late command can time out before the arm rises.
                 if horizontal_grasp and retreat_rise_mm(episode) <= 0:
@@ -416,15 +434,18 @@ class ScriptedDemonstrator:
     def _fail(self, reason: str) -> None:
         self.failure_reason = reason
 
-    def collect(self, seed: int, *, pitch: float = 90, roll: float = 0) -> DemoEpisode | None:
+    def collect(
+        self, seed: int, *, pitch: float = 90, roll: float = 0, table_height_mm: int | None = None
+    ) -> DemoEpisode | None:
         try:
-            return self._collect(seed, pitch, roll)
+            return self._collect(seed, pitch, roll, table_height_mm)
         except ActionBoundsError:
             self._fail("action_bounds")
             return None
 
-    def _collect(self, seed, pitch, roll) -> DemoEpisode | None:
-        observation, reset_info = self.env.reset(seed=seed)
+    def _collect(self, seed, pitch, roll, table_height_mm) -> DemoEpisode | None:
+        options = {"table_height_mm": table_height_mm} if table_height_mm is not None else None
+        observation, reset_info = self.env.reset(seed=seed, options=options)
         self._record_initial(observation)
         if self.env.progress is not None:
             reason = self.ordered.run(pitch, roll)
@@ -436,7 +457,10 @@ class ScriptedDemonstrator:
                 reset_info,
                 {
                     "demonstrator": "fixed_jaw_clearance_ik",
-                    "demo_ik": {"grasp_pitch_deg": pitch, "roll_offset_deg": roll},
+                    "demo_ik": {
+                        "grasp_pitch_deg": pitch,
+                        "roll_offset_deg": roll,
+                    },
                     "close_at": self.ordered.close_at,
                     "close_end": self.ordered.close_end,
                     **(
@@ -560,6 +584,12 @@ class ScriptedDemonstrator:
             np.asarray(self.terminated, dtype=np.float32),
             {
                 "source": "sim",
+                **({"fixed_frame": True} if self.env.task.fixed_frame else {}),
+                **(
+                    {"demo_physics_dr": True}
+                    if self.env.dynamics is not None and self.env.actuation is not None
+                    else {}
+                ),
                 "robot_xml": self.env.task.robot_xml,
                 "placement_rule": self.env.task.placement_rule,
                 "robot_xml_sha256": self.robot_xml_sha256,
@@ -576,12 +606,21 @@ class ScriptedDemonstrator:
                 **expert,
                 **(
                     {"home_wrist_roll_deg": self.env.task.home_wrist_roll_deg}
-                    if self.env.task.home_wrist_roll_deg else {}
+                    if self.env.task.home_wrist_roll_deg
+                    else {}
                 ),
                 "control_fps": self.env.task.fps,
                 "command_history_steps": len(self.env.encoder.command_history),
                 "max_joint_delta_rad": list(self.env.control_config.max_joint_delta_rad),
                 "seed": seed,
+                **(
+                    {
+                        "table_heights_mm": list(self.env.task.table_heights_mm),
+                        "table_height_mm": reset_info["table_height_mm"],
+                    }
+                    if len(self.env.task.table_heights_mm) > 1
+                    else {}
+                ),
                 "initial_yaw_range_deg": self.env.task.initial_yaw_range_deg,
                 "reset_cube_yaw_deg": reset_info["cube_yaw_deg"],
                 "reset_frame_yaw_deg": reset_info["frame_yaw_deg"],

@@ -8,7 +8,7 @@ from config import LEGACY_PLACEMENT, LEGACY_XML, SYSID_XML
 from demos.collect import ScriptedDemonstrator
 from demos.dataset import DemoDataset, DemoError, PlacementMiss, _replay_episode
 from demos.retarget import track
-from task.env import SO101_TASK, FrameEnv
+from task.env import ARCHIVED_TASK, SO101_TASK, FrameEnv
 from task.world import ASSETS
 
 
@@ -42,7 +42,7 @@ def test_sysid_xml_changes_only_six_gain_pairs_and_preserves_the_queue():
 
 def test_retarget_records_only_actual_transitions():
     # This historical A/B isolates gain changes; keep both sides on that original goal.
-    task = replace(SO101_TASK, placement_rule=LEGACY_PLACEMENT)
+    task = replace(ARCHIVED_TASK, placement_rule=LEGACY_PLACEMENT)
     with FrameEnv(task=replace(task, robot_xml=LEGACY_XML)) as old:
         source = ScriptedDemonstrator(old).collect(50_002)
     assert source is not None

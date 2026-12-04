@@ -12,6 +12,8 @@ ORDERED_PLACEMENT = "align_pick_place_v1"
 CONTROLLED_PLACEMENT = "controlled_landing_v1"
 GOAL_DISCOUNT = 0.98
 HORIZONTAL_ROLL_OFFSET_DEG = -90.0
+FIXED_FRAME_GOAL_M = (0.176, 0.0, 0.015)  # Near table edge x=-0.024 m, mount centreline y=0.
+TABLE_HEIGHTS_MM = (0, 5, 10)
 # Render metadata fallback for older exported policies and demo caches.
 LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
 
@@ -45,25 +47,46 @@ class TaskConfig:
     episode_seconds: float = 10.0
     cube_xy_low_m: tuple[float, float] = (0.16, -0.12)
     cube_xy_high_m: tuple[float, float] = (0.30, 0.12)
-    goal_xyz_low_m: tuple[float, float, float] = (0.22, -0.04, 0.015)
-    goal_xyz_high_m: tuple[float, float, float] = (0.26, 0.04, 0.015)
+    goal_xyz_low_m: tuple[float, float, float] = FIXED_FRAME_GOAL_M
+    goal_xyz_high_m: tuple[float, float, float] = FIXED_FRAME_GOAL_M
     table_goal_height_m: float = 0.015
+    fixed_frame: bool = True
     success_radius_m: float = 0.025
     # The next three keys keep historical teacher and rollout metadata readable.
     air_goal_probability: float = 0.0
     air_goal_height_m: tuple[float, float] = (0.06, 0.20)
     min_start_goal_distance_m: float = 0.05
     goal_type: str = "frame"
-    initial_yaw_range_deg: float = 0.0  # Older checkpoints used aligned cube and frame resets.
-    robot_xml: str = SYSID_XML
-    placement_rule: str = ORDERED_PLACEMENT
+    initial_yaw_range_deg: float = 5.0  # Only the cube rotates in the fixed-frame task.
+    robot_xml: str = LEGACY_XML
+    placement_rule: str = LEGACY_PLACEMENT
     exclude_far_starts: bool = False  # Historical datasets and policies use all four sides.
-    home_wrist_roll_deg: float = 0.0  # Simulation reset; old demos and policies start at zero.
+    home_wrist_roll_deg: float = HORIZONTAL_ROLL_OFFSET_DEG
+    table_heights_mm: tuple[int, ...] = (0,)  # Historical datasets have a fixed tabletop.
 
     @classmethod
     def from_saved(cls, settings):
         # Policies written before the SysID model existed had no XML field.
-        return cls(**{"robot_xml": LEGACY_XML, "placement_rule": LEGACY_PLACEMENT, **settings})
+        defaults = (
+            {}
+            if settings.get("fixed_frame")
+            else {
+                "fixed_frame": False,
+                "home_wrist_roll_deg": 0.0,
+                "initial_yaw_range_deg": 0.0,
+                "goal_xyz_low_m": (0.22, -0.04, 0.015),
+                "goal_xyz_high_m": (0.26, 0.04, 0.015),
+            }
+        )
+        return cls(
+            **{
+                **defaults,
+                "robot_xml": LEGACY_XML,
+                "placement_rule": LEGACY_PLACEMENT,
+                **settings,
+                "table_heights_mm": tuple(settings.get("table_heights_mm", (0,))),
+            }
+        )
 
 
 @dataclass(frozen=True, slots=True)

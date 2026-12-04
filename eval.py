@@ -225,7 +225,7 @@ def evaluate_policy(policy, output: Path, episodes=100, seed=1_000_000, record_s
 def make_eval_env(policy):
     settings = dict(policy.metadata)
     task = TaskConfig.from_saved(settings["task_config"])
-    settings["task_config"] = asdict(task)
+    settings["task_config"] = json.loads(json.dumps(asdict(task)))
     settings["camera_geometry"] = saved_camera_geometry(settings["camera_geometry"])
     dr = settings.get("domain_randomization", {})
     if dr.get("latency_dr"):

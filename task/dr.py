@@ -11,6 +11,7 @@ DYNAMICS_DR_RANGES = {
     "cube_mass_scale": [0.8, 1.2],
     "contact_friction_scale": [0.75, 1.25],
 }
+BASELINE_GAIN_DR = {"kp_scale": [0.8, 1.2], "kd_scale": [0.8, 1.2]}
 ACTUATOR_DR_RANGES = {
     "arm": {"kp": [10.0, 25.0], "kd": [0.25, 2.5]},
     "gripper": {"kp": [20.0, 50.0], "kd": [1.5, 3.5]},

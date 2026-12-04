@@ -46,7 +46,9 @@ class OrderedPickPlace:
         return np.clip(np.rad2deg(q + data.qfrc_bias[w.dadr[:5]] / kp), *bounds)
 
     def send(self, delta, opening, phase):
-        action = np.r_[np.clip(delta / self.env.codec.max_delta_deg, -1, 1), opening]
+        # The horizontal policy commands four arm joints; the controller links wrist roll.
+        n = self.env.control_config.action_dim - 1
+        action = np.r_[np.clip(delta[:n] / self.env.codec.max_delta_deg[:n], -1, 1), opening]
         self.done = self.step(action.astype(np.float32), phase)
 
     def move(self, xyz, pitch, opening, phase, reached, *, wait, stable=1):
@@ -113,8 +115,7 @@ class OrderedPickPlace:
             axis = w.data.xmat[w.gripper_body].reshape(3, 3)[:, 0].copy()
             axis[2] = 0
             axis /= np.linalg.norm(axis)
-            box_axes = w.data.geom_xmat[w.cube_geom].reshape(3, 3)
-            half = np.abs(axis @ box_axes) @ w.model.geom_size[w.cube_geom]
+            half = w.object_extent_along(axis)
             tip = w.jaw_tips[0]
             return (cube - w.data.geom_xpos[tip]) @ axis - half - w.model.geom_size[tip, 0]
 
@@ -156,7 +157,7 @@ class OrderedPickPlace:
             pitch,
             HOLD,
             "lift",
-            lambda: e.progress.phase == "carry_place" and w.cube_position[2] > 0.050,
+            lambda: e.progress.phase == "carry_place" and w.cube_position[2] > w.table_z + 0.050,
             wait=10,
         ):
             return "lift"
@@ -166,7 +167,7 @@ class OrderedPickPlace:
             return target + (w.gripper_position - w.cube_position)
 
         if not self.move(
-            tcp_for_cube(np.r_[goal[:2], 0.070]),
+            tcp_for_cube(np.r_[goal[:2], w.table_z + 0.070]),
             90,
             HOLD,
             "transport",
@@ -179,7 +180,7 @@ class OrderedPickPlace:
             90,
             HOLD,
             "place",
-            lambda: w.cube_inside_frame and w.cube_position[2] < 0.028,
+            lambda: w.cube_inside_frame and w.cube_position[2] < goal[2] + 0.013,
             wait=15,
         ):
             return "lower"

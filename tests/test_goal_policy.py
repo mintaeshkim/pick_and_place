@@ -8,14 +8,16 @@ import torch
 from config import PHASE_GOAL_SPEC, SO101_GOAL_SPEC, STATE_PHASES, RLPDConfig
 from rl.policy import GoalJointPolicy, GoalNormalizer, export_teacher
 from rl.rlpd import RLPDAgent
-from task.env import SO101_CONTROL, SO101_TASK
+from task.env import ARCHIVED_TASK, SO101_CONTROL, SO101_TASK
 
 
 @pytest.mark.parametrize(("phase", "linked"), [(False, False), (True, False), (False, True)])
-def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(tmp_path, phase, linked):
+def test_exported_actor_matches_learner_with_frozen_nontrivial_normalization(
+    tmp_path, phase, linked
+):
     spec = PHASE_GOAL_SPEC if phase else SO101_GOAL_SPEC
     control = replace(SO101_CONTROL, link_wrist_to_pan=linked)
-    task = replace(SO101_TASK, home_wrist_roll_deg=-90 if linked else 0)
+    task = replace(ARCHIVED_TASK if phase else SO101_TASK, home_wrist_roll_deg=-90 if linked else 0)
     spec = replace(spec, action_dim=control.action_dim)
     observation_dim = spec.observation_dim
     config = RLPDConfig(hidden_dims=(16, 16), num_critics=2, utd_ratio=1)

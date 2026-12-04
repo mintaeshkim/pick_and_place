@@ -14,7 +14,7 @@ from task.env import FrameEnv
 
 
 def convert(source_path: Path, output: Path) -> None:
-    source = DemoSource.load(source_path, require_sysid=True)
+    source = DemoSource.load(source_path, for_training=True)
     original = json.loads(source_path.with_name("placement-audit.json").read_text())
     task = source.dataset.task_config
     if (
@@ -82,7 +82,7 @@ def convert(source_path: Path, output: Path) -> None:
         stage.mkdir()
         path = stage / "demos.npz"
         DemoDataset(tuple(episodes)).save(path)
-        digest = DemoSource.load(path, require_sysid=True).sha256
+        digest = DemoSource.load(path, for_training=True).sha256
         report = {
             "dataset_sha256": digest,
             "source_sha256": source.sha256,

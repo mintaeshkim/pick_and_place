@@ -12,6 +12,7 @@ dist/
 runs/
 # Only simulation inputs and their provenance belong in Git, not recordings or render caches.
 /data/*
+!/data/fixed-frame-cube-demos/
 !/data/sysid-40ms/
 !/data/ordered-demos/
 !/data/clearance-demos/
@@ -19,6 +20,7 @@ runs/
 !/data/three-side-controlled-demos/
 !/data/horizontal-retreat-three-side-demos/
 !/data/horizontal-linked-three-side-demos/
+!/data/horizontal-table-dr-demos/
 /data/*/*
 !/data/*/demos.npz
 !/data/*/demos.collection.json

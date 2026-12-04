@@ -10,7 +10,7 @@ import mujoco
 import numpy as np
 from numpy.typing import NDArray
 
-from config import LEGACY_XML, SYSID_XML, ControlConfig
+from config import FIXED_FRAME_GOAL_M, LEGACY_XML, SYSID_XML, ControlConfig
 from robot.control import ALL_JOINTS, HOME_POSE, JointTarget
 
 ASSETS = Path(__file__).parent / "assets"
@@ -44,14 +44,18 @@ def advance_gripper(previous, goal, increments):
 
 
 def build_model(
-    assets_dir: Path = ASSETS, robot_xml: str = SYSID_XML, *, appearance: str = SCENE_APPEARANCE
+    assets_dir: Path = ASSETS,
+    robot_xml: str = SYSID_XML,
+    *,
+    appearance: str = SCENE_APPEARANCE,
 ) -> mujoco.MjModel:
     if robot_xml not in (LEGACY_XML, SYSID_XML):
         raise ValueError(f"unknown SO-101 robot XML: {robot_xml}")
     scene = mujoco.MjSpec.from_file(str(assets_dir / "scene.xml"))
     add_cube_details(scene.body("cube"))
+    scene.site("goal").pos = FIXED_FRAME_GOAL_M
     scene.site("goal").rgba[3] = 0
-    frame = scene.worldbody.add_body(name="goal_frame")
+    frame = scene.worldbody.add_body(name="goal_frame", pos=[*FIXED_FRAME_GOAL_M[:2], 0.0])
     frame_material = (
         {"material": "goal_frame"}
         if scene.material("goal_frame") is not None
@@ -157,6 +161,7 @@ class World:
         self.cube_body = self.model.body("cube").id
         self.cube_geom = self.model.geom("cube_geom").id
         self.table_geom = self.model.geom("table").id
+        self.nominal_table_center_z = float(self.model.geom_pos[self.table_geom, 2])
         self.frame_body = self.model.body("goal_frame").id
         self.cube_qadr = self.model.joint("cube_free").qposadr[0]
         self.cube_dadr = self.model.joint("cube_free").dofadr[0]
@@ -207,6 +212,7 @@ class World:
         *,
         cube_yaw_deg: float = 0.0,
         frame_yaw_deg: float = 0.0,
+        table_offset_m: float = 0.0,
     ) -> None:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qadr] = self.to_mujoco(joint_state)
@@ -220,7 +226,9 @@ class World:
             np.sin(cube_half_yaw),
         ]
         self.model.site_pos[self.goal_site] = goal_xyz
-        self.model.body_pos[self.frame_body, :2] = goal_xyz[:2]
+        # Move the actual support and rim, never the robot mount or the camera extrinsics.
+        self.model.geom_pos[self.table_geom, 2] = self.nominal_table_center_z + table_offset_m
+        self.model.body_pos[self.frame_body] = [*goal_xyz[:2], table_offset_m]
         self.model.body_quat[self.frame_body] = [
             np.cos(frame_half_yaw),
             0,
@@ -228,6 +236,9 @@ class World:
             np.sin(frame_half_yaw),
         ]
         mujoco.mj_forward(self.model, self.data)
+        self.table_z = float(
+            self.data.geom_xpos[self.table_geom, 2] + self.model.geom_size[self.table_geom, 2]
+        )
         initial_goal = self.data.qpos[self.qadr].copy()
         self.data.ctrl[self.actuators] = initial_goal
         self.command_queues = [
@@ -371,16 +382,20 @@ class World:
 
     @property
     def cube_half_extents(self) -> NDArray:
-        rotation = self.data.geom_xmat[self.cube_geom].reshape(3, 3)
-        return np.abs(rotation) @ self.model.geom_size[self.cube_geom]
+        return self.object_extent_along(np.eye(3))
+
+    def object_extent_along(self, axes):
+        """Support distance along world axes, for the rotated cube."""
+        local = axes @ self.data.geom_xmat[self.cube_geom].reshape(3, 3)
+        size = self.model.geom_size[self.cube_geom]
+        return np.abs(local) @ size
 
     @property
     def frame_footprint(self) -> tuple[bool, bool]:
-        """Whole cube inside the opening; cube centre above the frame's outer footprint."""
+        """Whole object inside the opening; object centre above the frame's outer footprint."""
         frame_axes = self.data.xmat[self.frame_body].reshape(3, 3).T[:2]
-        cube_axes = self.data.geom_xmat[self.cube_geom].reshape(3, 3)
         offset = self.data.geom_xpos[self.cube_geom] - self.data.xpos[self.frame_body]
-        half_extents = np.abs(frame_axes @ cube_axes) @ self.model.geom_size[self.cube_geom]
+        half_extents = self.object_extent_along(frame_axes)
         xy = np.abs(frame_axes @ offset)
         return bool(np.all(xy + half_extents <= FRAME_INNER_HALF_M)), bool(
             np.all(xy <= FRAME_OUTER_HALF_M)

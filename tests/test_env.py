@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 
 from config import LEGACY_PLACEMENT, ORDERED_PLACEMENT, TaskConfig
-from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, frame_side
+from task.env import ARCHIVED_TASK, SO101_CONTROL, SO101_TASK, FrameEnv, frame_side
 from task.world import RENDER_SIZES
 
 
 def test_camera_up_home_only_changes_roll_and_initial_command():
-    task = replace(SO101_TASK, exclude_far_starts=True)
+    task = replace(ARCHIVED_TASK, exclude_far_starts=True)
     assert TaskConfig.from_saved({}).home_wrist_roll_deg == 0
     with FrameEnv(task=task) as old, FrameEnv(task=replace(task, home_wrist_roll_deg=-90)) as new:
         a, _ = old.reset(seed=60000)
@@ -19,18 +19,19 @@ def test_camera_up_home_only_changes_roll_and_initial_command():
         for key in ("achieved_goal", "desired_goal"):
             np.testing.assert_array_equal(a[key], b[key])
         np.testing.assert_array_equal(old.initial_yaws_deg, new.initial_yaws_deg)
-        np.testing.assert_allclose(new.world.joint_state() - old.world.joint_state(),
-                                   [0, 0, 0, 0, -90, 0], atol=1e-8)
+        np.testing.assert_allclose(
+            new.world.joint_state() - old.world.joint_state(), [0, 0, 0, 0, -90, 0], atol=1e-8
+        )
         np.testing.assert_allclose(new.encoder.command_history[:, 4], -90)
 
 
 def test_three_side_resets_only_replace_far_cubes():
-    task = replace(SO101_TASK, exclude_far_starts=True)
+    task = replace(ARCHIVED_TASK, exclude_far_starts=True)
     assert not TaskConfig.from_saved(
         {}
     ).exclude_far_starts  # Re-evaluate old checkpoints as trained.
     seen = set()
-    with FrameEnv() as old, FrameEnv(task=task) as new:
+    with FrameEnv(task=ARCHIVED_TASK) as old, FrameEnv(task=task) as new:
         for seed in [*range(200), *range(1_000_000, 1_000_100)]:
             _, a = old.reset(seed=seed)
             _, b = new.reset(seed=seed)
@@ -90,8 +91,8 @@ def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
             )
         yaws = np.asarray(yaws)
         assert np.all(np.abs(yaws) <= 5)
-        assert np.all(yaws.min(axis=0) < -4) and np.all(yaws.max(axis=0) > 4)
-        assert np.any(yaws[:, 0] * yaws[:, 1] < 0)
+        assert yaws[:, 0].min() < -4 and yaws[:, 0].max() > 4
+        np.testing.assert_array_equal(yaws[:, 1], 0)
         with pytest.raises(ValueError, match="outside|clear"):
             env.reset(options={"cube_xy_m": [0.30, 0], "goal_xyz_m": [0.24, 0, 0.015]})
         with pytest.raises(ValueError, match="on the table"):
@@ -121,7 +122,7 @@ def test_cube_footprint_uses_the_rotated_physical_opening() -> None:
 @pytest.mark.parametrize("rule", [LEGACY_PLACEMENT, ORDERED_PLACEMENT])
 def test_settled_cube_in_frame_terminates_only_after_lift(picked, rule) -> None:
     with FrameEnv(task=replace(SO101_TASK, placement_rule=rule)) as env:
-        env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.015]})
+        env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": env.task.goal_xyz_low_m})
         world = env.world
         cube_position = world.data.qpos[world.cube_qadr : world.cube_qadr + 3]
         env.picked = picked

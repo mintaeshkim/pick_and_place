@@ -21,7 +21,7 @@ def measure_grasp(env, demo):
         and end - start + 1 == demo.metadata["phase_steps"]["close"]
     ):
         raise ValueError(f"Invalid open/close interval in demo {seed}")
-    env.reset(seed=seed)
+    demo.reset_in(env)
     shadow = copy(w.data)
     # The ordinary env applies the recorded actions with its real controller and delay.
     # Replay those same held motor targets one physics tick at a time to catch brief touches.

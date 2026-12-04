@@ -9,7 +9,7 @@ import pytest
 
 from config import LEGACY_PLACEMENT, ORDERED_PLACEMENT, STATE_PHASES
 from demos.dataset import DemoDataset, DemoError, DemoSource, audit_stages, verified_stage_demos
-from task.env import FrameEnv
+from task.env import ARCHIVED_TASK, FrameEnv
 from task.stages import PlacementProgress, grasp_windows
 
 
@@ -28,7 +28,7 @@ def test_phase_demo_replay_appends_only_the_live_phase_to_each_observation():
     expected[row["aligned_at"] :] = 1
     expected[row["lifted_at"] :] = 2
     np.testing.assert_array_equal(tagged.observations[:, 37:], np.eye(3)[expected])
-    with FrameEnv(observe_phase=True) as env:
+    with FrameEnv(task=ARCHIVED_TASK, observe_phase=True) as env:
         np.testing.assert_array_equal(tagged.for_replay(env).observations, tagged.observations)
         with pytest.raises(DemoError, match="observation width"):
             plain.for_replay(env)
@@ -37,7 +37,10 @@ def test_phase_demo_replay_appends_only_the_live_phase_to_each_observation():
 def test_phase_resets_on_retry_without_changing_the_underlying_transition():
     old = DemoDataset.load(Path(__file__).resolve().parents[1] / "data/sysid-40ms/demos.npz")
     demo = next(ep for ep in old.episodes if ep.metadata["seed"] == 50_001)
-    with FrameEnv() as baseline, FrameEnv(observe_phase=True) as tagged:
+    with (
+        FrameEnv(task=ARCHIVED_TASK) as baseline,
+        FrameEnv(task=ARCHIVED_TASK, observe_phase=True) as tagged,
+    ):
         baseline.reset(seed=50_001)
         obs, _ = tagged.reset(seed=50_001)
         assert tagged.observation_space.contains(obs)
@@ -160,7 +163,10 @@ def test_legacy_success_labels_are_not_training_positives_without_physical_repla
     selected = tuple(d for d in original.dataset.episodes if d.metadata["seed"] in (50_022, 50_031))
     source = replace(original, dataset=DemoDataset(selected))
     assert source.dataset.task_config.placement_rule == LEGACY_PLACEMENT
-    with FrameEnv() as env, pytest.raises(DemoError, match="before using its labels"):
+    with (
+        FrameEnv(task=ARCHIVED_TASK) as env,
+        pytest.raises(DemoError, match="before using its labels"),
+    ):
         selected[0].for_replay(env)
     verified, report = audit_stages(source)
     assert [d.metadata["seed"] for d in verified] == [50_022]
@@ -179,7 +185,7 @@ def test_legacy_success_labels_are_not_training_positives_without_physical_repla
 
 
 def test_extra_observations_do_not_advance_gates_or_mask_the_gripper_command():
-    with FrameEnv() as env:
+    with FrameEnv(task=ARCHIVED_TASK) as env:
         obs, info = env.reset(seed=42)
         assert info["task_phase"] == "align" and obs["observation"].shape == (37,)
         env.progress.align_ticks = 1
