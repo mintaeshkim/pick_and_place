@@ -1,0 +1,394 @@
+{
+  "policy": "RGB 870k",
+  "evaluation_seeds": [
+    1000000,
+    1000099
+  ],
+  "training_seed": 0,
+  "num_envs": 8,
+  "demonstrations": {
+    "count": 100,
+    "transitions": 21502,
+    "reset_seed_start": 50000,
+    "per_side": 25,
+    "render_cache_files": {
+      "state.npz": "04733bae8dfecb820667d15be787cb417222da20017f877d874768151b96c5b9",
+      "rgb.npy": "08aac4a823f7e7d35089d8dde895a0b2187fb7cb41bc8dd32062f8abf66a2f96",
+      "proprio.npy": "094d288b89db550b96a1f4e5f25db84acc6e95babdee12f7fb10769233c64378",
+      "depth.npy": "ef32f00d144c5f3ed37e485f8281a351e4f8e04bccafbb2569935a2e5350f48f"
+    }
+  },
+  "stages": {
+    "state": {
+      "agent": {
+        "hidden_dims": [
+          256,
+          256
+        ],
+        "gamma": 0.98,
+        "tau": 0.005,
+        "actor_lr": 0.0003,
+        "critic_lr": 0.0003,
+        "alpha_lr": 0.0003,
+        "initial_alpha": 0.2,
+        "target_entropy": null,
+        "log_std_min": -5,
+        "log_std_max": 2,
+        "num_critics": 10,
+        "target_subset_size": 2,
+        "utd_ratio": 4
+      },
+      "training": {
+        "total_steps": 500000,
+        "replay_capacity": 1000000,
+        "future_k": 0,
+        "batch_size": 256,
+        "random_steps": 5000,
+        "update_after": 5000,
+        "updates_per_step": 1,
+        "checkpoint_interval": 5000,
+        "evaluation_interval": 5000,
+        "evaluation_episodes": 100,
+        "seed": 0
+      },
+      "best": {
+        "step": 215000,
+        "episodes": 100,
+        "success_rate": 1,
+        "mean_final_distance_m": 0.013148905341513455,
+        "mean_return": -60.44446823782274,
+        "mean_reward_offset_sum": -1.2044682378227312,
+        "lift_success_rate": 1
+      }
+    },
+    "rgb": {
+      "agent": {
+        "hidden_dims": [
+          256,
+          256
+        ],
+        "gamma": 0.98,
+        "tau": 0.005,
+        "actor_lr": 0.0003,
+        "critic_lr": 0.0003,
+        "alpha_lr": 0.0003,
+        "initial_alpha": 0.2,
+        "target_entropy": null,
+        "log_std_min": -5,
+        "log_std_max": 2,
+        "num_critics": 10,
+        "target_subset_size": 2,
+        "utd_ratio": 1
+      },
+      "training": {
+        "total_steps": 1000000,
+        "replay_capacity": 50000,
+        "future_k": 0,
+        "batch_size": 256,
+        "random_steps": 5000,
+        "update_after": 5000,
+        "updates_per_step": 1,
+        "checkpoint_interval": 5000,
+        "evaluation_interval": 10000,
+        "evaluation_episodes": 100,
+        "seed": 0
+      },
+      "teacher": {
+        "teacher_step": 215000,
+        "sha256": "93629befa51c1225f615bb676ae98992375d301e735727fc037d5a294e5d2562",
+        "initial_weight": 1,
+        "decay_start": 0,
+        "decay_end": null
+      },
+      "best": {
+        "step": 870000,
+        "episodes": 100,
+        "success_rate": 0.97,
+        "mean_final_distance_m": 0.015774024927522987,
+        "mean_return": -75.64250388093136,
+        "mean_reward_offset_sum": -1.462503880931345,
+        "lift_success_rate": 0.97
+      }
+    }
+  },
+  "environment": {
+    "scene": "vision",
+    "render_config": {
+      "msaa_samples": 4,
+      "shadows": true,
+      "appearance": "white-lego-v3"
+    },
+    "cameras": {
+      "wrist": {
+        "render_size": [
+          360,
+          640
+        ],
+        "fovy_deg": 73.5
+      },
+      "external": {
+        "render_size": [
+          480,
+          640
+        ],
+        "fovy_deg": 43.2,
+        "height_m": 0.42
+      }
+    },
+    "camera_order": [
+      "wrist",
+      "external"
+    ],
+    "rgb_shape": [
+      2,
+      3,
+      90,
+      160
+    ],
+    "proprio_dim": 18,
+    "external_depth": null,
+    "task": {
+      "fps": 25,
+      "episode_seconds": 10,
+      "cube_xy_low_m": [
+        0.16,
+        -0.12
+      ],
+      "cube_xy_high_m": [
+        0.3,
+        0.12
+      ],
+      "goal_xyz_low_m": [
+        0.22,
+        -0.04,
+        0.015
+      ],
+      "goal_xyz_high_m": [
+        0.26,
+        0.04,
+        0.015
+      ],
+      "air_goal_probability": 0,
+      "air_goal_height_m": [
+        0.06,
+        0.2
+      ],
+      "table_goal_height_m": 0.015,
+      "min_start_goal_distance_m": 0.05,
+      "success_radius_m": 0.025,
+      "goal_type": "frame",
+      "initial_yaw_range_deg": 5
+    },
+    "goal": {
+      "observation_dim": 37,
+      "goal_dim": 3,
+      "action_dim": 6,
+      "horizon": 250,
+      "success_radius": 0.025,
+      "terminal_success": true
+    },
+    "control": {
+      "fps": 25,
+      "max_joint_delta_rad": [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "max_cartesian_velocity_m_s": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "ik_damping": 0.01,
+      "ik_iterations": 24,
+      "ik_tolerance_m": 0.001,
+      "ik_step_limit_deg": 12,
+      "minimum_gripper_pitch_deg": 35,
+      "preferred_gripper_pitch_deg": 90,
+      "preferred_gripper_roll_offset_deg": 0,
+      "joint_min_deg": [
+        -110,
+        -100,
+        -96.8,
+        -95,
+        -157
+      ],
+      "joint_max_deg": [
+        110,
+        100,
+        96.8,
+        95,
+        163
+      ],
+      "max_velocity_deg_s": [
+        60,
+        60,
+        60,
+        60,
+        90
+      ],
+      "max_acceleration_deg_s2": [
+        180,
+        180,
+        180,
+        180,
+        270
+      ],
+      "joint_command_latency_s": [
+        0.04,
+        0.04,
+        0.04,
+        0.04,
+        0.04
+      ],
+      "gripper_command_latency_s": 0.04,
+      "gripper_min": 0,
+      "gripper_max": 100,
+      "table_clearance_m": 0.003,
+      "finger_table_clearance_m": 0.0005,
+      "path_samples": 8,
+      "safety_scale_steps": 8,
+      "workspace_low_m": [
+        0.05,
+        -0.28,
+        0.005
+      ],
+      "workspace_high_m": [
+        0.4,
+        0.28,
+        0.45
+      ],
+      "joint_delta_reference": "command"
+    },
+    "action_mode": "joint_delta_command+absolute_gripper",
+    "visual_dr": {
+      "camera_translation_m": {
+        "wrist": [
+          0.005,
+          0.005,
+          0.005
+        ],
+        "external": [
+          0.03,
+          0.03,
+          0.02
+        ]
+      },
+      "camera_rotation_deg": {
+        "wrist": [
+          4,
+          4,
+          4
+        ],
+        "external": [
+          8,
+          8,
+          4
+        ]
+      },
+      "camera_fovy_deg": {
+        "wrist": 3,
+        "external": 4
+      },
+      "light_scale": [
+        0.9,
+        1.1
+      ],
+      "rgb_gain": [
+        0.9,
+        1.1
+      ]
+    },
+    "dynamics_dr": {
+      "cube_mass_scale": [
+        0.8,
+        1.2
+      ],
+      "contact_friction_scale": [
+        0.75,
+        1.25
+      ],
+      "nominal_cube_mass_kg": 0.014
+    },
+    "actuator_dr": {
+      "kp_scale": [
+        0.8,
+        1.2
+      ],
+      "kd_scale": [
+        0.8,
+        1.2
+      ],
+      "nominal_kp": [
+        250,
+        250,
+        250,
+        250,
+        250,
+        250
+      ],
+      "nominal_kd": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ]
+    },
+    "latency_dr": null,
+    "reward": {
+      "command_change_weight": 0.05,
+      "command_change_scale": [
+        5.729577951308233,
+        5.729577951308233,
+        5.729577951308233,
+        5.729577951308233,
+        5.729577951308233,
+        50
+      ],
+      "definition": "goal_reward - weight * sum((issued_target_change / scale)**2)"
+    }
+  },
+  "sha256": {
+    "data/deployment/visual_actor_870000_placement97pct.pt": "975ed67923a6f7fae0438c5b8e8d90e25fa917e11510a6fa3c7b1680eb9a1daa",
+    "data/deployment/state_teacher_215000.pt": "93629befa51c1225f615bb676ae98992375d301e735727fc037d5a294e5d2562",
+    "data/so101-dr-from-scratch/demos.npz": "f36c93c4439e1b0c4bfc4b2ab746b16d7561edb968538d37531b61c87bc35022",
+    "task/assets/robotstudio_so101/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "task/assets/robotstudio_so101/assets/base_motor_holder_so101_v1.stl": "8cd2f241037ea377af1191fffe0dd9d9006beea6dcc48543660ed41647072424",
+    "task/assets/robotstudio_so101/assets/base_so101_v2.stl": "bb12b7026575e1f70ccc7240051f9d943553bf34e5128537de6cd86fae33924d",
+    "task/assets/robotstudio_so101/assets/fixed_jaw_inner_black.stl": "10b708226624a404846050e884d95f777e297b51900a9b403547dfa878e5fd68",
+    "task/assets/robotstudio_so101/assets/motor_holder_so101_base_v1.stl": "31242ae6fb59d8b15c66617b88ad8e9bded62d57c35d11c0c43a70d2f4caa95b",
+    "task/assets/robotstudio_so101/assets/motor_holder_so101_wrist_v1.stl": "887f92e6013cb64ea3a1ab8675e92da1e0beacfd5e001f972523540545e08011",
+    "task/assets/robotstudio_so101/assets/moving_jaw_inner_black.stl": "8e761484c2d5f35b51827e9e30e77aac5f283daa0c3cf13469b9c4cbaa50178a",
+    "task/assets/robotstudio_so101/assets/moving_jaw_so101_gripper_part0_v1.stl": "3a92e115d1934d4c45cff808c4eff2ea10361a137a7f89940033a1f8a821b88c",
+    "task/assets/robotstudio_so101/assets/moving_jaw_so101_gripper_part1_v1.stl": "d10f6c671d26f62988ec95efee9370a0657b5833b3c5f8aad59fd69a87ef2aee",
+    "task/assets/robotstudio_so101/assets/moving_jaw_so101_gripper_v1.stl": "e8a5dc040b98e27453a5b74f9087d1dbca14589cf9a17c4de7868d5ab98413cd",
+    "task/assets/robotstudio_so101/assets/moving_jaw_so101_v1.stl": "785a9dded2f474bc1d869e0d3dae398a3dcd9c0c345640040472210d2861fa9d",
+    "task/assets/robotstudio_so101/assets/rotation_pitch_so101_v1.stl": "9be900cc2a2bf718102841ef82ef8d2873842427648092c8ed2ca1e2ef4ffa34",
+    "task/assets/robotstudio_so101/assets/sts3215_03a_no_horn_v1.stl": "75ef3781b752e4065891aea855e34dc161a38a549549cd0970cedd07eae6f887",
+    "task/assets/robotstudio_so101/assets/sts3215_03a_v1.stl": "a37c871fb502483ab96c256baf457d36f2e97afc9205313d9c5ab275ef941cd0",
+    "task/assets/robotstudio_so101/assets/under_arm_so101_v1.stl": "d01d1f2de365651dcad9d6669e94ff87ff7652b5bb2d10752a66a456a86dbc71",
+    "task/assets/robotstudio_so101/assets/upper_arm_so101_v1.stl": "475056e03a17e71919b82fd88ab9a0b898ab50164f2a7943652a6b2941bb2d4f",
+    "task/assets/robotstudio_so101/assets/waveshare_mounting_plate_so101_v2.stl": "e197e24005a07d01bbc06a8c42311664eaeda415bf859f68fa247884d0f1a6e9",
+    "task/assets/robotstudio_so101/assets/wrist_roll_follower_so101_camera_mount.stl": "58c457b33a26d9c9bb337aa351173e7123f84719a93f486541adef6eba57ae21",
+    "task/assets/robotstudio_so101/assets/wrist_roll_follower_so101_gripper_part0_v1.stl": "370eb470a6ab48b08febcaeb5274d2bcc91246692532ce12c795fb82977def72",
+    "task/assets/robotstudio_so101/assets/wrist_roll_follower_so101_v1.stl": "4b17b410a12d64ec39554abc3e8054d8a97384b2dc4a8d95a5ecb2a93670f5f4",
+    "task/assets/robotstudio_so101/assets/wrist_roll_pitch_so101_v2.stl": "6c7ec5525b4d8b9e397a30ab4bb0037156a5d5f38a4adf2c7d943d6c56eda5ae",
+    "task/assets/robotstudio_so101/so101.xml": "8a52ff64781732eaff8c4063f120d685db7d3da7d0c16590c953f3dda36e5c3c",
+    "task/assets/scene.xml": "d8c226ac38e57915963b822f42856a63f18445909051a884d02eb365fb97cc8f"
+  },
+  "original_training_checkpoints": {
+    "state_sha256": "2a499cba331823767136de1e8a51b6147c8ddf0dbaac2719028c6b9c49549fd3",
+    "rgb_sha256": "b82e6b2da5b140eeed31c94fb72576e71f00bcbb00e247c8dd166709b1dcb471"
+  },
+  "release_assets_sha256": {
+    "original-demo-views.tar.gz": "05521de9db1327b9901fbf164fa50cb5c0ecd9b4b8c16149a08c24c3b4eddf71",
+    "training-state-source.tar.gz": "d2e8fff08bf00d7962ac85623d62a7182a82ed4729391f233e6dbd3efd9656f9",
+    "training-visual-source.tar.gz": "7cbdeaac480369e7d3a1da249f4a3d6620956cf50a430666a196f95ef89622be",
+    "state_215k_training.pt.gz": "1479c9be5d85024640db1eef709a0e205bf10425d4f49c6eb97be0dd8c9ae141",
+    "rgb_870k_training.pt.gz": "d2399979c1702927a482bc61e422645cd166cc20b6f48a81a3643c645831ffba"
+  }
+}

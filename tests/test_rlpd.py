@@ -46,9 +46,10 @@ def test_batched_critics_match_independent_layernorm_networks() -> None:
     torch.testing.assert_close(critic.layers[-1].bias.grad[:, 0, 0], torch.tensor([7.0, 0.0, 7.0]))
 
 
-def test_rlpd_updates_critic_actor_and_temperature_once() -> None:
+@pytest.mark.parametrize("ratio", (1, 4))
+def test_rlpd_critic_utd_actor_and_temperature_once(ratio) -> None:
     torch.manual_seed(0)
-    config = RLPDConfig(hidden_dims=(16, 16), num_critics=4, utd_ratio=1)
+    config = RLPDConfig(hidden_dims=(16, 16), num_critics=4, utd_ratio=ratio)
     agent = RLPDAgent(5, 2, config)
     batch = {
         "state": torch.randn(8, 5),
@@ -59,8 +60,8 @@ def test_rlpd_updates_critic_actor_and_temperature_once() -> None:
     }
     metrics = agent.update(batch)
     assert all(np.isfinite(value) for value in metrics.values())
-    assert (agent.critic_updates, agent.actor_updates) == (1, 1)
-    assert {s["step"].item() for s in agent.critic_optimizer.state.values()} == {1}
+    assert (agent.critic_updates, agent.actor_updates) == (ratio, 1)
+    assert {s["step"].item() for s in agent.critic_optimizer.state.values()} == {ratio}
     assert {s["step"].item() for s in agent.actor_optimizer.state.values()} == {1}
     assert agent.alpha_optimizer.state[agent.log_alpha]["step"].item() == 1
 
@@ -98,14 +99,17 @@ def episode(tag: float, goal: float, horizon: int = 4) -> GoalEpisode:
     )
 
 
-def test_mixed_batch_has_online_prefix_fixed_goals_and_recorded_costs():
+@pytest.mark.parametrize("ratio", (1, 4))
+def test_mixed_batch_has_online_prefix_fixed_goals_and_recorded_costs(ratio):
     online, demo = [ReplayBuffer(2, 1, 1, 4, 4, seed=i) for i in range(2)]
     online.add_episode(replace(episode(2, 10), reward_offsets=np.full(4, -0.125)))
     demo.add_episode(replace(episode(-2, 20), reward_offsets=np.full(4, -0.25)))
-    batch = sample_goal_batch(online, demo, 8, torch.device("cpu"))
-    torch.testing.assert_close(batch["state"][:, 0], torch.tensor([2.0] * 4 + [-2.0] * 4))
+    batch = sample_goal_batch(online, demo, 8, torch.device("cpu"), ratio)
+    torch.testing.assert_close(batch["state"][:, 0], torch.tensor(([2.0] * 4 + [-2.0] * 4) * ratio))
     assert (batch["state"][:, -1] == 99).all()
-    torch.testing.assert_close(batch["reward"][:, 0], torch.tensor([-1.125] * 4 + [-1.25] * 4))
+    torch.testing.assert_close(
+        batch["reward"][:, 0], torch.tensor(([-1.125] * 4 + [-1.25] * 4) * ratio)
+    )
 
 
 def test_placement_replay_samples_only_recorded_steps_and_terminal_rewards():
@@ -207,26 +211,10 @@ class TinyGoalEnv(gym.Env):
 
 
 @pytest.mark.parametrize("include_lift", [True, False])
-def test_best_checkpoint_only_replaces_perfect_ties_across_resume(
+def test_best_checkpoint_uses_lift_to_break_placement_ties_across_resume(
     tmp_path, monkeypatch, include_lift
 ):
-    scores = iter(
-        [
-            (0.8, 0.9),
-            (0.8, 0.95),
-            (0.8, 0.93),
-            (0.79, 1.0),
-            (0.8, 0.95),
-            (0.8, 0.96),
-            (1.0, 0.99),
-            (1.0, 0.99),
-            (1.0, 1.0),  # First perfect checkpoint; resume from here.
-            (1.0, 1.0),
-            (0.99, 1.0),
-            (1.0, 1.0),
-            (1.0, 0.99),
-        ]
-    )
+    scores = iter([(0.8, 0.9), (0.8, 0.95), (0.8, 0.93), (0.79, 1.0), (0.8, 0.95), (0.8, 0.96)])
     saved_steps = []
     save = loop._save_checkpoint
 
@@ -246,11 +234,11 @@ def test_best_checkpoint_only_replaces_perfect_ties_across_resume(
     monkeypatch.setattr(loop, "evaluate_goal_env", evaluate)
     spec = GoalSpec(observation_dim=2, goal_dim=1, action_dim=1, horizon=4)
     config = TrainingConfig(
-        total_steps=36,
+        total_steps=16,
         replay_capacity=32,
         batch_size=2,
-        random_steps=52,
-        update_after=52,
+        random_steps=24,
+        update_after=24,
         checkpoint_interval=4,
         evaluation_interval=4,
         evaluation_episodes=1,
@@ -260,23 +248,23 @@ def test_best_checkpoint_only_replaces_perfect_ties_across_resume(
     checkpoint = train_loop(
         lanes, TinyGoalEnv(), agent, spec, tmp_path, config, demonstrations=[episode(-2, 0)]
     )
-    assert saved_steps == ([4, 8, 24, 28, 36] if include_lift else [4, 28])
+    assert saved_steps == ([4, 8] if include_lift else [4])
     train_loop(
         lanes,
         TinyGoalEnv(),
         agent,
         spec,
         tmp_path,
-        replace(config, total_steps=52),
+        replace(config, total_steps=24),
         resume=checkpoint,
         demonstrations=[episode(-2, 0)],
     )
-    assert saved_steps == ([4, 8, 24, 28, 36, 40, 48] if include_lift else [4, 28])
+    assert saved_steps == ([4, 8, 24] if include_lift else [4])
     best = json.loads((tmp_path / "best_evaluation.json").read_text())
     assert best["step"] == saved_steps[-1]
-    assert best["success_rate"] == 1.0
+    assert best["success_rate"] == 0.8
     if include_lift:
-        assert best["lift_success_rate"] == 1.0
+        assert best["lift_success_rate"] == 0.96
 
 
 @pytest.mark.parametrize("visual", [False, True])

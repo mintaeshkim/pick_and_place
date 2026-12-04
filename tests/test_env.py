@@ -5,49 +5,8 @@ import mujoco
 import numpy as np
 import pytest
 
-from config import LEGACY_PLACEMENT, ORDERED_PLACEMENT, TaskConfig
-from task.env import ARCHIVED_TASK, SO101_CONTROL, SO101_TASK, FrameEnv, frame_side
+from task.env import SO101_CONTROL, FrameEnv
 from task.world import RENDER_SIZES
-
-
-def test_camera_up_home_only_changes_roll_and_initial_command():
-    task = replace(ARCHIVED_TASK, exclude_far_starts=True)
-    assert TaskConfig.from_saved({}).home_wrist_roll_deg == 0
-    with FrameEnv(task=task) as old, FrameEnv(task=replace(task, home_wrist_roll_deg=-90)) as new:
-        a, _ = old.reset(seed=60000)
-        b, _ = new.reset(seed=60000)
-        for key in ("achieved_goal", "desired_goal"):
-            np.testing.assert_array_equal(a[key], b[key])
-        np.testing.assert_array_equal(old.initial_yaws_deg, new.initial_yaws_deg)
-        np.testing.assert_allclose(
-            new.world.joint_state() - old.world.joint_state(), [0, 0, 0, 0, -90, 0], atol=1e-8
-        )
-        np.testing.assert_allclose(new.encoder.command_history[:, 4], -90)
-
-
-def test_three_side_resets_only_replace_far_cubes():
-    task = replace(ARCHIVED_TASK, exclude_far_starts=True)
-    assert not TaskConfig.from_saved(
-        {}
-    ).exclude_far_starts  # Re-evaluate old checkpoints as trained.
-    seen = set()
-    with FrameEnv(task=ARCHIVED_TASK) as old, FrameEnv(task=task) as new:
-        for seed in [*range(200), *range(1_000_000, 1_000_100)]:
-            _, a = old.reset(seed=seed)
-            _, b = new.reset(seed=seed)
-            goal = a["goal_xyz_m"]
-            np.testing.assert_array_equal(goal, b["goal_xyz_m"])
-            np.testing.assert_array_equal(old.initial_yaws_deg, new.initial_yaws_deg)
-            cube, selected = a["cube_position_true_m"], b["cube_position_true_m"]
-            side = frame_side(cube, goal)
-            seen.add(side)
-            assert frame_side(selected, goal) != "far"
-            if side == "far":
-                with pytest.raises(ValueError, match="beyond the frame"):
-                    new.reset(seed=seed, options={"cube_xy_m": cube[:2], "goal_xyz_m": goal})
-            else:
-                np.testing.assert_array_equal(cube, selected)
-    assert seen == {"base", "far", "+y", "-y"}
 
 
 def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
@@ -91,8 +50,8 @@ def test_frame_has_an_open_center_and_cube_starts_outside() -> None:
             )
         yaws = np.asarray(yaws)
         assert np.all(np.abs(yaws) <= 5)
-        assert yaws[:, 0].min() < -4 and yaws[:, 0].max() > 4
-        np.testing.assert_array_equal(yaws[:, 1], 0)
+        assert np.all(yaws.min(axis=0) < -4) and np.all(yaws.max(axis=0) > 4)
+        assert np.any(yaws[:, 0] * yaws[:, 1] < 0)
         with pytest.raises(ValueError, match="outside|clear"):
             env.reset(options={"cube_xy_m": [0.30, 0], "goal_xyz_m": [0.24, 0, 0.015]})
         with pytest.raises(ValueError, match="on the table"):
@@ -119,16 +78,12 @@ def test_cube_footprint_uses_the_rotated_physical_opening() -> None:
 
 
 @pytest.mark.parametrize("picked", [False, True])
-@pytest.mark.parametrize("rule", [LEGACY_PLACEMENT, ORDERED_PLACEMENT])
-def test_settled_cube_in_frame_terminates_only_after_lift(picked, rule) -> None:
-    with FrameEnv(task=replace(SO101_TASK, placement_rule=rule)) as env:
-        env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": env.task.goal_xyz_low_m})
+def test_settled_cube_in_frame_terminates_only_after_lift(picked) -> None:
+    with FrameEnv() as env:
+        env.reset(options={"cube_xy_m": [0.24, 0.10], "goal_xyz_m": [0.24, 0, 0.015]})
         world = env.world
         cube_position = world.data.qpos[world.cube_qadr : world.cube_qadr + 3]
         env.picked = picked
-        if env.progress and picked:
-            env.progress.phase, env.progress.lifted_at = "carry_place", 1
-            env.progress.carried = True
         cube_position[:] = env.goal_xyz + [0, 0.045, 0]
         mujoco.mj_forward(world.model, world.data)
         assert any(

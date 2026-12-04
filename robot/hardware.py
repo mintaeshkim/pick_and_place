@@ -11,7 +11,7 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
-from config import HORIZONTAL_ROLL_OFFSET_DEG, ControlConfig
+from config import ControlConfig
 from robot.control import ALL_JOINTS, HOME_POSE, JointAction, JointTargetController
 
 HOME_MAX_TRAVEL_DEG = 45
@@ -87,8 +87,6 @@ def home_robot(
         if not control.joint_min_deg[4] <= wrist_roll_deg <= control.joint_max_deg[4]:
             raise ValueError("Wrist home is outside the configured joint limits")
         goal[4] = wrist_roll_deg
-    elif control.link_wrist_to_pan:
-        goal[4] = goal[0] + HORIZONTAL_ROLL_OFFSET_DEG
     report = {} if report is None else report  # Preserve partial progress on a fault.
     report.update(status="starting", target=goal.tolist(), commands_sent=0)
     started = clock()
@@ -254,39 +252,3 @@ class LeRobotSO101:
 
     def __exit__(self, *_: object) -> None:
         self.close()
-
-
-class LeRobotLeader:
-    """A calibrated, torque-free input device. It is never given a target."""
-
-    def __init__(self, port, leader_id):
-        from lerobot.teleoperators.so_leader import SO101Leader, SO101LeaderConfig
-
-        self.arm = SO101Leader(
-            SO101LeaderConfig(
-                port=port,
-                id=leader_id,
-                use_degrees=True,
-                calibration_dir=_sudo_calibration_dir("teleoperators/so_leader"),
-            )
-        )
-
-    def __enter__(self):
-        if not self.arm.calibration_fpath.is_file():
-            raise FileNotFoundError(f"Calibrate the leader first: {self.arm.calibration_fpath}")
-        try:
-            self.arm.connect(calibrate=False)
-            if not self.arm.is_calibrated:
-                raise RuntimeError("Motor calibration does not match the saved leader calibration.")
-        except BaseException:
-            self.__exit__()
-            raise
-        return self
-
-    def read(self):
-        pose = self.arm.get_action()
-        return np.array([pose[f"{j}.pos"] for j in ALL_JOINTS], dtype=float)
-
-    def __exit__(self, *_):
-        if self.arm.is_connected:
-            self.arm.disconnect()

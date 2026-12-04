@@ -10,22 +10,15 @@ MUJOCO_LOG.TXT
 build/
 dist/
 runs/
-# Only simulation inputs and their provenance belong in Git, not recordings or render caches.
+# Publish only the 870k recipe. Local recordings, older weights and render caches stay private.
 /data/*
-!/data/fixed-frame-cube-demos/
-!/data/sysid-40ms/
-!/data/ordered-demos/
-!/data/clearance-demos/
-!/data/controlled-placement-demos/
-!/data/three-side-controlled-demos/
-!/data/horizontal-retreat-three-side-demos/
-!/data/horizontal-linked-three-side-demos/
-!/data/horizontal-table-dr-demos/
+!/data/so101-dr-from-scratch/
+!/data/deployment/
 /data/*/*
-!/data/*/demos.npz
-!/data/*/demos.collection.json
-!/data/*/placement-audit.json
-!/data/horizontal-retreat-three-side-demos/retreat-audit.json
+!/data/so101-dr-from-scratch/demos.npz
+!/data/so101-dr-from-scratch/demos.collection.json
+!/data/deployment/visual_actor_870000_placement97pct.pt
+!/data/deployment/state_teacher_215000.pt
 /reports/
 /media/
 /.github/*

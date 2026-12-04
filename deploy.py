@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 import torch
 
-from config import COMMAND_HISTORY_STEPS, ControlConfig
+from config import COMMAND_HISTORY_STEPS, DEFAULT_POLICY, ControlConfig
 from rl.policy import VisionJointPolicy
 from robot.cameras import DEFAULT_EXTERNAL, WRIST_MODEL, RGBCamera, mac_usb_cameras, wrist_source
 from robot.cameras import check_frame_ages as _check_ages
@@ -26,7 +26,6 @@ from task.observations import CAMERAS, resize_rgb
 
 STOP_MESSAGE = "Command transmission stopped; servo torque is retained on disconnect."
 ROOT = Path(__file__).resolve().parent
-DEFAULT_POLICY = ROOT / "data/deployment/visual_actor_870000_placement97pct.pt"
 CHECK_STEPS = 125
 SHORT_MOTION_STEPS = {"test": 25, "diagnose": 50}
 

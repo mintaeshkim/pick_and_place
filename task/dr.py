@@ -11,10 +11,9 @@ DYNAMICS_DR_RANGES = {
     "cube_mass_scale": [0.8, 1.2],
     "contact_friction_scale": [0.75, 1.25],
 }
-BASELINE_GAIN_DR = {"kp_scale": [0.8, 1.2], "kd_scale": [0.8, 1.2]}
 ACTUATOR_DR_RANGES = {
-    "arm": {"kp": [10.0, 25.0], "kd": [0.25, 2.5]},
-    "gripper": {"kp": [20.0, 50.0], "kd": [1.5, 3.5]},
+    "kp_scale": [0.8, 1.2],
+    "kd_scale": [0.8, 1.2],
 }
 VISUAL_DR_RANGES = {
     "camera_translation_m": {"wrist": [0.005] * 3, "external": [0.030, 0.030, 0.020]},
@@ -53,25 +52,15 @@ class CubeDynamicsRandomization:
 
 
 class ActuatorRandomization:
-    def __init__(self, world: World, ranges: dict = ACTUATOR_DR_RANGES):
+    def __init__(self, world: World):
         self.model = world.model
         self.ids = world.actuators
-        self.ranges = ranges
         self.nominal_kp = self.model.actuator_gainprm[self.ids, 0].copy()
         self.nominal_kd = -self.model.actuator_biasprm[self.ids, 2].copy()
-        if "kp_scale" not in ranges:
-            # Five arm joints followed by the gripper, in command order.
-            groups = [ranges["arm"]] * 5 + [ranges["gripper"]]
-            self.kp_bounds = np.array([group["kp"] for group in groups]).T
-            self.kd_bounds = np.array([group["kd"] for group in groups]).T
 
     def reset(self, rng: np.random.Generator) -> None:
-        if "kp_scale" in self.ranges:  # Published checkpoints: preserve their exact seeded draws.
-            kp = self.nominal_kp * rng.uniform(*self.ranges["kp_scale"], size=self.ids.size)
-            kd = self.nominal_kd * rng.uniform(*self.ranges["kd_scale"], size=self.ids.size)
-        else:
-            kp = rng.uniform(*self.kp_bounds)
-            kd = rng.uniform(*self.kd_bounds)
+        kp = self.nominal_kp * rng.uniform(*ACTUATOR_DR_RANGES["kp_scale"], size=self.ids.size)
+        kd = self.nominal_kd * rng.uniform(*ACTUATOR_DR_RANGES["kd_scale"], size=self.ids.size)
         self.model.actuator_gainprm[self.ids, 0] = kp
         self.model.actuator_biasprm[self.ids, 1] = -kp
         self.model.actuator_biasprm[self.ids, 2] = -kd
