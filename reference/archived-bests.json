@@ -1,0 +1,212 @@
+[
+  {
+    "run": "asymmetric-mask-rgb-815k-20261127.vgsA47/rgb",
+    "step": 1990000,
+    "lift": 0.87,
+    "placement": 0.71
+  },
+  {
+    "run": "asymmetric-mask-rgb-815k-20261127.vgsA47/teacher",
+    "step": 815000,
+    "lift": 1,
+    "placement": 0.99
+  },
+  {
+    "run": "asymmetric-rgb-815k-20261127.KaqAWl/rgb",
+    "step": 1820000,
+    "lift": 0.88,
+    "placement": 0.76
+  },
+  {
+    "run": "asymmetric-rgb-815k-20261127.KaqAWl/teacher",
+    "step": 815000,
+    "lift": 1,
+    "placement": 0.99
+  },
+  {
+    "run": "bootstrap-goalmask-20261127.ndjnzp/guided/state",
+    "step": 815000,
+    "lift": 1,
+    "placement": 0.99
+  },
+  {
+    "run": "detached-rgb-critic-2m-20261129.hd6D87/rgb",
+    "step": 1490000,
+    "lift": 0.91,
+    "placement": 0.76
+  },
+  {
+    "run": "detached-rgb-finger-critic-2m-20261129.8YJGj2/rgb",
+    "step": 1890000,
+    "lift": 0.86,
+    "placement": 0.7
+  },
+  {
+    "run": "direct-goalmask-20261126.UesYFD/state",
+    "step": 765000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "final-white-lego-v2/state",
+    "step": 430000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "final-white-lego-v2/visual",
+    "step": 900000,
+    "lift": 0.9,
+    "placement": 0.87
+  },
+  {
+    "run": "linked5-state1m-rgb3m-20261130.plm0sU/rgb",
+    "step": 2910000,
+    "lift": 0.98,
+    "placement": 0.85
+  },
+  {
+    "run": "linked5-state1m-rgb3m-20261130.plm0sU/state",
+    "step": 885000,
+    "lift": 1,
+    "placement": 0.99
+  },
+  {
+    "run": "ordered-state1m-rgb2m-20261126T0953Z.NjZXoD/rgb",
+    "step": 480000,
+    "lift": 0.16,
+    "placement": 0.11
+  },
+  {
+    "run": "ordered-state1m-rgb2m-20261126T0953Z.NjZXoD/state",
+    "step": 125000,
+    "lift": 0.25,
+    "placement": 0.17
+  },
+  {
+    "run": "pipeline-recheck-20261123T013723Z/rgb",
+    "step": 820000,
+    "lift": 0.95,
+    "placement": 0.92
+  },
+  {
+    "run": "pipeline-recheck-20261123T013723Z/state",
+    "step": 350000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "refactor-parity-215k/rgb",
+    "step": 560000,
+    "lift": 0.95,
+    "placement": 0.94
+  },
+  {
+    "run": "so101-dr-from-scratch/rgb-utd-comparison/utd1",
+    "step": 870000,
+    "lift": 0.97,
+    "placement": 0.97
+  },
+  {
+    "run": "so101-dr-from-scratch/rgb-utd-comparison/utd4",
+    "step": 840000,
+    "lift": 0.88,
+    "placement": 0.85
+  },
+  {
+    "run": "so101-dr-from-scratch/rgb-utd1-teacher350k",
+    "step": 440000,
+    "lift": 0.95,
+    "placement": 0.94
+  },
+  {
+    "run": "so101-dr-from-scratch/state",
+    "step": 215000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "so101-dr-from-scratch/utd1-rgbd-state/rgbd",
+    "step": 690000,
+    "lift": 0.93,
+    "placement": 0.93
+  },
+  {
+    "run": "so101-dr-from-scratch/utd1-rgbd-state/state",
+    "step": 350000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "state-phase-1m-20261126.XVRVqb/reference",
+    "step": 125000,
+    "lift": 0.25,
+    "placement": 0.17
+  },
+  {
+    "run": "state-phase-1m-20261126.XVRVqb/state",
+    "step": 885000,
+    "lift": 0.72,
+    "placement": 0.72
+  },
+  {
+    "run": "state-rlpd-dr",
+    "step": 430000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "table-heights-state1m-rgb3m-20261202.GZ9N2a/rgb",
+    "step": 2560000,
+    "lift": 0.93,
+    "placement": 0.76
+  },
+  {
+    "run": "table-heights-state1m-rgb3m-20261202.GZ9N2a/state",
+    "step": 910000,
+    "lift": 1,
+    "placement": 0.99
+  },
+  {
+    "run": "three-side-state1m-rgb2m-20261128.YIfJg0/diag-930k-squint-close.X3s31C",
+    "step": 930000,
+    "lift": 0.83,
+    "placement": 0.7
+  },
+  {
+    "run": "three-side-state1m-rgb2m-20261128.YIfJg0/rgb",
+    "step": 1940000,
+    "lift": 0.92,
+    "placement": 0.79
+  },
+  {
+    "run": "three-side-state1m-rgb2m-20261128.YIfJg0/state",
+    "step": 945000,
+    "lift": 1,
+    "placement": 1
+  },
+  {
+    "run": "visual-critics-3m-20261130.aGRqEk/detached-rgb/rgb",
+    "step": 2770000,
+    "lift": 0.93,
+    "placement": 0.81
+  },
+  {
+    "run": "visual-critics-3m-20261130.aGRqEk/detached-rgb-contacts/rgb",
+    "step": 2840000,
+    "lift": 0.87,
+    "placement": 0.77
+  },
+  {
+    "run": "visual-critics-3m-20261130.aGRqEk/state-only/rgb",
+    "step": 2730000,
+    "lift": 0.93,
+    "placement": 0.84
+  },
+  {
+    "run": "visual-rlpd-dr",
+    "step": 480000,
+    "lift": 0.89,
+    "placement": 0.84
+  }
+]

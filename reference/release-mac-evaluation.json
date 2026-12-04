@@ -1,0 +1,74 @@
+{
+  "training_step": 870000,
+  "seed": 1000000,
+  "render_config": {
+    "msaa_samples": 4,
+    "shadows": true,
+    "appearance": "white-lego-v3"
+  },
+  "camera_geometry": {
+    "wrist": {
+      "render_size": [
+        360,
+        640
+      ],
+      "fovy_deg": 73.5
+    },
+    "external": {
+      "render_size": [
+        480,
+        640
+      ],
+      "fovy_deg": 43.2,
+      "height_m": 0.42
+    }
+  },
+  "external_depth": null,
+  "visual_dr": {
+    "camera_translation_m": {
+      "wrist": [
+        0.005,
+        0.005,
+        0.005
+      ],
+      "external": [
+        0.03,
+        0.03,
+        0.02
+      ]
+    },
+    "camera_rotation_deg": {
+      "wrist": [
+        4.0,
+        4.0,
+        4.0
+      ],
+      "external": [
+        8.0,
+        8.0,
+        4.0
+      ]
+    },
+    "camera_fovy_deg": {
+      "wrist": 3.0,
+      "external": 4.0
+    },
+    "light_scale": [
+      0.9,
+      1.1
+    ],
+    "rgb_gain": [
+      0.9,
+      1.1
+    ]
+  },
+  "source_sha256": "b82e6b2da5b140eeed31c94fb72576e71f00bcbb00e247c8dd166709b1dcb471",
+  "metrics": {
+    "episodes": 100.0,
+    "success_rate": 0.89,
+    "mean_final_distance_m": 0.022281021492090075,
+    "mean_return": -91.72211978677738,
+    "mean_reward_offset_sum": -1.6721197867773614,
+    "lift_success_rate": 0.92
+  }
+}

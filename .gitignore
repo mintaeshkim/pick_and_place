@@ -1,0 +1,25 @@
+.DS_Store
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+MUJOCO_LOG.TXT
+*.log
+*.egg-info/
+build/
+dist/
+runs/
+# Track the sample dataset and pretrained weights, not recordings or render caches.
+/data/*
+!/data/demos/
+!/data/policies/
+/data/*/*
+!/data/demos/demos.npz
+!/data/demos/demos.collection.json
+!/data/policies/rgb_policy.pt
+!/data/policies/state_teacher.pt
+/reports/
+/media/
+/.github/*
+!/.github/workflows/

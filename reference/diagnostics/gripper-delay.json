@@ -1,0 +1,311 @@
+{
+  "episodes_per_condition": 100,
+  "reset_and_dr_match": "100/100, including exact first actor RGB, proprio and first action",
+  "criteria": "Applied opening target first goes from armed (>=55) to <50; before first reopening >=55, official lift + physical contact on both fingers and cube bottom >19 mm. Evaluated at 25 Hz. Home opening (30) is not a close.",
+  "conditions": {
+    "0": {
+      "first_attempt_lift": 30,
+      "lift": 97,
+      "placement": 74,
+      "measured_first_attempt_lift": 72,
+      "issued_first_attempt_lift": 30,
+      "lift_after_failed_first_attempt": 67,
+      "measured_first_succeeds_but_first_command_does_not": 42,
+      "first_command_succeeds_but_measured_first_does_not": 0,
+      "no_close": 0,
+      "raw_rgb_differing_from_reference": 16,
+      "worst_raw_reset_rgb_mae": 4.6296296296296294e-05,
+      "worst_raw_reset_rgb_abs": 1,
+      "worst_raw_first_action_difference": 0.0,
+      "first_closes_by_0_4s": 26,
+      "median_first_close_step": 20.0,
+      "terminals": {
+        "release_to_landing_over_3mm": 7,
+        "placed": 74,
+        "release_above_10mm": 7,
+        "release_outside": 9,
+        "no_lift": 3
+      }
+    },
+    "40": {
+      "first_attempt_lift": 31,
+      "lift": 97,
+      "placement": 82,
+      "measured_first_attempt_lift": 81,
+      "issued_first_attempt_lift": 31,
+      "lift_after_failed_first_attempt": 66,
+      "measured_first_succeeds_but_first_command_does_not": 51,
+      "first_command_succeeds_but_measured_first_does_not": 1,
+      "no_close": 0,
+      "raw_rgb_differing_from_reference": 0,
+      "worst_raw_reset_rgb_mae": 0.0,
+      "worst_raw_reset_rgb_abs": 0,
+      "worst_raw_first_action_difference": 0.0,
+      "first_closes_by_0_4s": 26,
+      "median_first_close_step": 21.0,
+      "terminals": {
+        "placed": 82,
+        "release_above_10mm": 3,
+        "no_lift": 3,
+        "release_outside": 6,
+        "release_to_landing_over_3mm": 6
+      }
+    },
+    "80": {
+      "first_attempt_lift": 28,
+      "lift": 98,
+      "placement": 81,
+      "measured_first_attempt_lift": 83,
+      "issued_first_attempt_lift": 28,
+      "lift_after_failed_first_attempt": 70,
+      "measured_first_succeeds_but_first_command_does_not": 55,
+      "first_command_succeeds_but_measured_first_does_not": 0,
+      "no_close": 0,
+      "raw_rgb_differing_from_reference": 12,
+      "worst_raw_reset_rgb_mae": 4.6296296296296294e-05,
+      "worst_raw_reset_rgb_abs": 2,
+      "worst_raw_first_action_difference": 0.0,
+      "first_closes_by_0_4s": 25,
+      "median_first_close_step": 22.0,
+      "terminals": {
+        "placed": 81,
+        "no_lift": 2,
+        "release_above_10mm": 3,
+        "release_outside": 13,
+        "release_to_landing_over_3mm": 1
+      }
+    },
+    "40_repeat": {
+      "first_attempt_lift": 31,
+      "lift": 98,
+      "placement": 75,
+      "measured_first_attempt_lift": 78,
+      "issued_first_attempt_lift": 31,
+      "lift_after_failed_first_attempt": 67,
+      "measured_first_succeeds_but_first_command_does_not": 48,
+      "first_command_succeeds_but_measured_first_does_not": 1,
+      "no_close": 0,
+      "raw_rgb_differing_from_reference": 12,
+      "worst_raw_reset_rgb_mae": 4.6296296296296294e-05,
+      "worst_raw_reset_rgb_abs": 2,
+      "worst_raw_first_action_difference": 0.0,
+      "first_closes_by_0_4s": 26,
+      "median_first_close_step": 21.0,
+      "terminals": {
+        "placed": 75,
+        "release_above_10mm": 7,
+        "release_outside": 11,
+        "no_lift": 2,
+        "release_to_landing_over_3mm": 4,
+        "no_release_by_10s": 1
+      }
+    }
+  },
+  "paired_vs_40": {
+    "0": {
+      "first_attempt_lift": {
+        "gain_vs_40": 9,
+        "loss_vs_40": 10,
+        "delta_pp": -1,
+        "both_success": 21,
+        "both_fail": 60,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "lift": {
+        "gain_vs_40": 2,
+        "loss_vs_40": 2,
+        "delta_pp": 0,
+        "both_success": 95,
+        "both_fail": 1,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "placement": {
+        "gain_vs_40": 10,
+        "loss_vs_40": 18,
+        "delta_pp": -8,
+        "both_success": 64,
+        "both_fail": 8,
+        "paired_exact_p_unadjusted": 0.1849333420395851
+      },
+      "measured_first_attempt_lift": {
+        "gain_vs_40": 6,
+        "loss_vs_40": 15,
+        "delta_pp": -9,
+        "both_success": 66,
+        "both_fail": 13,
+        "paired_exact_p_unadjusted": 0.0783538818359375
+      },
+      "issued_first_attempt_lift": {
+        "gain_vs_40": 9,
+        "loss_vs_40": 10,
+        "delta_pp": -1,
+        "both_success": 21,
+        "both_fail": 60,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "placed_among_seeds_lifted_by_both": {
+        "denominator": 95,
+        "reference40": 80,
+        "condition": 73
+      }
+    },
+    "80": {
+      "first_attempt_lift": {
+        "gain_vs_40": 6,
+        "loss_vs_40": 9,
+        "delta_pp": -3,
+        "both_success": 22,
+        "both_fail": 63,
+        "paired_exact_p_unadjusted": 0.60723876953125
+      },
+      "lift": {
+        "gain_vs_40": 2,
+        "loss_vs_40": 1,
+        "delta_pp": 1,
+        "both_success": 96,
+        "both_fail": 1,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "placement": {
+        "gain_vs_40": 10,
+        "loss_vs_40": 11,
+        "delta_pp": -1,
+        "both_success": 71,
+        "both_fail": 8,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "measured_first_attempt_lift": {
+        "gain_vs_40": 8,
+        "loss_vs_40": 6,
+        "delta_pp": 2,
+        "both_success": 75,
+        "both_fail": 11,
+        "paired_exact_p_unadjusted": 0.79052734375
+      },
+      "issued_first_attempt_lift": {
+        "gain_vs_40": 6,
+        "loss_vs_40": 9,
+        "delta_pp": -3,
+        "both_success": 22,
+        "both_fail": 63,
+        "paired_exact_p_unadjusted": 0.60723876953125
+      },
+      "placed_among_seeds_lifted_by_both": {
+        "denominator": 96,
+        "reference40": 81,
+        "condition": 81
+      }
+    },
+    "40_repeat": {
+      "first_attempt_lift": {
+        "gain_vs_40": 2,
+        "loss_vs_40": 2,
+        "delta_pp": 0,
+        "both_success": 29,
+        "both_fail": 67,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "lift": {
+        "gain_vs_40": 2,
+        "loss_vs_40": 1,
+        "delta_pp": 1,
+        "both_success": 96,
+        "both_fail": 1,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "placement": {
+        "gain_vs_40": 6,
+        "loss_vs_40": 13,
+        "delta_pp": -7,
+        "both_success": 69,
+        "both_fail": 12,
+        "paired_exact_p_unadjusted": 0.1670684814453125
+      },
+      "measured_first_attempt_lift": {
+        "gain_vs_40": 3,
+        "loss_vs_40": 6,
+        "delta_pp": -3,
+        "both_success": 75,
+        "both_fail": 16,
+        "paired_exact_p_unadjusted": 0.5078125
+      },
+      "issued_first_attempt_lift": {
+        "gain_vs_40": 2,
+        "loss_vs_40": 2,
+        "delta_pp": 0,
+        "both_success": 29,
+        "both_fail": 67,
+        "paired_exact_p_unadjusted": 1.0
+      },
+      "placed_among_seeds_lifted_by_both": {
+        "denominator": 96,
+        "reference40": 81,
+        "condition": 73
+      }
+    }
+  },
+  "historical_training_eval_40ms": {
+    "lift": 98,
+    "placement": 85,
+    "first_attempt_lift": null
+  },
+  "replication_note": "40_repeat has exactly the same nominal 40 ms queue as 40, independently rendered and simulated. Use the contemporaneous controls, not the historical 85 placements, when comparing delays.",
+  "delta_pp_vs_repeat40": {
+    "0": {
+      "first_attempt_lift": -1,
+      "lift": -1,
+      "placement": -1,
+      "measured_first_attempt_lift": -6,
+      "issued_first_attempt_lift": -1
+    },
+    "80": {
+      "first_attempt_lift": -3,
+      "lift": 0,
+      "placement": 6,
+      "measured_first_attempt_lift": 5,
+      "issued_first_attempt_lift": -3
+    }
+  },
+  "paired_80_vs_0": {
+    "first_attempt_lift": {
+      "gain_vs_0": 6,
+      "loss_vs_0": 8,
+      "delta_pp": -2,
+      "both_success": 22,
+      "both_fail": 64,
+      "paired_exact_p_unadjusted": 0.79052734375
+    },
+    "lift": {
+      "gain_vs_0": 2,
+      "loss_vs_0": 1,
+      "delta_pp": 1,
+      "both_success": 96,
+      "both_fail": 1,
+      "paired_exact_p_unadjusted": 1.0
+    },
+    "placement": {
+      "gain_vs_0": 18,
+      "loss_vs_0": 11,
+      "delta_pp": 7,
+      "both_success": 63,
+      "both_fail": 8,
+      "paired_exact_p_unadjusted": 0.26493089646101
+    },
+    "measured_first_attempt_lift": {
+      "gain_vs_0": 16,
+      "loss_vs_0": 5,
+      "delta_pp": 11,
+      "both_success": 67,
+      "both_fail": 12,
+      "paired_exact_p_unadjusted": 0.02660369873046875
+    },
+    "issued_first_attempt_lift": {
+      "gain_vs_0": 6,
+      "loss_vs_0": 8,
+      "delta_pp": -2,
+      "both_success": 22,
+      "both_fail": 64,
+      "paired_exact_p_unadjusted": 0.79052734375
+    }
+  }
+}

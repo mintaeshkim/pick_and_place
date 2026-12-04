@@ -1,0 +1,292 @@
+{
+  "evaluated_policy": "frozen horizontal 2.91M",
+  "seeds": [
+    1000000,
+    1000099
+  ],
+  "n_per_arm": 100,
+  "matched_initials": "all four arms agree on each seed: q, geometry, DR, first image, proprio and raw policy action",
+  "fit": {
+    "independent_sources": "100 demos and 120 non-eval policy rollouts; episode-level train/val/test",
+    "threshold": 0.7750000000000001,
+    "weight_sha256": "4281ec439c2f4f151abcc374e07f3cb66490edb6f1f337e6bd5f58bc2402c031"
+  },
+  "arms": {
+    "baseline": {
+      "first_measured_lift": 75,
+      "first_command_lift": 28,
+      "lift": 96,
+      "placement": 86,
+      "brake_episodes": 0,
+      "commit_episodes": 0,
+      "handoff_episodes": 0,
+      "brake_entries": 0,
+      "lost_alignment_brakes": 0,
+      "timed_out_brakes": 0,
+      "no_brake_then_no_lift": 4,
+      "commit_and_lift_episodes": 0,
+      "brake_but_no_commit_episodes": 0,
+      "terminal": {
+        "release_to_landing_over_3mm": 3,
+        "placed": 86,
+        "no_lift": 4,
+        "release_above_10mm": 3,
+        "release_outside": 4
+      }
+    },
+    "oracle": {
+      "first_measured_lift": 42,
+      "first_command_lift": 42,
+      "lift": 44,
+      "placement": 33,
+      "brake_episodes": 75,
+      "commit_episodes": 44,
+      "handoff_episodes": 44,
+      "brake_entries": 137,
+      "lost_alignment_brakes": 93,
+      "timed_out_brakes": 0,
+      "no_brake_then_no_lift": 25,
+      "commit_and_lift_episodes": 44,
+      "brake_but_no_commit_episodes": 31,
+      "terminal": {
+        "no_lift": 56,
+        "placed": 33,
+        "no_release_by_10s": 1,
+        "release_above_10mm": 4,
+        "first_landing_outside": 1,
+        "release_outside": 4,
+        "release_to_landing_over_3mm": 1
+      }
+    },
+    "rgb": {
+      "first_measured_lift": 43,
+      "first_command_lift": 43,
+      "lift": 44,
+      "placement": 33,
+      "brake_episodes": 55,
+      "commit_episodes": 44,
+      "handoff_episodes": 44,
+      "brake_entries": 89,
+      "lost_alignment_brakes": 45,
+      "timed_out_brakes": 0,
+      "no_brake_then_no_lift": 45,
+      "commit_and_lift_episodes": 44,
+      "brake_but_no_commit_episodes": 11,
+      "terminal": {
+        "no_lift": 56,
+        "release_outside": 6,
+        "placed": 33,
+        "release_above_10mm": 1,
+        "release_to_landing_over_3mm": 3,
+        "no_release_by_10s": 1
+      }
+    },
+    "baseline_repeat": {
+      "first_measured_lift": 83,
+      "first_command_lift": 31,
+      "lift": 98,
+      "placement": 81,
+      "brake_episodes": 0,
+      "commit_episodes": 0,
+      "handoff_episodes": 0,
+      "brake_entries": 0,
+      "lost_alignment_brakes": 0,
+      "timed_out_brakes": 0,
+      "no_brake_then_no_lift": 2,
+      "commit_and_lift_episodes": 0,
+      "brake_but_no_commit_episodes": 0,
+      "terminal": {
+        "placed": 81,
+        "no_stable_0.5s": 1,
+        "no_lift": 2,
+        "release_above_10mm": 6,
+        "release_to_landing_over_3mm": 4,
+        "release_outside": 6
+      }
+    }
+  },
+  "paired_baseline": {
+    "oracle": {
+      "first_measured_lift": {
+        "gained": 11,
+        "lost": 44,
+        "delta_pp": -33,
+        "paired_p_two_sided_unadjusted": 8.699371704778969e-06
+      },
+      "first_command_lift": {
+        "gained": 27,
+        "lost": 13,
+        "delta_pp": 14,
+        "paired_p_two_sided_unadjusted": 0.03847730828420026
+      },
+      "lift": {
+        "gained": 2,
+        "lost": 54,
+        "delta_pp": -52,
+        "paired_p_two_sided_unadjusted": 4.4325654258159375e-14
+      },
+      "placement": {
+        "gained": 3,
+        "lost": 56,
+        "delta_pp": -53,
+        "paired_p_two_sided_unadjusted": 1.189326415129699e-13
+      }
+    },
+    "rgb": {
+      "first_measured_lift": {
+        "gained": 13,
+        "lost": 45,
+        "delta_pp": -32,
+        "paired_p_two_sided_unadjusted": 3.0115909629119253e-05
+      },
+      "first_command_lift": {
+        "gained": 32,
+        "lost": 17,
+        "delta_pp": 15,
+        "paired_p_two_sided_unadjusted": 0.04438416098714981
+      },
+      "lift": {
+        "gained": 1,
+        "lost": 53,
+        "delta_pp": -52,
+        "paired_p_two_sided_unadjusted": 6.106226635438361e-15
+      },
+      "placement": {
+        "gained": 0,
+        "lost": 53,
+        "delta_pp": -53,
+        "paired_p_two_sided_unadjusted": 2.220446049250313e-16
+      }
+    },
+    "baseline_repeat": {
+      "first_measured_lift": {
+        "gained": 9,
+        "lost": 1,
+        "delta_pp": 8,
+        "paired_p_two_sided_unadjusted": 0.021484375
+      },
+      "first_command_lift": {
+        "gained": 5,
+        "lost": 2,
+        "delta_pp": 3,
+        "paired_p_two_sided_unadjusted": 0.453125
+      },
+      "lift": {
+        "gained": 3,
+        "lost": 1,
+        "delta_pp": 2,
+        "paired_p_two_sided_unadjusted": 0.625
+      },
+      "placement": {
+        "gained": 6,
+        "lost": 11,
+        "delta_pp": -5,
+        "paired_p_two_sided_unadjusted": 0.332305908203125
+      }
+    }
+  },
+  "method": "oracle/RGB differ only in pre-command geometry predicate. One completed 13-tick stationary close per episode; hand control back to the frozen policy. Actual-aperture first lift and command-defined first lift are scored as in the 2.91M latency diagnostic (55/50 opening hysteresis, both real fingers, cube bottom >19mm).",
+  "paired_rgb_vs_oracle": {
+    "first_measured_lift": {
+      "gained": 22,
+      "lost": 21,
+      "delta_pp": 1,
+      "paired_p_two_sided_unadjusted": 1.0
+    },
+    "first_command_lift": {
+      "gained": 22,
+      "lost": 21,
+      "delta_pp": 1,
+      "paired_p_two_sided_unadjusted": 1.0
+    },
+    "lift": {
+      "gained": 22,
+      "lost": 22,
+      "delta_pp": 0,
+      "paired_p_two_sided_unadjusted": 1.0
+    },
+    "placement": {
+      "gained": 19,
+      "lost": 19,
+      "delta_pp": 0,
+      "paired_p_two_sided_unadjusted": 1.0
+    }
+  },
+  "gate_audit": {
+    "baseline": {
+      "candidate_confusion": {
+        "tp": 4,
+        "fp": 14,
+        "fn": 21,
+        "tn": 611,
+        "precision": 0.2222222222222222,
+        "recall": 0.16
+      },
+      "valid_requested_windows": 17,
+      "valid_windows_entirely_vetoed": 14,
+      "observed_first_lifts": 75,
+      "first_lifts_no_oracle_ready_request": 64,
+      "first_lifts_no_rgb_ready_request": 70,
+      "first_lifts_with_oracle_ready_request": 11,
+      "first_lifts_all_true_candidates_rejected_by_rgb": 11
+    },
+    "oracle": {
+      "candidate_confusion": {
+        "tp": 232,
+        "fp": 2202,
+        "fn": 393,
+        "tn": 11527,
+        "precision": 0.09531635168447,
+        "recall": 0.3712
+      },
+      "valid_requested_windows": 141,
+      "valid_windows_entirely_vetoed": 90,
+      "commits_correct_geometry": 44,
+      "commits_followed_by_first_lift": 42,
+      "oracle_commit_rgb_veto": 29,
+      "correct_oracle_first_lift_commits": 42,
+      "successful_oracle_commit_rgb_veto": 28,
+      "observed_first_lifts": 42,
+      "first_lifts_no_oracle_ready_request": 0,
+      "first_lifts_no_rgb_ready_request": 21,
+      "first_lifts_with_oracle_ready_request": 42,
+      "first_lifts_all_true_candidates_rejected_by_rgb": 25
+    },
+    "rgb": {
+      "candidate_confusion": {
+        "tp": 66,
+        "fp": 498,
+        "fn": 1120,
+        "tn": 11980,
+        "precision": 0.11702127659574468,
+        "recall": 0.05564924114671164
+      },
+      "valid_requested_windows": 160,
+      "valid_windows_entirely_vetoed": 137,
+      "commits_correct_geometry": 5,
+      "commits_followed_by_first_lift": 43,
+      "observed_first_lifts": 43,
+      "first_lifts_no_oracle_ready_request": 17,
+      "first_lifts_no_rgb_ready_request": 0,
+      "first_lifts_with_oracle_ready_request": 26,
+      "first_lifts_all_true_candidates_rejected_by_rgb": 11
+    },
+    "baseline_repeat": {
+      "candidate_confusion": {
+        "tp": 8,
+        "fp": 15,
+        "fn": 14,
+        "tn": 538,
+        "precision": 0.34782608695652173,
+        "recall": 0.36363636363636365
+      },
+      "valid_requested_windows": 16,
+      "valid_windows_entirely_vetoed": 11,
+      "observed_first_lifts": 83,
+      "first_lifts_no_oracle_ready_request": 72,
+      "first_lifts_no_rgb_ready_request": 75,
+      "first_lifts_with_oracle_ready_request": 11,
+      "first_lifts_all_true_candidates_rejected_by_rgb": 8
+    }
+  }
+}

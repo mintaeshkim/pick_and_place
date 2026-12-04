@@ -1,0 +1,271 @@
+{
+  "algorithm": "GC-RLPD",
+  "environment": "SO101GoalEnv",
+  "scene": "vision",
+  "dynamics_dr": {
+    "cube_mass_scale": [
+      0.8,
+      1.2
+    ],
+    "contact_friction_scale": [
+      0.75,
+      1.25
+    ],
+    "nominal_cube_mass_kg": 0.014
+  },
+  "actuator_dr": {
+    "kp_scale": [
+      0.8,
+      1.2
+    ],
+    "kd_scale": [
+      0.8,
+      1.2
+    ],
+    "nominal_kp": [
+      250,
+      250,
+      250,
+      250,
+      250,
+      250
+    ],
+    "nominal_kd": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+    ]
+  },
+  "action_mode": "joint_delta_command+absolute_gripper",
+  "command_history_steps": 2,
+  "reward_config": {
+    "command_change_weight": 0.05,
+    "command_change_scale": [
+      5.729577951308233,
+      5.729577951308233,
+      5.729577951308233,
+      5.729577951308233,
+      5.729577951308233,
+      50
+    ],
+    "definition": "goal_reward - weight * sum((issued_target_change / scale)**2)"
+  },
+  "actuator": "mujoco_position",
+  "actuator_parameters": {
+    "kp": [
+      250,
+      250,
+      250,
+      250,
+      250,
+      250
+    ],
+    "kv": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+    ],
+    "force_range_nm": [
+      [
+        -2.94,
+        2.94
+      ],
+      [
+        -2.94,
+        2.94
+      ],
+      [
+        -2.94,
+        2.94
+      ],
+      [
+        -2.94,
+        2.94
+      ],
+      [
+        -2.94,
+        2.94
+      ],
+      [
+        -2.94,
+        2.94
+      ]
+    ]
+  },
+  "control_config": {
+    "fps": 25,
+    "max_joint_delta_rad": [
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+    ],
+    "max_cartesian_velocity_m_s": [
+      0.1,
+      0.1,
+      0.1
+    ],
+    "ik_damping": 0.01,
+    "ik_iterations": 24,
+    "ik_tolerance_m": 0.001,
+    "ik_step_limit_deg": 12,
+    "minimum_gripper_pitch_deg": 35,
+    "preferred_gripper_pitch_deg": 90,
+    "preferred_gripper_roll_offset_deg": 0,
+    "joint_min_deg": [
+      -110,
+      -100,
+      -96.8,
+      -95,
+      -157
+    ],
+    "joint_max_deg": [
+      110,
+      100,
+      96.8,
+      95,
+      163
+    ],
+    "max_velocity_deg_s": [
+      60,
+      60,
+      60,
+      60,
+      90
+    ],
+    "max_acceleration_deg_s2": [
+      180,
+      180,
+      180,
+      180,
+      270
+    ],
+    "joint_command_latency_s": [
+      0.04,
+      0.04,
+      0.04,
+      0.04,
+      0.04
+    ],
+    "gripper_command_latency_s": 0.04,
+    "gripper_min": 0,
+    "gripper_max": 100,
+    "table_clearance_m": 0.003,
+    "finger_table_clearance_m": 0.0005,
+    "path_samples": 8,
+    "safety_scale_steps": 8,
+    "workspace_low_m": [
+      0.05,
+      -0.28,
+      0.005
+    ],
+    "workspace_high_m": [
+      0.4,
+      0.28,
+      0.45
+    ],
+    "joint_delta_reference": "command"
+  },
+  "task_config": {
+    "fps": 25,
+    "episode_seconds": 10,
+    "cube_xy_low_m": [
+      0.16,
+      -0.12
+    ],
+    "cube_xy_high_m": [
+      0.3,
+      0.12
+    ],
+    "goal_xyz_low_m": [
+      0.22,
+      -0.04,
+      0.015
+    ],
+    "goal_xyz_high_m": [
+      0.26,
+      0.04,
+      0.015
+    ],
+    "air_goal_probability": 0,
+    "air_goal_height_m": [
+      0.06,
+      0.2
+    ],
+    "table_goal_height_m": 0.015,
+    "min_start_goal_distance_m": 0.05,
+    "success_radius_m": 0.025,
+    "goal_type": "frame",
+    "initial_yaw_range_deg": 5
+  },
+  "goal_spec": {
+    "observation_dim": 37,
+    "goal_dim": 3,
+    "action_dim": 6,
+    "horizon": 250,
+    "success_radius": 0.025,
+    "terminal_success": true
+  },
+  "agent_config": {
+    "hidden_dims": [
+      256,
+      256
+    ],
+    "gamma": 0.98,
+    "tau": 0.005,
+    "actor_lr": 0.0003,
+    "critic_lr": 0.0003,
+    "alpha_lr": 0.0003,
+    "initial_alpha": 0.2,
+    "target_entropy": null,
+    "log_std_min": -5,
+    "log_std_max": 2,
+    "num_critics": 10,
+    "target_subset_size": 2,
+    "utd_ratio": 4
+  },
+  "training_config": {
+    "total_steps": 500000,
+    "replay_capacity": 1000000,
+    "future_k": 0,
+    "batch_size": 256,
+    "random_steps": 5000,
+    "update_after": 5000,
+    "updates_per_step": 1,
+    "checkpoint_interval": 5000,
+    "evaluation_interval": 5000,
+    "evaluation_episodes": 100,
+    "seed": 0
+  },
+  "demonstrations": 100,
+  "demo_sha256": "f36c93c4439e1b0c4bfc4b2ab746b16d7561edb968538d37531b61c87bc35022",
+  "run_dir": "runs/train/state",
+  "demos": "data/demos/demos.npz",
+  "resume": null,
+  "task": null,
+  "steps": 500000,
+  "num_envs": 8,
+  "seed": 0,
+  "device": "cuda",
+  "hidden_dims": [
+    256,
+    256
+  ],
+  "num_critics": 10,
+  "utd_ratio": 4,
+  "batch_size": 256,
+  "random_steps": 5000,
+  "replay_capacity": 1000000,
+  "checkpoint_interval": 5000,
+  "evaluation_interval": 5000,
+  "evaluation_episodes": 100,
+  "success_radius": 0.025,
+  "command_change_weight": 0.05
+}

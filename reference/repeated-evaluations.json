@@ -1,0 +1,75 @@
+{
+  "same_seeds_inclusive": [
+    1000000,
+    1000099
+  ],
+  "note": "The paired captured episodes and the unrecorded repeats are separate evaluations, not additional independent seeds. Each row compares actors on the same GPU model and physical card within seed.",
+  "training_record": {
+    "rgb": {
+      "step": 870000,
+      "episodes": 100,
+      "success_rate": 0.97,
+      "mean_final_distance_m": 0.015774024927522987,
+      "mean_return": -75.64250388093136,
+      "mean_reward_offset_sum": -1.462503880931345,
+      "lift_success_rate": 0.97
+    },
+    "rgbd": {
+      "step": 690000,
+      "episodes": 100,
+      "success_rate": 0.93,
+      "mean_final_distance_m": 0.01953189290128648,
+      "mean_return": -85.2468010553988,
+      "mean_reward_offset_sum": -1.486801055398813,
+      "lift_success_rate": 0.93
+    }
+  },
+  "paired_captured": {
+    "rgb": {
+      "lift": 94,
+      "placed": 93
+    },
+    "rgbd": {
+      "lift": 90,
+      "placed": 89
+    }
+  },
+  "unrecorded_by_physical_gpu": {
+    "gpu_1": {
+      "rgb": {
+        "episodes": 100,
+        "success_rate": 0.89,
+        "mean_final_distance_m": 0.02068155476124957,
+        "mean_return": -90.46202263130876,
+        "mean_reward_offset_sum": -1.822022631308769,
+        "lift_success_rate": 0.92
+      },
+      "rgbd": {
+        "episodes": 100,
+        "success_rate": 0.87,
+        "mean_final_distance_m": 0.02295655574183911,
+        "mean_return": -91.16429249493096,
+        "mean_reward_offset_sum": -1.524292494930954,
+        "lift_success_rate": 0.89
+      }
+    },
+    "gpu_4": {
+      "rgb": {
+        "episodes": 100,
+        "success_rate": 0.93,
+        "mean_final_distance_m": 0.016129523683339357,
+        "mean_return": -80.46240037428153,
+        "mean_reward_offset_sum": -1.492400374281521,
+        "lift_success_rate": 0.94
+      },
+      "rgbd": {
+        "episodes": 100,
+        "success_rate": 0.91,
+        "mean_final_distance_m": 0.024434625946450978,
+        "mean_return": -85.20622759938405,
+        "mean_reward_offset_sum": -1.4362275993840743,
+        "lift_success_rate": 0.91
+      }
+    }
+  }
+}
