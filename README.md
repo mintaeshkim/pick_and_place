@@ -2,6 +2,12 @@
 
 A wrist camera, an external RGB camera and one policy: pick up a red 30 mm cube and place it inside a green frame. The **[870k RGB actor](data/deployment/visual_actor_870000_placement97pct.pt)** is the final RL baseline. Its best training evaluation was **97 lifts and 97 placements in 100 MuJoCo episodes**. Separate evaluations on those same seeds placed 89–93/100. These are simulation results, not hardware success rates.
 
+| Scripted IK · 4 training demos | 870k RGB policy · 4 selected eval successes |
+|:--:|:--:|
+| [![Four scripted pick-and-place demonstrations in MuJoCo](reference/media/ik-demos.gif)](reference/media/ik-demos.mp4?raw=1) | [![Four successful MuJoCo episodes using the released RGB policy](reference/media/rgb-870k.gif)](reference/media/rgb-870k.mp4?raw=1) |
+
+Click either MuJoCo preview for the full-speed MP4 with both external and wrist views.
+
 ## Run the policy in simulation
 
 ```bash
