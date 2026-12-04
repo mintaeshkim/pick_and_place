@@ -125,15 +125,18 @@ class VisionObservation:
         high = np.asarray((*control.joint_max_deg, control.gripper_max), dtype=np.float32)
         self.scale = 2.0 / (high - self.low)
 
-    def __call__(
-        self, frames: Mapping[str, NDArray], measured: NDArray, command_history: NDArray
-    ) -> dict[str, NDArray]:
+    def proprio(self, measured: NDArray, command_history: NDArray) -> NDArray:
         joints = np.vstack((measured, command_history)).astype(np.float32)
         if joints.shape != (1 + COMMAND_HISTORY_STEPS, 6) or not np.isfinite(joints).all():
             raise ValueError("expected measured joints and two issued joint/gripper commands")
+        return np.clip((joints - self.low) * self.scale - 1.0, -1, 1).ravel()
+
+    def __call__(
+        self, frames: Mapping[str, NDArray], measured: NDArray, command_history: NDArray
+    ) -> dict[str, NDArray]:
         observation = {
             "rgb": np.stack([resize_rgb(frames[camera]) for camera in CAMERAS]),
-            "proprio": np.clip((joints - self.low) * self.scale - 1.0, -1, 1).ravel(),
+            "proprio": self.proprio(measured, command_history),
         }
         if "external_depth" in frames:
             if frames["external_depth"].shape != frames["external"].shape[:2]:

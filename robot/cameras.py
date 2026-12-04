@@ -18,6 +18,19 @@ RGB_PROFILES = {
 }
 
 WRIST_MODEL = "Innomaker-U20CAM-1080p-S1"
+DEFAULT_EXTERNAL = "realsense:231522073036"
+
+
+def check_frame_ages(frames, now, max_age_ns):
+    for view, frame in frames.items():
+        if frame is None or not 0 <= now - frame.received_ns <= max_age_ns:
+            raise RuntimeError(f"{view} camera frame is missing, stale, or has an invalid clock")
+
+
+def latest_frames(cameras, clock, max_age_ns):
+    frames = {view: cameras[view].latest() for view in ("wrist", "external")}
+    check_frame_ages(frames, clock(), max_age_ns)
+    return frames
 
 
 def mac_usb_cameras() -> dict[int, str]:

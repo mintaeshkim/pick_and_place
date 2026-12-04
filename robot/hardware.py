@@ -14,6 +14,12 @@ from numpy.typing import NDArray
 from config import HORIZONTAL_ROLL_OFFSET_DEG, ControlConfig
 from robot.control import ALL_JOINTS, HOME_POSE, JointAction, JointTargetController
 
+HOME_MAX_TRAVEL_DEG = 45
+
+
+class HomeTooFar(ValueError):
+    """Automatic homing refused before sending; manual return is still possible."""
+
 
 def follower_port(ports=None) -> str:
     """Only select the calibrated lab follower's USB adapter; never the first serial port."""
@@ -48,7 +54,7 @@ def sudo_user():
     return pwd.getpwuid(int(uid))
 
 
-def _sudo_calibration_dir() -> Path | None:
+def _sudo_calibration_dir(role="robots/so_follower") -> Path | None:
     """Honor configured paths; otherwise read the original user's standard calibration."""
     user = sudo_user()
     if user and not any(
@@ -60,7 +66,7 @@ def _sudo_calibration_dir() -> Path | None:
             "XDG_CACHE_HOME",
         )
     ):
-        return Path(user.pw_dir) / ".cache/huggingface/lerobot/calibration/robots/so_follower"
+        return Path(user.pw_dir) / ".cache/huggingface/lerobot/calibration" / role
     return None
 
 
@@ -69,6 +75,7 @@ def home_robot(
     control: ControlConfig,
     *,
     execute=False,
+    wrist_roll_deg=None,
     report=None,
     check_ready=None,
     clock=time.perf_counter_ns,
@@ -76,7 +83,11 @@ def home_robot(
 ):
     """Return an empty, stationary arm to the sim start pose along a user-cleared joint path."""
     goal = np.asarray(HOME_POSE)
-    if control.link_wrist_to_pan:
+    if wrist_roll_deg is not None:
+        if not control.joint_min_deg[4] <= wrist_roll_deg <= control.joint_max_deg[4]:
+            raise ValueError("Wrist home is outside the configured joint limits")
+        goal[4] = wrist_roll_deg
+    elif control.link_wrist_to_pan:
         goal[4] = goal[0] + HORIZONTAL_ROLL_OFFSET_DEG
     report = {} if report is None else report  # Preserve partial progress on a fault.
     report.update(status="starting", target=goal.tolist(), commands_sent=0)
@@ -111,8 +122,10 @@ def home_robot(
             initial = still
         report["initial_measured"] = initial.tolist()
         distance = np.abs(goal - initial)
-        if np.any(distance[:5] > 45):
-            raise ValueError("more than 45 degrees from home; reposition to a clear, nearer pose")
+        if np.any(distance[:5] > HOME_MAX_TRAVEL_DEG):
+            raise HomeTooFar(
+                f"more than {HOME_MAX_TRAVEL_DEG} degrees from home; reposition to a clear, nearer pose"
+            )
 
         # For s(u) = 3u² - 2u³, max |s'| = 1.5 and max |s''| = 6. This also eases the gripper.
         speed = np.r_[np.minimum(limiter.velocity_limit, 15.0), 20.0]
@@ -241,3 +254,39 @@ class LeRobotSO101:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+class LeRobotLeader:
+    """A calibrated, torque-free input device. It is never given a target."""
+
+    def __init__(self, port, leader_id):
+        from lerobot.teleoperators.so_leader import SO101Leader, SO101LeaderConfig
+
+        self.arm = SO101Leader(
+            SO101LeaderConfig(
+                port=port,
+                id=leader_id,
+                use_degrees=True,
+                calibration_dir=_sudo_calibration_dir("teleoperators/so_leader"),
+            )
+        )
+
+    def __enter__(self):
+        if not self.arm.calibration_fpath.is_file():
+            raise FileNotFoundError(f"Calibrate the leader first: {self.arm.calibration_fpath}")
+        try:
+            self.arm.connect(calibrate=False)
+            if not self.arm.is_calibrated:
+                raise RuntimeError("Motor calibration does not match the saved leader calibration.")
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def read(self):
+        pose = self.arm.get_action()
+        return np.array([pose[f"{j}.pos"] for j in ALL_JOINTS], dtype=float)
+
+    def __exit__(self, *_):
+        if self.arm.is_connected:
+            self.arm.disconnect()

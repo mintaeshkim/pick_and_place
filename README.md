@@ -1,6 +1,8 @@
 # SO-101 Pick and Place
 
-An SO-101 learns to lift a red LEGO cube and leave it inside a green frame. In MuJoCo, goal-conditioned RLPD learns from demonstrations and its own attempts. A state policy teaches the RGB actor during training; deployment needs only two RGB views and joint/command feedback.
+An SO-101 picks up a red **30 mm, 14 g LEGO cube** and places it inside a green frame. Fix the frame centre **20 cm inward from the robot-side table edge**, on the robot base centreline (MuJoCo x=176 mm, y=0). The frame does not translate or rotate; the tabletop stays at 0 mm. The cube starts beyond the frame, to its left, or to its right, never between the arm and the frame. The wrist starts at −90° and remains independently controllable.
+
+Goal-conditioned RLPD learns from demonstrations and its own attempts. A state policy teaches the RGB actor during training; deployment needs only two RGB views and joint/command feedback.
 
 ## Try a pretrained RGB policy in simulation
 
@@ -33,132 +35,67 @@ Open `evaluation.json` in the output directory for lift and placement rates. To 
 
 ## Train your own policy
 
-**Horizontal grasp: 100 verified demos → state GC-RLPD (1M) → RGB GC-RLPD (3M).** The policy controls four arm joints and the gripper. In both stages the controller sets the wrist roll target to the bounded pan target minus 90°. The visual actor uses two RGB views; its critic uses simulator state, goal and action only. The pipeline prepares demo views during state training and automatically freezes the completed state run's best actor as teacher.
+The default simulation collection, training and evaluation use the same fixed layout. New simulation resets choose one of the three regions with equal probability; cube yaw still varies by ±5°. The 15 planned leader recordings are a separate real dataset, not the 100 simulation demonstrations expected by the trainer. Published checkpoints retain their original layout and home; their listed scores are not scores on the new layout.
 
 ```bash
-python train.py pipeline --controlled-placement --exclude-far --data-dir data/horizontal-linked-three-side-demos --run-root runs/horizontal-linked
+python train.py collect-demos
+python train.py pipeline --run-root runs/fixed-frame-cube
 ```
 
-The five-action dataset is included. To reproduce it from the certified six-action demos, run `python -m demos.linked --source data/horizontal-retreat-three-side-demos/demos.npz --output runs/replayed-horizontal-demos` with a new output directory. Both datasets have 40 starts on each side and 20 between the base and the frame; training and evaluation also exclude starts beyond the frame.
+The trainer uses 100 successful IK demonstrations. The state policy teaches the visual actor (weight 1); the critic can read simulator state, but deployment only needs wrist/external RGB and joint/command history. Both stages use 8 environments, UTD 1 and a 40 ms nominal command delay. The fixed-frame recipe retains the 250/5 actuator model with independent ±20% gain DR, cube mass/friction DR, and the physical lift-and-place success rule. No new termination or penalty for dropping the cube is introduced. No new training is started by the real recording command.
 
-The **earlier independent-roll baseline** still runs unchanged (six actions, state 1M → RGB 2M):
+The optional historical `--controlled-placement` rule is stricter: release the entire lifted cube over the opening at ≤10 mm above the table; landing drift must be ≤3 mm. It must remain inside, on the table, moving ≤10 mm/s and free of gripper contact for 0.5 s. This is the existing rule, not a new drop penalty.
 
-```bash
-python train.py pipeline --controlled-placement --exclude-far --run-root runs/three-side
-```
-
-Already have a compatible state teacher? Reuse the existing RGB cache (or prepare it once) and start a fresh RGB actor:
-
-```bash
-python train.py demos --controlled-placement --data-dir data/three-side-controlled-demos
-python train.py rgb --controlled-placement --data-dir data/three-side-controlled-demos --teacher /path/to/exported-state-actor.pt --run-root runs/rgb-from-teacher
-```
-
-The actor uses wrist/external RGB, joint feedback and two command targets. By default the green frame in the RGB image specifies the goal. As in the published 95% RGB policy, the SAC actor loss and teacher action MSE train the CNN and action head together. Only the critic and frozen teacher see simulator state and goal XYZ. The teacher labels the online half of the minibatch with fixed weight 1.0; it is not needed for evaluation or deployment.
-
-To compare critic inputs, repeat the same `train.py rgb --controlled-placement` command with `--critic-rgb-features` and a fresh `--run-root`. The critic also reads the actor's two 64-value RGB features; its TD loss cannot update the CNN. The actor and its training losses stay the same. Use `python eval.py --compare runs/baseline/rgb runs/ablation/rgb` to compare lift and placement at matching transition counts.
-
-To test finger contact on top of that critic, add `--critic-finger-contacts` and use another fresh run directory. Only the critic sees whether each finger touches the cube. The 100 cached demos are replayed to verify contact labels against the original trajectories; no new RGB or real-robot inputs are needed.
-
-To test an extra goal cue, add `--external-goal-mask` to the same RGB command and use a fresh run directory. It adds a binary image of the frame opening to the **external view only**. The wrist input, state critic and teacher are unchanged. The real robot would also need an aligned external mask.
-
-```bash
-python train.py rgb --controlled-placement --external-goal-mask --teacher /path/to/exported-state-actor.pt --run-root runs/rgb-mask
-python eval.py --compare runs/rgb-from-teacher/rgb runs/rgb-mask/rgb
-```
-
-State and RGB use 8 environments, UTD 1, γ=0.98, 40 ms command delay, 50:50 demo/online sampling, and mass/friction and actuator DR. RGB adds visual DR. Evaluation uses the same 100 seeds (1,000,000–1,000,099): `python eval.py --checkpoint runs/asymmetric/rgb/best_checkpoint.pt`.
-
-**What counts:** after a bilateral lift, the first release must be wholly over the opening, cube bottom ≤10 mm above the table. First table contact must be inside, within 3 mm horizontally of release, by 10 s. Then the whole cube must stay inside, on the table, untouched by the gripper and moving ≤10 mm/s for 0.5 continuous seconds. There are no stage rewards.
-
-**Time limit:** the policy gets the same 250 actions at 25 Hz. After the last action, an already-started hold may be verified until 10.5 s; no extra action or replay row is created. Success and a bad first drop are terminal. A bad drop still costs the discounted remaining unsuccessful steps. An ordinary timeout is a **truncation**: the critic bootstraps from the observation immediately after action 250, never a passive or reset frame. Resuming an older run preserves its original timeout rule.
-
-For the earlier comparison, add `--direct --controlled-placement` to train a masked pixel critic and TD-only encoder. In that comparison, `rgb` without a teacher trains independently, and `pipeline` trains with one. The deployment runner does not supply a goal mask.
-
-### Earlier teacher and ordered-task experiments
-
-Without either `--controlled-placement` or `--direct`, the historical state, RGB and RGB-D runs train **one policy** to pass three gates in order. The simulator checks the gates; it does not choose actions, block early closing or give intermediate rewards. By default the policy does not see the phase.
-
-| Stage | What counts |
-|---|---|
-| Align | With the cube on the table outside the frame, keep the jaws open (command and feedback ≥50/100). Point down within 20°, center the cube between the tips with ≤15 mm horizontal error, and move sideways at ≤50 mm/s for two consecutive 25 Hz ticks. |
-| Pick | Issue the close command (opening target <50/100) while still centered and within 15 mm of the cube center's height. Both fingers must make contact near the table, then hold the cube with its bottom above the 19 mm rim for two ticks. |
-| Carry and place | Carry the airborne cube at least to the outer rim while holding it. To finish, the whole cube must be inside the opening, touching the table, moving at ≤10 mm/s and free of gripper contact. Losing the grasp before the rim or dropping the cube outside requires a new alignment and pick. |
-
-The [100 ordered demos](data/ordered-demos/demos.npz) all pass on a fresh nominal SysID replay: 25 each between the base and frame, beyond the frame, and on either side. The expert waits for the **actual open jaws** to settle around the cube, holds all five arm targets fixed while closing, and waits for two-finger contact before lifting. [Per-seed checks and measured tool-center (TCP) drift](data/ordered-demos/demos.collection.json).
-
-The [clearance demos](data/clearance-demos/demos.npz) use the same 100 resets. The new expert descends beside the cube, brings the fixed pad close at grasp height, then closes gradually with the arm targets held still. A demo is accepted only if neither finger touches the cube before closing (including the command delay), and the cube slides at most 5 mm while closing, checked at 200 Hz. These are **demo quality checks**, not RL gates. [Per-seed measurements](data/clearance-demos/demos.collection.json). Existing training still defaults to the original ordered set.
-
-Check the saved actions on CPU, without rendering or training. To recollect instead, use a **new** directory:
-
-```bash
-python train.py check-demos
-python train.py collect-demos --data-dir data/my-new-demos
-```
-
-For comparison, the [old commands](data/sysid-40ms/demos.npz) on the same 100 resets produced **42 aligned → 21 grasped → 20 lifted → 20 carried → 19 placed** under these gates. Audit those separately with `python train.py check-demos --data-dir data/sysid-40ms`. Add `--report runs/demo_audit.json` to either check for a new per-seed report.
-
-The default training data is `data/ordered-demos`. On a CUDA GPU, start the complete RGB pipeline in a fresh run directory:
-
-```bash
-python train.py pipeline --run-root runs/ordered-1m-2m
-```
-
-To test whether knowing the current phase helps, run only the state stage in a separate directory:
-
-```bash
-python train.py state --observe-phase --run-root runs/state-phase
-```
-
-This appends one of three indicators (align, pick, carry/place) to the state actor and critic inputs. The same saved actions are replayed to label the demos, without changing their file. Rewards, DR, evaluation seeds and the default visual pipeline stay unchanged.
-
-This trains the state teacher for **1M transitions** while preparing the two-camera demo cache. After both succeed, it freezes the best state teacher and starts a fresh **RGB policy for 2M transitions**. Logs are `state.log`, `demos.log`, and `rgb.log` in the run directory. To run stages separately, use `python train.py state`, `python train.py demos`, and `python train.py rgb`. RGB-D is a separate optional 1M stage (`python train.py rgbd`); only the external view adds depth.
-
-New renders use the `white-lego-v5` [wrist camera profile](task/assets/wrist_camera.xml): only the angle changed from v4. The lens position, field of view, external camera and **visual** DR ranges are unchanged. Published 650k/870k actors are still evaluated with their original XML, v3 cameras and relative gain DR (±20%); their published scores do not measure this new recipe.
-
-Inside the chosen run directory (default `runs/final`), the best state teacher is `state/teacher.pt` and the deployable actor is `rgb/policy.pt` or `rgbd/policy.pt`. Best means highest placement rate, then highest lift rate. When both reach 100/100, the newest perfect checkpoint wins. Other exact ties keep the previous best.
-
-```bash
-python eval.py                                           # Evaluate the best trained RGB checkpoint
-python eval.py --compare runs/final/rgb runs/final/rgbd  # Compare logs if you trained both
-```
-
-<details>
-<summary>Training settings and options</summary>
-
-Both stages use 8 environments, one update per transition after warmup (UTD 1), 50:50 demo/online batches, and **25 Hz with fixed 40 ms command delay** on every axis. From the first reset, mass and friction vary, and each actuator independently draws uniform **absolute** MuJoCo gains:
-
-| Actuators | Kp | Kd (`kv`) |
-|---|---:|---:|
-| Five arm joints | 10–25 | 0.25–2.5 |
-| Gripper | 20–50 | 1.5–3.5 |
-
-The nominal elbow Kd is **4.73** in the XML and in demo replay. It is intentionally outside the shared arm DR interval; it is not clipped in the XML. Visual training also varies cameras, lighting and colors; its teacher weight is 1.0. These settings do not change hardware servo registers.
-
-Use `--resume` to continue an interrupted stage, `--run-root` for a new experiment, or `--teacher` to select a different state teacher. See [config.py](config.py) for defaults and [rl/loop.py](rl/loop.py) for the training loop.
-
-</details>
+**Reproducing an older result?** Use its explicit `--data-dir` and flags. The [historical table-height dataset](data/horizontal-table-dr-demos/demos.npz) and [its replay audit](data/horizontal-table-dr-demos/placement-audit.json) are retained; their varying table heights and near-side starts are **not** used by the new task.
 
 ## Deploy on a real SO-101
 
-**Horizontal grasp (5 actions).** [2.91M state-only critic RGB actor](data/deployment/visual_actor_horizontal_critic_state_only_2910000_placement85pct.pt) — best of the 3M run: 98/100 lifts and 85/100 controlled placements on the fixed simulation seeds 1,000,000–1,000,099 (not a hardware score). The trained actor alone runs on the Mac. Its wrist-roll target follows the bounded shoulder-pan target minus 90°; home is `[0, −43, 38, 55, −90]°`, gripper `30/100`. Other published actors retain their original home.
+Use the [2.91M horizontal-grasp RGB actor](data/deployment/visual_actor_horizontal_critic_state_only_2910000_placement85pct.pt), the best of the 3M run: **98/100 lifts, 85/100 placements in simulation** (seeds 1,000,000–1,000,099). Always pass the same `--policy` to homing and motion; without it, `check`, `test` and `run` use the older 870k actor.
 
-For the calibrated lab arm, start with an empty gripper near this **horizontal** home, a clear path and the stop switch within reach. If moving from the old 0° wrist home, use supervised teleoperation to get close first; never force a powered joint or bypass the 45° homing guard. Connect both cameras and the follower, then run one command at a time:
+These four steps assume a calibrated lab arm. For a new arm, complete the [first-time setup](#first-time-setup) below first. Connect the follower, motor power, wrist camera and external RealSense; close teleop and other camera apps. Run each block in the **same terminal**.
+
+**1. Select the policy, list the cameras and preview home (no position commands).** The path below is for the lab Mac; use your own clone path elsewhere. Support the arm when connecting: even a read-only connection can briefly cycle torque.
 
 ```bash
+cd /Users/mintaekim/Desktop/hrl/so101/pick_and_place
 conda activate so101
 so101_actor=data/deployment/visual_actor_horizontal_critic_state_only_2910000_placement85pct.pt
 python deploy.py devices
-sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor"           # preview only
-sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor" --execute  # after checking the preview
-sudo "$CONDA_PREFIX/bin/python" deploy.py check --policy "$so101_actor"                 # no policy motion
-sudo "$CONDA_PREFIX/bin/python" deploy.py test --policy "$so101_actor" --execute        # 1 second
-sudo "$CONDA_PREFIX/bin/python" deploy.py run --policy "$so101_actor" --execute         # 10 seconds
+sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor"
 ```
 
-After homing, place the red cube beside the green frame and clear your hands. Only proceed after the check passes with the correct wrist/external views, then after the 1-second test moves freely. There is no collision checking.
+The preview should show target `[0, -43, 38, 55, -90, 30]` (five joint angles in degrees, then gripper opening out of 100) and `commands_sent: 0`. If coming from the old 0° wrist home, use supervised teleoperation to get close to the horizontal pose first; never bypass the 45° homing guard.
 
-First use: **set up → calibrate → measure the servos → check the two views → 1-second test → 10-second trial**. If this same arm is already calibrated and its six servos have been measured, start at step 4. The examples explicitly select the **650k SysID RGB policy**; omitting `--policy` selects the original **870k** policy.
+**2. Home the arm, then check the cameras.** This first command **moves the arm**. Empty the gripper, clear the path and keep the power switch within reach. There is no collision checking.
+
+```bash
+sudo "$CONDA_PREFIX/bin/python" deploy.py --home-only --policy "$so101_actor" --execute
+```
+
+After homing, place the red cube beside the green frame, outside it and clear of the homing path. Move your hands away, then run the read-only check:
+
+```bash
+sudo "$CONDA_PREFIX/bin/python" deploy.py check --policy "$so101_actor"
+```
+
+**3. Run a 1-second test only after `PASS`.** In the printed session directory, check that `check/wrist_actor.png` faces the jaws and `check/external_actor.png` shows the cube and frame together.
+
+```bash
+sudo "$CONDA_PREFIX/bin/python" deploy.py test --policy "$so101_actor" --execute
+```
+
+**4. Run a 10-second episode.** Proceed only if the short test moved freely, without hitting, snagging or stalling. Reset the cube and clear the path before running:
+
+```bash
+sudo "$CONDA_PREFIX/bin/python" deploy.py run --policy "$so101_actor" --execute
+```
+
+`test` and `run` each repeat the camera check and home first. The full episode sends 250 policy commands (25 Hz) and does not stop early on placement. Watch whether the jaws **open after the cube reaches the frame**. Normal `run` saves command/feedback logs and start images, not continuous video; use a separate camera or phone if you want to review the release. Ctrl+C stops new commands but retains torque; support the arm before cutting power.
+
+### First-time setup
+
+<details>
+<summary>Set up, calibrate and measure a new arm. Skip if already done on this setup.</summary>
 
 **1. Set up the computer and follower (once).** From the repo root, run `conda env create -f environment.yml` only if the `so101` environment does not exist. Activate it in each new terminal. Install the hardware/SysID dependencies and the [RealSense Python binding](https://github.com/realsenseai/librealsense/tree/master/wrappers/python) in that same environment; skip installation if already working.
 
@@ -192,44 +129,27 @@ python sysid.py --joints all --execute
 
 This homes, measures all six axes one at a time, then fits and validates their unloaded responses. Review the held-out plots, `fit/report.json` and `fit/candidate.json` in the printed session directory. Skip if you have already reviewed measurements for this same setup; revisit after a servo, linkage or driver-setting change, or unexplained tracking errors. The fitted gains describe **MuJoCo**: they are not written to the physical servos, XML, or frozen policy.
 
-**4. Check the cameras and the selected policy (no position targets).** Connect the Innomaker wrist camera (640×360 RGB) and external D435i (640×480 RGB), both at 30 fps. Start with the external lens about 42 cm above the table. Put the green frame about 24 cm in front of the base and the red 14 g cube outside it, clear of the homing path. Close teleop and other camera apps. This policy needs neither depth nor checkerboard calibration.
+**Camera setup.** Use the Innomaker wrist camera (640×360 RGB) and external D435i (640×480 RGB), both at 30 fps. Start with the external lens about 42 cm above the table, the fixed green frame centred 20 cm inward from the robot-side table edge and the red 14 g cube outside it. This RGB policy needs neither depth nor checkerboard calibration. On the lab Mac, `sudo` is for RealSense USB access. Then follow the [four deployment steps](#deploy-on-a-real-so-101) above.
+
+</details>
+
+<details>
+<summary>Optional: record a 2-second grasp for diagnosis</summary>
+
+If the arm misses the cube, use this **instead of** a full trial. After a clean 1-second test, leave both cameras fixed, reset the cube and frame, and clear the homing path. This repeats the same preflight and homing, then sends at most 50 policy commands.
 
 ```bash
-python deploy.py devices
-sudo "$CONDA_PREFIX/bin/python" deploy.py check --policy data/deployment/visual_actor_650000_placement95pct.pt
-```
-
-On the lab Mac, `sudo` is for RealSense USB access; omit it if your account can open the camera. Support the arm during connection even for a read-only check: the driver briefly cycles torque. Proceed only on **PASS**, with `check/wrist_actor.png` facing the jaws and `check/external_actor.png` showing the cube and frame together. Compare the views at the start pose:
-
-![Wrist (left) and external (right) views at the simulated start pose](data/deployment/sim_home_wrist_external.png)
-
-**5. Run a supervised 1-second test.** With empty jaws, a clear path and the power switch within reach, run:
-
-```bash
-sudo "$CONDA_PREFIX/bin/python" deploy.py test --execute --policy data/deployment/visual_actor_650000_placement95pct.pt
-```
-
-It repeats the read-only check, homes, runs 25 policy steps, then stops. Do not advance if the arm hits the table or frame, stalls, or swings unexpectedly. Repeat steps 4–5 after changing the policy, camera pose or arm setup.
-
-**If the arm misses the cube: record one 2-second grasp instead of a full trial.** After a clean 1-second test, leave both cameras fixed, return the cube and frame to their marked positions, and clear the homing path. This repeats the same preflight and homing, then sends at most 50 policy commands. Ctrl+C stops new targets; it does not release the holding torque.
-
-```bash
-sudo "$CONDA_PREFIX/bin/python" deploy.py diagnose --execute --policy data/deployment/visual_actor_650000_placement95pct.pt
+sudo "$CONDA_PREFIX/bin/python" deploy.py diagnose --policy "$so101_actor" --execute
 ```
 
 Open `motion/diagnose.mp4` in the printed session directory. Left is wrist, right is external: the same cropped RGB views used by the policy, with tick time, measured joints and the targets actually sent. **Was the cube between the jaws when closing began, and did it stay there as they closed?** The measured opening is **before** that tick's send (0 = closed, 100 = open), not its response. For a closer look, `motion/frames.npz` contains lossless native RGB (`wrist[i]`, `external[i]`, `step[i]`); `i` matches `diagnostic_frame` in `motion/steps.jsonl`, including per-camera frame IDs and arrival times. The views are paired by policy tick, not synchronized exposure. Media is saved after disconnect; an interrupted trial keeps the captured prefix without retrying motion.
 
-**6. Run a 10-second trial.** After a clean short test, reset the cube, clear the path and run this separately. On an unchanged, tested setup this is the only command needed for each subsequent trial:
-
-```bash
-sudo "$CONDA_PREFIX/bin/python" deploy.py run --execute --policy data/deployment/visual_actor_650000_placement95pct.pt
-```
-
-Every trial rechecks the cameras and follower and homes automatically. It runs for 250 policy steps; judge placement by eye, since hardware does **not** stop early on success. There is **no collision avoidance**. Ctrl+C stops new targets but retains torque; support the arm before cutting power.
+</details>
 
 <details>
 <summary>Device selection, checks and troubleshooting</summary>
 
+- This [legacy home preview](data/deployment/sim_home_wrist_external.png) shows the view order (wrist left, external right), not the target pose for horizontal grasp. Repeat the check and the 1-second test after changing the policy, camera pose or arm setup.
 - `devices` shows only the wrist and RealSense, with their actual macOS indices (which can change). The built-in Mac camera is hidden and cannot be opened by this runner, even with a manual index. Device lookup uses built-in macOS tools: no Swift or Xcode setup. The wrist is selected by its exact USB name (`Innomaker-U20CAM-1080p-S1`), the external by RealSense **SDK serial** `231522073036` (not its UVC index), and the follower by USB serial `5B61032948`. An absent or ambiguous wrist stops deployment; no other camera is substituted.
 - A motion stage must first pass 125 read-only ticks at 24–26 Hz. **Each** camera must deliver at least 25 fresh frames/s, supply a new frame on at least 90% of ticks, and stay within the 100 ms host-arrival age limit. The check and motion within one command share the same open devices. A stale frame, robot read error or missed 40 ms deadline stops commands. There is no automatic motion retry.
 - Home depends on the policy: wrist roll is −90° for horizontal grasp and 0° for the older independent-roll actors. A joint more than 45° from home is refused; reposition roughly nearer in free space, never override the limit. The policy starts only after five readings within 3° per arm joint and 5 gripper units. Always pass the same `--policy` to home-only and to motion.
@@ -238,9 +158,37 @@ Every trial rechecks the cameras and follower and homes automatically. It runs f
 
 </details>
 
+## Record real demos with the leader: one attempt per run
+
+Collect **5 beyond the frame, 5 left, and 5 right**. Fix the frame centre as described above. “Far” is the side opposite the robot; left and right are as seen in the external camera. Each invocation saves or discards one operator-confirmed pick and disconnects without homing again.
+
+**Once:** activate `so101`, calibrate the follower as above, and identify the **leader** port (list ports with and without the leader plugged in). Do not use the follower port; the collector selects it automatically.
+
+```bash
+python -m serial.tools.list_ports -v
+leader_port='/dev/cu.usbmodem5B140324691'  # lab Mac example; verify your leader port
+
+# Skip this if my_leader is already calibrated.
+lerobot-calibrate --teleop.type=so101_leader --teleop.port="$leader_port" --teleop.id=my_leader
+```
+
+**Run this once per attempt.** It selects the next unfilled slot and checks both arms and cameras. Add `--side left`, `--side right` or `--side far` to choose a region.
+
+```bash
+sudo "$CONDA_PREFIX/bin/python" -m demos.real --leader-port "$leader_port" --execute
+```
+
+1. **Prepare (not recorded).** Start with empty jaws and a clear path. If all joints are within their configured limits but any is over **45°** from home, you can use Enter for a slow leader-guided return. Once within 45°, Enter authorizes automatic homing. An **out-of-bounds** joint is different: motion stops with its measured angle and allowed range. Support the arm before switching off motor power, reposition nearer home with torque off, then restore power and run `--check` instead of `--execute` to verify. Never force a powered joint or bypass the bounds.
+2. **Set up and record.** At `HOLD at home`, the leader is disengaged: **only now place the object** on the prompted side. Set the leader jaw roughly as open as the follower (~30/100), clear your hands, then **Enter** to record. No arm angles to match. Lift, carry, gently release inside the frame and retreat. The wrist starts at −90°; all five arm joints follow the leader independently within deployment speed and acceleration limits.
+3. **Stop and rate.** **Enter** ends motion early; otherwise it stops at 10 s. Another 0.52 s is recorded without new commands. At the result prompt, **Enter** saves and exits if you saw a lift and the object settled fully inside without jaw contact for at least 0.5 s. **r** or **q** discards and exits. Nothing starts automatically. Setup, return and homing are never part of the file.
+
+Run the same command when ready for the next attempt: success advances the slot, a discard leaves it available. Accepted files in `data/real-cube-15/` are never overwritten. `python -m demos.real` shows counts offline. Support the follower on connection and keep the power switch accessible. Ctrl+C stops new commands; disconnect retains follower torque. There is **no collision checker**.
+
+Each lossless `.npz` opens with `np.load(path, allow_pickle=False)`. For **T** actions, the first T rows of `wrist_rgb` (640×360), `external_rgb` (640×480), `measured` and `command_history` are the pre-send actor observations; rows from T onward are read-only confirmation. `action[T,6]` is the normalized input before limiting; `requested[T,6]` is the limited target; `sent[T,6]` is what the driver returned after transmission, **not** measured feedback. Five joint values are degrees; the sixth is gripper opening (0–100). Frame IDs, per-view arrival/device times and actual leader/follower read and send intervals are stored alongside the data. Images are paired by control tick, not synchronized exposure. No simulator state or fabricated reward is stored.
+
 ## Identify the servos (optional, no cameras)
 
-Step 3 above measures 12 signed trials per axis: fit ±5° and ±2°, validate on unseen ±3.5° (gripper: ±16, ±8, ±12 opening units). Commands run at 25 Hz with feedback up to 100 Hz. Weak but safe responses are logged; a stall, unsafe return, or communication fault stops motion. After correcting a fault, preview the remaining trials with `python sysid.py --resume runs/sysid/SESSION`; add `--execute` only with empty jaws and a clear path. It rechecks the rig and homes before continuing. To refit completed data offline, use `python sysid.py --analyze runs/sysid/SESSION`.
+The six-axis command in [first-time setup](#first-time-setup) measures 12 signed trials per axis: fit ±5° and ±2°, validate on unseen ±3.5° (gripper: ±16, ±8, ±12 opening units). Commands run at 25 Hz with feedback up to 100 Hz. Weak but safe responses are logged; a stall, unsafe return, or communication fault stops motion. After correcting a fault, preview the remaining trials with `python sysid.py --resume runs/sysid/SESSION`; add `--execute` only with empty jaws and a clear path. It rechecks the rig and homes before continuing. To refit completed data offline, use `python sysid.py --analyze runs/sysid/SESSION`.
 
 The output includes encoder/command timestamps, held-out plots, `report.json`, and `candidate.json`. For our one-tick **40 ms** queue, read `recommended_at_nominal_delay`. Measured response time is not the same as communication delay. Fitting never writes firmware or edits XML.
 

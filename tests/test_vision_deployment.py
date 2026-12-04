@@ -21,7 +21,7 @@ from robot import hardware
 from robot.cameras import RGBCamera, RGBFrame
 from robot.control import HOME_POSE, JointTarget
 from robot.hardware import home_robot
-from task.env import SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
+from task.env import ARCHIVED_TASK, SO101_CONTROL, SO101_TASK, FrameEnv, VisualFrameEnv
 from task.observations import (
     CAMERAS,
     DEPTH_CONFIG,
@@ -32,8 +32,12 @@ from task.observations import (
 )
 
 
-@pytest.mark.parametrize(("version", "linked"), [(1, False), (2, False), (3, False), (4, False), (1, True)])
-def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(tmp_path, version, linked):
+@pytest.mark.parametrize(
+    ("version", "linked"), [(1, False), (2, False), (3, False), (4, False), (1, True)]
+)
+def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(
+    tmp_path, version, linked
+):
     external_depth, goal_mask = version == 2, version in (3, 4)
     config = RLPDConfig(hidden_dims=(16, 16), num_critics=2)
     control = replace(SO101_CONTROL, link_wrist_to_pan=linked)
@@ -50,7 +54,9 @@ def test_visual_export_matches_native_rgb_actor_and_excludes_privileged_state(tm
     task = replace(SO101_TASK, placement_rule=CONTROLLED_PLACEMENT) if goal_mask else SO101_TASK
     if linked:
         task = replace(task, home_wrist_roll_deg=-90, placement_rule=CONTROLLED_PLACEMENT)
-    with VisualFrameEnv(task=task, control=control, external_depth=external_depth, goal_mask=goal_mask) as env:
+    with VisualFrameEnv(
+        task=task, control=control, external_depth=external_depth, goal_mask=goal_mask
+    ) as env:
         # Compare both actors on the very same captured frames, not a second MSAA render.
         env.encode_actor = Mock(wraps=env.encode_actor)
         observation, _ = env.reset(seed=42)
@@ -195,7 +201,7 @@ class Policy:
     control = SO101_CONTROL
 
     def __init__(self, clock, inference_ms=3):
-        self.metadata = {"goal_spec": asdict(SO101_GOAL_SPEC), "task_config": asdict(SO101_TASK)}
+        self.metadata = {"goal_spec": asdict(SO101_GOAL_SPEC), "task_config": asdict(ARCHIVED_TASK)}
         self.clock, self.inference_ms = clock, inference_ms
         self.histories = []
 
@@ -768,6 +774,7 @@ def test_runner_matches_sim_commands_history_limits_and_25_hz(tmp_path):
     cameras = {view: Camera(clock) for view in CAMERAS}
     with FrameEnv() as env:
         env.reset(seed=42)
+        start = env.world.joint_state()[:5]
 
         class MatchingPolicy(Policy):
             def action(self, frames, measured, history):
@@ -806,7 +813,7 @@ def test_runner_matches_sim_commands_history_limits_and_25_hz(tmp_path):
         )
     assert report["completed_steps"] == report["commands_sent"] == 60
     assert report["send_hz"] == pytest.approx(25)
-    velocity = np.diff(np.vstack(([0, -43, 38, 55, 0], np.array(robot.sent)[:, :5])), axis=0) * 25
+    velocity = np.diff(np.vstack((start, np.array(robot.sent)[:, :5])), axis=0) * 25
     acceleration = np.diff(velocity, axis=0, prepend=np.zeros((1, 5))) * 25
     assert np.all(np.abs(velocity) <= np.asarray(SO101_CONTROL.max_velocity_deg_s) + 1e-8)
     assert np.all(np.abs(acceleration) <= np.asarray(SO101_CONTROL.max_acceleration_deg_s2) + 1e-8)

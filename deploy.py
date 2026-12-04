@@ -16,7 +16,9 @@ import torch
 
 from config import COMMAND_HISTORY_STEPS, ControlConfig
 from rl.policy import VisionJointPolicy
-from robot.cameras import WRIST_MODEL, RGBCamera, mac_usb_cameras, wrist_source
+from robot.cameras import DEFAULT_EXTERNAL, WRIST_MODEL, RGBCamera, mac_usb_cameras, wrist_source
+from robot.cameras import check_frame_ages as _check_ages
+from robot.cameras import latest_frames as _frames
 from robot.control import JointPolicyCodec, JointTargetController
 from robot.diagnosis import save_diagnosis
 from robot.hardware import LeRobotSO101, follower_port, home_robot, sudo_user
@@ -25,7 +27,6 @@ from task.observations import CAMERAS, resize_rgb
 STOP_MESSAGE = "Command transmission stopped; servo torque is retained on disconnect."
 ROOT = Path(__file__).resolve().parent
 DEFAULT_POLICY = ROOT / "data/deployment/visual_actor_870000_placement97pct.pt"
-DEFAULT_EXTERNAL = "realsense:231522073036"
 CHECK_STEPS = 125
 SHORT_MOTION_STEPS = {"test": 25, "diagnose": 50}
 
@@ -104,17 +105,23 @@ def main(argv=None):
     if args.home_only or args.home:
         print("Homing: use a stationary, empty gripper and a clear path; no collision checking.")
     if args.home_only:
-        control = (
-            VisionJointPolicy.load(args.policy, args.device).control
-            if args.policy else ControlConfig()
-        )
+        policy = VisionJointPolicy.load(args.policy, args.device) if args.policy else None
+        control = policy.control if policy else ControlConfig()
         args.port = args.port or follower_port()
         if args.output:
             _new_log_dir(args.output)
         report = {}
         with LeRobotSO101(args.port, args.robot_id, disable_torque_on_disconnect=False) as robot:
             try:
-                home_robot(robot, control, execute=args.execute, report=report)
+                home_robot(
+                    robot,
+                    control,
+                    execute=args.execute,
+                    report=report,
+                    wrist_roll_deg=policy.metadata["task_config"].get("home_wrist_roll_deg")
+                    if policy
+                    else None,
+                )
             finally:
                 result = json.dumps(report, indent=2)
                 print(result)
@@ -389,6 +396,7 @@ def run_episode(
             home_robot(
                 robot,
                 policy.control,
+                wrist_roll_deg=policy.metadata.get("task_config", {}).get("home_wrist_roll_deg"),
                 execute=execute,
                 report=session["homing"],
                 check_ready=lambda: _frames(cameras, clock, max_age_ns),
@@ -544,21 +552,6 @@ def _vector(value):
     if value.shape != (6,) or not np.isfinite(value).all():
         raise ValueError("feedback and sent commands must contain six finite values")
     return value
-
-
-def _frames(cameras, clock, max_age_ns):
-    frames = {view: cameras[view].latest() for view in CAMERAS}
-    now = clock()
-    for view, frame in frames.items():
-        if frame is None or not 0 <= now - frame.received_ns <= max_age_ns:
-            raise RuntimeError(f"{view} camera frame is missing, stale, or has an invalid clock")
-    return frames
-
-
-def _check_ages(frames, now, max_age_ns):
-    for view, frame in frames.items():
-        if not 0 <= now - frame.received_ns <= max_age_ns:
-            raise RuntimeError(f"{view} camera frame became stale before command emission")
 
 
 def _images(frames):
