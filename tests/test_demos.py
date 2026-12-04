@@ -12,7 +12,7 @@ from task.env import SO101_CONTROL, FrameEnv, VisualFrameEnv
 
 def test_existing_frame_demos_still_replay():
     # Not bundled in the wheel. CI can still exercise the collector in the test below.
-    source = Path(__file__).resolve().parents[1] / "data/so101-dr-from-scratch/demos.npz"
+    source = Path(__file__).resolve().parents[1] / "data/demos/demos.npz"
     if not source.is_file():
         pytest.skip("local 100-demo reference is not present")
     dataset = DemoDataset.load(source)

@@ -200,7 +200,7 @@ class DemoSource:
         control = dataset.control_config
         delays = (*control.joint_command_latency_s, control.gripper_command_latency_s)
         if control.fps != 25 or any(delay != 0.04 for delay in delays):
-            raise DemoError("The final recipe needs 25 Hz demos with a 40 ms command delay.")
+            raise DemoError("Expected 25 Hz demonstrations with a 40 ms command delay.")
         dataset.check_frame(control, SO101_TASK.initial_yaw_range_deg)
         return cls(path, dataset, sha256(raw).hexdigest())
 

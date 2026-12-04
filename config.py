@@ -6,9 +6,7 @@ from pathlib import Path
 COMMAND_HISTORY_STEPS = 2
 DEFAULT_NUM_ENVS = 8
 DEFAULT_SCENE = "vision"
-DEFAULT_POLICY = (
-    Path(__file__).resolve().parent / "data/deployment/visual_actor_870000_placement97pct.pt"
-)
+DEFAULT_POLICY = Path(__file__).resolve().parent / "data/policies/rgb_policy.pt"
 # Render metadata fallback for older exported policies and demo caches.
 LEGACY_RENDER_CONFIG = {"msaa_samples": 4, "shadows": True}
 
@@ -106,7 +104,7 @@ class RLPDConfig:
 
     @classmethod
     def for_stage(cls, stage: str):
-        """The 215k teacher used four critic updates; its 870k student used one."""
+        """Use four critic updates per actor update for state training and one for RGB."""
         return cls(utd_ratio={"state": 4, "rgb": 1}[stage])
 
 

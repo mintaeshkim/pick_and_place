@@ -1,5 +1,5 @@
 {
-  "policy": "RGB 870k",
+  "policy": "RGB policy",
   "evaluation_seeds": [
     1000000,
     1000099
@@ -353,9 +353,9 @@
     }
   },
   "sha256": {
-    "data/deployment/visual_actor_870000_placement97pct.pt": "975ed67923a6f7fae0438c5b8e8d90e25fa917e11510a6fa3c7b1680eb9a1daa",
-    "data/deployment/state_teacher_215000.pt": "93629befa51c1225f615bb676ae98992375d301e735727fc037d5a294e5d2562",
-    "data/so101-dr-from-scratch/demos.npz": "f36c93c4439e1b0c4bfc4b2ab746b16d7561edb968538d37531b61c87bc35022",
+    "data/policies/rgb_policy.pt": "975ed67923a6f7fae0438c5b8e8d90e25fa917e11510a6fa3c7b1680eb9a1daa",
+    "data/policies/state_teacher.pt": "93629befa51c1225f615bb676ae98992375d301e735727fc037d5a294e5d2562",
+    "data/demos/demos.npz": "f36c93c4439e1b0c4bfc4b2ab746b16d7561edb968538d37531b61c87bc35022",
     "task/assets/robotstudio_so101/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "task/assets/robotstudio_so101/assets/base_motor_holder_so101_v1.stl": "8cd2f241037ea377af1191fffe0dd9d9006beea6dcc48543660ed41647072424",
     "task/assets/robotstudio_so101/assets/base_so101_v2.stl": "bb12b7026575e1f70ccc7240051f9d943553bf34e5128537de6cd86fae33924d",

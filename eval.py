@@ -1,4 +1,4 @@
-"""Evaluate a visual policy on the 100 fixed seeds, or compare two existing training logs."""
+"""Evaluate the RGB policy on 100 fixed simulation seeds or compare two training runs."""
 
 import argparse
 import csv
@@ -28,9 +28,9 @@ def main(argv=None):
     source.add_argument(
         "--checkpoint",
         type=Path,
-        help="evaluate a training checkpoint instead of the published 870k actor",
+        help="evaluate a training checkpoint instead of the pretrained RGB policy",
     )
-    source.add_argument("--policy", type=Path, help="evaluate an exported visual actor instead")
+    source.add_argument("--policy", type=Path, help="evaluate a different RGB policy file")
     source.add_argument(
         "--compare",
         type=Path,
@@ -39,7 +39,9 @@ def main(argv=None):
         help="compare logged evaluations at matching steps; no new rollouts",
     )
     parser.add_argument(
-        "--output", type=Path, help="new directory (default for the released actor: runs/eval-870k)"
+        "--output",
+        type=Path,
+        help="new results directory (default for the pretrained policy: runs/eval)",
     )
     parser.add_argument(
         "--record-seeds",
@@ -66,7 +68,7 @@ def main(argv=None):
     if not weights.is_file():
         parser.error(f"weights not found: {weights}")
     default_output = (
-        weights.parent / "eval" if args.policy or args.checkpoint else ROOT / "runs/eval-870k"
+        weights.parent / "eval" if args.policy or args.checkpoint else ROOT / "runs/eval"
     )
     output = args.output.resolve() if args.output else default_output
     if output.exists():
@@ -114,7 +116,7 @@ def make_eval_env(policy):
     settings["camera_geometry"] = saved_camera_geometry(settings["camera_geometry"])
     dr = settings.get("domain_randomization", {})
     if dr.get("latency_dr"):
-        raise ValueError("latency DR evaluation belongs to the retired experiment code")
+        raise ValueError("This evaluator supports fixed command delays, not randomized delays.")
     env = VisualFrameEnv(
         task=task,
         external_camera_height_m=settings["camera_geometry"]["external"]["height_m"],

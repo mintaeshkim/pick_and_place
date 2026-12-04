@@ -53,7 +53,9 @@ def main(argv=None):
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--wrist", help="uvc:INDEX or realsense:SERIAL")
     parser.add_argument("--external", help="uvc:INDEX or realsense:SERIAL")
-    parser.add_argument("--port", help="follower serial port (lab adapter detected by USB serial)")
+    parser.add_argument(
+        "--port", help="follower serial port (auto-detected for the configured USB adapter)"
+    )
     parser.add_argument("--robot-id", default="my_follower")
     parser.add_argument(
         "--output",
@@ -203,9 +205,7 @@ def _policy_session(args, result, recording=None):
         raise ValueError(
             "This policy needs a reset-time external goal mask; the live runner currently supplies camera images only. No robot was opened."
         )
-    print(
-        f"Policy step {policy.metadata['training_step']:,}; 25 Hz; mode: {'execute' if args.execute else 'read only'}."
-    )
+    print(f"Policy: {args.policy.name}; 25 Hz; mode: {'execute' if args.execute else 'read only'}.")
     result["phase"] = "camera startup"
     with ExitStack() as stack:
         cameras = {

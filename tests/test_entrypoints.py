@@ -1,4 +1,4 @@
-"""The short commands must call the existing pipeline without training or moving hardware here."""
+"""Test the training, evaluation and deployment entry points without moving hardware."""
 
 import json
 import shutil
@@ -20,7 +20,7 @@ from task.env import SO101_CONTROL, SO101_TASK
 from task.observations import DEPTH_CONFIG
 
 
-def test_final_recipe():
+def test_training_configuration():
     assert DEFAULT_NUM_ENVS == 8 and RLPDConfig().utd_ratio == 1
     for stage in ("state", "rgb"):
         assert RLPDConfig.for_stage(stage).utd_ratio == (4 if stage == "state" else 1)
@@ -52,7 +52,7 @@ def test_release_assets_and_weights_match_the_training_snapshots():
     manifest = json.loads((train.ROOT / "reference/recipe.json").read_text())
     for path, expected in manifest["sha256"].items():
         assert checksum(train.ROOT / path) == expected, path
-    teacher = train.GoalJointPolicy.load(train.ROOT / "data/deployment/state_teacher_215000.pt")
+    teacher = train.GoalJointPolicy.load(train.ROOT / "data/policies/state_teacher.pt")
     assert (
         teacher.metadata["training_step"] == manifest["stages"]["state"]["best"]["step"] == 215000
     )
@@ -81,7 +81,8 @@ def test_deployment_actor_loads_without_the_simulator_or_learner():
     script = """
 import sys
 from deploy import VisionJointPolicy
-policy = VisionJointPolicy.load("data/deployment/visual_actor_870000_placement97pct.pt")
+from config import DEFAULT_POLICY
+policy = VisionJointPolicy.load(DEFAULT_POLICY)
 assert policy.metadata["training_step"] == 870_000
 unneeded = {"mujoco", "rl.rlpd", "rl.loop", "rl.replay", "lerobot", "pyrealsense2"}
 assert unneeded.isdisjoint(sys.modules)

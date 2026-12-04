@@ -264,7 +264,7 @@
   "device": "cuda",
   "replay_storage": "cuda",
   "started_at_unix_s": 1795259115.721496,
-  "demos": "data/so101-dr-from-scratch/rgbd",
+  "demos": "data/demos/rgbd",
   "demonstrations": 100,
   "demo_source_sha256": "f36c93c4439e1b0c4bfc4b2ab746b16d7561edb968538d37531b61c87bc35022",
   "training_config": {
@@ -280,5 +280,5 @@
     "evaluation_episodes": 100,
     "seed": 0
   },
-  "teacher_checkpoint": "data/deployment/state_teacher_215000.pt"
+  "teacher_checkpoint": "data/policies/state_teacher.pt"
 }

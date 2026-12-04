@@ -562,7 +562,9 @@ def test_unhealthy_stream_never_arms(stage_rig, tmp_path, rates, stage):
         deploy.main(["check", "--output", str(out)])
 
 
-def test_shipped_870k_through_preflight_and_test_without_hardware(stage_rig, tmp_path, monkeypatch):
+def test_pretrained_policy_through_preflight_and_test_without_hardware(
+    stage_rig, tmp_path, monkeypatch
+):
     monkeypatch.setattr(deploy.VisionJointPolicy, "load", stage_rig.shipped_load)
     out = tmp_path / "shipped-actor"
     deploy.main(["test", "--execute", "--output", str(out)])
@@ -572,13 +574,10 @@ def test_shipped_870k_through_preflight_and_test_without_hardware(stage_rig, tmp
     assert len(stage_rig.robot.sent) == motion["commands_sent"]
 
 
-def test_diagnose_records_the_shipped_870k_actors_exact_ticks_after_disconnect(
+def test_diagnose_records_the_pretrained_policy_ticks_after_disconnect(
     stage_rig, tmp_path, monkeypatch
 ):
-    path = (
-        Path(__file__).resolve().parents[1]
-        / "data/deployment/visual_actor_870000_placement97pct.pt"
-    )
+    path = deploy.DEFAULT_POLICY
     actor = stage_rig.shipped_load(path)
     action, save = actor.action, deploy.save_diagnosis
     seen, disconnected = [], []

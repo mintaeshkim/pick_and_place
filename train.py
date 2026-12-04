@@ -1,4 +1,4 @@
-"""The 870k recipe: 100 IK demos → state GC-RLPD (UTD 4) → RGB GC-RLPD (UTD 1)."""
+"""Prepare demonstrations, train a state teacher, or train an RGB policy."""
 
 import argparse
 import json
@@ -21,8 +21,8 @@ from task.env import SO101_TASK, FrameEnv, VisualFrameEnv
 from task.observations import DEPTH_CONFIG
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_DATA = ROOT / "data/so101-dr-from-scratch"
-DEFAULT_RUN = ROOT / "runs/final"
+DEFAULT_DATA = ROOT / "data/demos"
+DEFAULT_RUN = ROOT / "runs/train"
 
 
 def main(argv=None):
@@ -33,12 +33,12 @@ def main(argv=None):
         "--run-root",
         type=Path,
         default=DEFAULT_RUN,
-        help="experiment directory (default: runs/final)",
+        help="training output directory (default: runs/train)",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true", help="continue a stopped training stage")
     mode.add_argument(
-        "--teacher", type=Path, help="visual training: state teacher.pt or best_checkpoint.pt"
+        "--teacher", type=Path, help="RGB training: path to a state teacher or best_checkpoint.pt"
     )
     args = parser.parse_args(argv)
     if args.teacher and args.stage != "rgb":

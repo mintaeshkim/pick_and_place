@@ -10,15 +10,15 @@ MUJOCO_LOG.TXT
 build/
 dist/
 runs/
-# Publish only the 870k recipe. Local recordings, older weights and render caches stay private.
+# Track the sample dataset and pretrained weights, not recordings or render caches.
 /data/*
-!/data/so101-dr-from-scratch/
-!/data/deployment/
+!/data/demos/
+!/data/policies/
 /data/*/*
-!/data/so101-dr-from-scratch/demos.npz
-!/data/so101-dr-from-scratch/demos.collection.json
-!/data/deployment/visual_actor_870000_placement97pct.pt
-!/data/deployment/state_teacher_215000.pt
+!/data/demos/demos.npz
+!/data/demos/demos.collection.json
+!/data/policies/rgb_policy.pt
+!/data/policies/state_teacher.pt
 /reports/
 /media/
 /.github/*
